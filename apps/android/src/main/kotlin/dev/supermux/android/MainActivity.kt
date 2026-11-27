@@ -134,6 +134,13 @@ class MainActivity : ComponentActivity() {
     }
 
     @OptIn(ExperimentalSharedTransitionApi::class, ExperimentalComposeUiApi::class)
+    override fun onStop() {
+        super.onStop()
+        // #167: the share sheet's Direct Share agents, from what the app has seen this time.
+        val ctx = applicationContext
+        Thread { runCatching { dev.supermux.android.share.ShareQueue.publishShortcuts(ctx) } }.start()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         StartupTrace.mark(
             "activity.onCreate",
@@ -350,12 +357,13 @@ class MainActivity : ComponentActivity() {
                     }
                 }
 
-                // #167: the agents in the system share sheet follow the sessions (the snapshot the share sheet reads).
+                // #167: the agents in the system share sheet follow the sessions. They're read from the host snapshot,
+                // which is saved a moment after the sessions arrive, so this waits for it; onStop refreshes them too.
                 LaunchedEffect(vm.fleet) {
                     vm.fleet.sessions
                         .map { all -> all.filter { it.role == "personal_assistant" }.map { it.id to it.name } }
                         .distinctUntilChanged()
-                        .debounce(2_000)
+                        .debounce(5_000)
                         .collect { withContext(Dispatchers.IO) { dev.supermux.android.share.ShareQueue.publishShortcuts(applicationContext) } }
                 }
 
