@@ -336,7 +336,11 @@ val distDir = layout.buildDirectory.dir("dist/wasmJs/productionExecutable")
 // 2026-11-17 (#117 preload + visible, Muxie): +1 KiB, measured 9242.x KiB on train13 43978603632 after the preload moved behind the native-only slot (it was 9247).
 // 2026-11-22 (#163 notification settings, Muxie): +17 KiB, measured 9259 KiB on train14 45044995001 after its waste check (the applet icon pipeline moved off web): the Settings › Notifications page, its menus, en+tr strings, the prefs model.
 // 2026-11-26 (#165 applet deep links, Muxie): +2 KiB, measured 9260.x KiB on train13 45850952628: AppletPage open-at-an-item helpers (appletAt, AppletDeepLinks, percent encode/decode) in ui commonMain.
-val maxGzipBytes = 9261L * 1024
+// 2026-11-28 (#169 import sessions, Import Existing Sessions): +12 KiB, measured 9273 KiB on CI-only run 46180111393 (all UI
+// journeys pass): Settings › Providers › Import sessions (the page, its agent switch, folder groups and checkboxes), the
+// importable/import DTOs and their serializers, the wizard's and the launcher's entry links, ~25 strings × 2. Waste check:
+// all of it is UI the web shows; nothing native-only.
+val maxGzipBytes = 9274L * 1024
 
 // THE NATIVE EDITOR'S SYNTAX MODULE IS OUTSIDE THAT CEILING, with a ceiling of its own (M5).
 // `supermux-syntax.wasm` is 7.45 MB raw / 2.69 MB gzipped (editor-syntax/native/README.md): counted
