@@ -142,4 +142,5 @@
     <string name="host_git_started_mingit">Git, %1$s üzerine kuruluyor…</string>
     <string name="host_git_started_browser">Git indirme sayfası %1$s üzerinde açıldı.</string>
     <string name="host_git_started_other">Kurulum %1$s üzerinde başladı.</string>
+    <string name="setup_import_sessions">Mevcut oturumlarınızı getirin</string>
 </resources>

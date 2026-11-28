@@ -260,4 +260,5 @@
     <string name="organize_title">Organize projects</string>
     <string name="organize_hint">Drag to change the order projects appear in the sidebar.</string>
     <string name="organize_drag">Drag to reorder</string>
+    <string name="launch_import_sessions">Continue a conversation from your terminal…</string>
 </resources>

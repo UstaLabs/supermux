@@ -278,6 +278,8 @@ fun SessionLauncherScreen(
         replaceDraftId: String?,
     ) -> String? = { _, _, _, _, _, _ -> null },
     onOpenSession: ((String) -> Unit)? = null,
+    /** #169: opens Settings › Import sessions ("Continue a conversation from your terminal"); null shows no link. */
+    onImportSessions: (() -> Unit)? = null,
     /**
      * Set when the launcher runs inside a workspace tab: the new chat JOINS that workspace, so it
      * is LOCKED to the workspace's directory. No project, host or worktree picker and no Save
@@ -1569,6 +1571,16 @@ fun SessionLauncherScreen(
                         )
                     }
                     } // !firstRun
+
+                    // #169: a conversation already had in a terminal on this machine is continued, not retyped.
+                    if (onImportSessions != null && workspaceWorkdir == null) {
+                        Spacer(Modifier.height(Space.md))
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
+                            TextButton(onClick = onImportSessions, modifier = Modifier.testTag("launcher_import_sessions")) {
+                                Text(localized(Str.launch_import_sessions), fontSize = 13.sp)
+                            }
+                        }
+                    }
                 }
             }
         }

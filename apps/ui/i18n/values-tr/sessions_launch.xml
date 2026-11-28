@@ -260,4 +260,5 @@
     <string name="organize_title">Projeleri düzenle</string>
     <string name="organize_hint">Projelerin kenar çubuğundaki sırasını sürükleyerek değiştirin.</string>
     <string name="organize_drag">Sıralamak için sürükleyin</string>
+    <string name="launch_import_sessions">Terminaldeki bir sohbete devam et…</string>
 </resources>

@@ -156,4 +156,5 @@
     <string name="host_git_started_mingit">Installing git on %1$s…</string>
     <string name="host_git_started_browser">The Git download page is open on %1$s.</string>
     <string name="host_git_started_other">The installer started on %1$s.</string>
+    <string name="setup_import_sessions">Bring in sessions you already have</string>
 </resources>

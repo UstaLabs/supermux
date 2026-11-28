@@ -142,6 +142,7 @@ import dev.supermux.ui.keys.ShortcutDispatcher
 import dev.supermux.ui.keys.ShortcutRoot
 import dev.supermux.ui.nav.Route
 import dev.supermux.ui.nav.SettingsSection
+import dev.supermux.ui.settings.IMPORT_SUB
 import dev.supermux.ui.notify.NotificationController
 import dev.supermux.ui.panes.PaneDragController
 import dev.supermux.ui.panes.PaneStripChrome
@@ -779,6 +780,12 @@ fun SupermuxApp(
                 }
             },
             onOpenSession = onCreated,
+            // #169: not in a workspace tab, whose chat belongs to that tab's folder.
+            onImportSessions = if (tab == null) {
+                { ui.navigate(Route.Settings(SettingsSection.Providers, sub = IMPORT_SUB)) }
+            } else {
+                null
+            },
             retainKey = if (tab == null) "new-session" else "tab:${tab.viewId}",
             onSaveDraft = { workdir, agent, model, level, text, replaceDraftId ->
                 launcherActions.createDraftSession(workdir, agent, model, level, text, replaceDraftId)

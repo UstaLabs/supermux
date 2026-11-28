@@ -35,7 +35,10 @@ import dev.supermux.ui.push.notificationCancelSessionIds
 import dev.supermux.ui.push.pushTapHandleDecision
 import dev.supermux.ui.push.resolvePushTap
 import dev.supermux.ui.session.SessionListMode
+import dev.supermux.ui.nav.Route
+import dev.supermux.ui.nav.SettingsSection
 import dev.supermux.ui.settings.FleetSettingsSection
+import dev.supermux.ui.settings.IMPORT_SUB
 import dev.supermux.ui.settings.rememberAgentSettingsActions
 import dev.supermux.ui.settings.rememberDevicesSettingsActions
 import dev.supermux.ui.settings.rememberGitHostingActions
@@ -265,6 +268,7 @@ fun main() {
                         // write swaps this screen for the shell by itself.
                         onFinish = { fleet.setOnboarded(true) },
                         onCreateFirstSession = { ui.openLauncher() },
+                        onImportSessions = { ui.navigate(Route.Settings(SettingsSection.Providers, sub = IMPORT_SUB)) },
                         // The APP scope, never `rememberCoroutineScope()`: the Done step's work
                         // and the phone step's revoke-if-unused both outlive this composable —
                         // `onFinish` succeeding is precisely what removes it from the tree.
