@@ -260,7 +260,13 @@ fun MainViewController(bridge: IosBridge = NoopIosBridge): UIViewController {
             var groupByProject by remember { mutableStateOf(readGroupByProject(defaults)) }
             val foreground by IosAppState.foreground.collectAsState()
             // Card #121: going to the background writes the offline cache now; iOS may end the app before the next sample.
-            LaunchedEffect(foreground) { if (!foreground) fleet.writeSnapshots() }
+            LaunchedEffect(foreground) {
+                if (!foreground) {
+                    fleet.writeSnapshots()
+                    // #167: the share extension's targets come from that cache: publish them now it's written.
+                    withContext(Dispatchers.Default) { runCatching { IosShareTargets.publish() } }
+                }
+            }
 
             // Read-aloud goes on with the app in the background (#118 car 3b), as the audio player does: the app has
             // `UIBackgroundModes: audio` and the voice the .playback session; the lock screen's ❚❚ or the dock's ✕
@@ -385,12 +391,14 @@ fun MainViewController(bridge: IosBridge = NoopIosBridge): UIViewController {
                     if (now) IosAppletWidgetStore.takePendingOpen()?.let { (h, n) -> openApplet(h, n) }
                 }
             }
-            // #167: the share extension offers the chats the app knows, and reaches their hosts with the keys it keeps.
+            // #167: the share extension offers the chats the app knows (from the offline cache), and reaches their hosts with
+            // the keys it keeps. Also published right after the cache is written on going to the background (above).
             LaunchedEffect(fleet) {
                 fleet.sessions
                     .map { all -> all.map { listOf(it.id, it.name, it.role, it.isDefault, it.avatar) } }
                     .distinctUntilChanged()
-                    .debounce(1_500)
+                    // Past keepSnapshots' 20 s sample, so the cache it reads already holds these sessions.
+                    .debounce(25_000)
                     .collect { withContext(Dispatchers.Default) { runCatching { IosShareTargets.publish() } } }
             }
             // ...and the widgets follow the host picker's applets whenever the app sees them change.
