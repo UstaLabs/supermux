@@ -62,6 +62,12 @@ import { sessionSourceFields } from "./core/session-manager/source-fields"
 import { folderReady } from "./core/session-manager/folder-ready"
 import { SessionChain, deliverOnChain, ensureLiveWith, isLiveWith, type ChainDelivery, type LivenessDeps } from "./core/session-manager/session-chain"
 import { SessionManager } from "./core/session-manager/manager"
+import { SessionImporter } from "./core/import/service"
+import { claudeRoot, codexRoot } from "../packages/supermux-core/src/accounts/homes.js"
+import { uuidv7 } from "./core/import/codex"
+import { opencodeDbPath } from "./core/import/opencode"
+import { antigravityRoot } from "./core/import/antigravity"
+import { grokRoot } from "./core/import/grok"
 import { announceCreated, createSession, type CreateSessionArgs, type CreateSessionDeps, type CreatedSession } from "./core/session-manager/create-session"
 import { closeGrokCoreHost, getGrokCoreHost } from "./core/agents/grok/core-host-provider"
 import { setSessionRoleLookup } from "./core/agents/instructions"
@@ -2620,6 +2626,51 @@ function announceCreatedSession(entry: Session, opts: { workspaceId?: string; vi
   announceCreated(sessionCreateDeps(), entry, opts)
 }
 
+/** #169 "Import sessions": made on first use (a scan reads the agents' own files, never at boot). */
+let sessionImporterInstance: SessionImporter | undefined
+function sessionImporter(): SessionImporter {
+  return sessionImporterInstance ??= new SessionImporter({
+    db,
+    // The user's own Claude config, which every account that shares history links its projects/ to.
+    claudeRoots: () => [claudeRoot()],
+    // sessions/<pid>.json is private per config: the user's own, and each account home's.
+    claudeLiveDirs: () => {
+      const homes = join(STATE_DIR, "accounts", "homes", "claude")
+      let accounts: string[] = []
+      try { accounts = readdirSync(homes).map((a) => join(homes, a)) } catch { /* no accounts */ }
+      return [claudeRoot(), ...accounts]
+    },
+    isOwnFolder: (cwd) => paths.isInside(cwd, MUX_HOME) || paths.isInside(cwd, STATE_DIR) || paths.isInside(cwd, worktreesRoot()),
+    normalizeWorkdir: (cwd) => normalizeExistingWorkdir(cwd),
+    createAsleep: async ({ workdir, name, agent, agentSessionId, createdBy }) => {
+      const r = await spawnSession({ workdir, requestedName: name, agent: agent as AgentKind, worktree: false, asleep: true, source: { kind: "imported", agentSessionId }, createdBy })
+      const agentHome = registry.get(r.session_id)?.agent_home
+      if (!agentHome) throw new Error("the imported session has no agent home")
+      return { id: r.session_id, name: r.name, agentHome }
+    },
+    discard: (sessionId) => { registry.unregister(sessionId) },
+    codexRoots: () => [codexRoot()],
+    opencodeDbs: () => [opencodeDbPath(process.env, home())],
+    antigravityRoots: () => [antigravityRoot(home())],
+    grokRoots: () => [grokRoot(process.env, home())],
+    runOpencode: (args, cwd) => new Promise((done) => {
+      const child = proc.spawnCommand("opencode", args, { cwd, stdio: ["ignore", "pipe", "pipe"] })
+      let stdout = "", stderr = ""
+      child.stdout?.on("data", (d) => { stdout += String(d) })
+      child.stderr?.on("data", (d) => { stderr += String(d) })
+      child.on("error", (err) => done({ code: -1, stdout, stderr: String(err) }))
+      child.on("close", (code) => done({ code: code ?? -1, stdout, stderr }))
+    }),
+    announce: (sessionId) => {
+      const entry = registry.get(sessionId)
+      if (entry) announceCreatedSession(entry)
+    },
+    appendHistory: (sessionId, rows) => messageLog.appendMany(sessionId, rows),
+    newId: (agent) => (agent === "codex" || agent === "grok" ? uuidv7() : randomUUID()),
+    now: () => new Date(),
+  })
+}
+
 /** main.ts's collaborators for the one create path; a function declaration, so closures built earlier can call it. */
 function sessionCreateDeps(): CreateSessionDeps {
   return {
@@ -3329,6 +3380,8 @@ if (MUX_WEB_PORT && MUX_WEB_PUBLIC_URL) {
     },
     finishSession: async (id, req) => finishSessionById(id, req),
     finishReadiness: (id) => finishReadinessById(id),
+    listImportable: (agent, days) => sessionImporter().list(agent, { days }),
+    importSessions: (agent, ids, createdBy) => sessionImporter().import(agent, ids, createdBy),
     spawnSession: async (args) => {
       // Card #75: one trace per start, the app's own when it sent one.
       const trace = startTraces.begin(args.perfTrace)

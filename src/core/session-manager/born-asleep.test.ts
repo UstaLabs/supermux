@@ -130,3 +130,13 @@ test("a repo with no commits yet: no branch can be made, so the session runs in 
   await expect(createAsleep(deps, { workdir: fresh, agent: AgentKind.Claude, requireWorktree: true })).rejects.toThrow()
   expect(registry.list().length).toBe(before)
 })
+
+test("#169 imported: runs in the folder itself (no branch, even in a repo), asleep, with the copy's id to resume", async () => {
+  const { registry, deps } = setup()
+  const root = repo()
+  const s = await createAsleep(deps, { workdir: root, requestedName: "Flaky test", agent: AgentKind.Claude, source: { kind: "imported", agentSessionId: "copy-id" } })
+  expect(s).toMatchObject({ workdir: root, status: "suspended", source_kind: "imported", agent_session_id: "copy-id", core: true })
+  expect(s.session_branch).toBeUndefined()
+  expect([...(await existingBranchNames(root))]).toEqual(["main"])
+  expect(registry.sessions.getById(s.id)?.agent_session_id).toBe("copy-id")
+})

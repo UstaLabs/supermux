@@ -106,6 +106,8 @@ import dev.supermux.net.VncClient
 import dev.supermux.net.WorktreeChangesDto
 import dev.supermux.net.WorktreeDeleteResultDto
 import dev.supermux.net.WorktreeForWorkdirDto
+import dev.supermux.net.ImportResultDto
+import dev.supermux.net.ImportableSessionsDto
 import dev.supermux.net.WorktreeListDto
 import dev.supermux.net.WorktreeOrphanPageDto
 import dev.supermux.host.viewingFramesFor
@@ -2656,6 +2658,12 @@ class HostStore(
         runApi("revokeDevice") { api.revokeDevice(name); true } ?: false
 
     // ── Worktrees ─────────────────────────────────────────────────────────
+    /** #169: what can be imported from [agent] on this machine; null = couldn't ask. */
+    suspend fun importableSessions(agent: String, days: Int): ImportableSessionsDto? =
+        runApi("importableSessions") { api.importableSessions(agent, days) }
+    /** #169: import [ids] (each a copy, asleep, in its own folder); null = couldn't ask. */
+    suspend fun importSessions(agent: String, ids: List<String>): List<ImportResultDto>? =
+        runApi("importSessions") { api.importSessions(agent, ids) }
     suspend fun worktrees(refresh: Boolean = false): WorktreeListDto? = runApi("worktrees") { apiWorktreeRead.worktrees(refresh) }
     suspend fun worktreeOrphans(offset: Int, limit: Int): WorktreeOrphanPageDto? =
         runApi("worktreeOrphans") { apiWorktreeRead.worktreeOrphans(offset, limit) }

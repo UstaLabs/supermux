@@ -1,0 +1,212 @@
+// #169: "Import sessions": list the conversations an agent already has on this computer, and bring the ones the user
+// picks into supermux. Ahmet's rule (2026-11-28): no options. An import always runs in the conversation's own folder
+// (no worktree) and always FORKS: supermux continues a copy, the original stays the terminal's. Nothing starts at
+// import: the session is created asleep, with its history already in the chat, and its first message resumes the copy.
+import type { Db } from "../storage/db"
+import type { Message } from "../session-manager/messages"
+import { claudeProjectDirName } from "../agents/claude/project-dir"
+import { forkClaudeTranscript, liveClaudeSessionIds, readClaudeHistory, scanClaudeSessions, type ImportableClaudeSession, type ImportedTurn } from "./claude"
+import { forkCodexRollout, readCodexHistory, scanCodexSessions, type ImportableCodexSession } from "./codex"
+import { forkAntigravityConversation, scanAntigravitySessions, type ImportableAntigravitySession } from "./antigravity"
+import { forkGrokSession, readGrokHistory, scanGrokSessions, type ImportableGrokSession } from "./grok"
+import { forkOpencodeSession, scanOpencodeSessions, type ImportableOpencodeSession, type OpencodeRun } from "./opencode"
+import { join } from "path"
+
+export const IMPORTABLE_AGENTS = ["claude", "codex", "opencode", "antigravity", "grok"] as const
+export type ImportableAgent = typeof IMPORTABLE_AGENTS[number]
+export function isImportableAgent(v: unknown): v is ImportableAgent {
+  return typeof v === "string" && (IMPORTABLE_AGENTS as readonly string[]).includes(v)
+}
+
+type Importable = ImportableClaudeSession | ImportableCodexSession | ImportableOpencodeSession | ImportableAntigravitySession | ImportableGrokSession
+
+/** What a client sees of one importable conversation (never its file path). */
+export type ImportableDto = {
+  agent: ImportableAgent
+  id: string
+  cwd: string
+  title: string
+  firstPrompt: string
+  gitBranch?: string
+  updatedAt: number
+  bytes: number
+  entrypoint?: string
+  /** A terminal has it open right now (it is copied all the same; the terminal keeps the original). */
+  live: boolean
+}
+
+export type ImportResult =
+  | { id: string; ok: true; sessionId: string; name: string }
+  | { id: string; ok: false; error: string }
+
+export type ImporterDeps = {
+  db: Db
+  /** Claude's config folders whose `projects/` hold conversations (the user's own first). */
+  claudeRoots(): string[]
+  /** Config folders whose `sessions/<pid>.json` say what a Claude process has open now. */
+  claudeLiveDirs(): string[]
+  /** Codex homes whose index (state_<n>.sqlite) lists threads (the user's own). */
+  codexRoots(): string[]
+  /** OpenCode's database(s): the user's own, which supermux's OpenCode sessions use as well. */
+  opencodeDbs(): string[]
+  /** The opencode CLI (export / import), run in a folder. */
+  runOpencode: OpencodeRun
+  /** agy's folders (`~/.gemini/antigravity-cli`), whose conversations supermux's agy sessions use as well. */
+  antigravityRoots(): string[]
+  /** The user's Grok home(s) (GROK_HOME, else ~/.grok). */
+  grokRoots(): string[]
+  /** Folders supermux made for itself (its state dir, its worktrees): their conversations are its own. */
+  isOwnFolder(cwd: string): boolean
+  /** The folder as a session's workdir (real path); throws when it no longer exists. */
+  normalizeWorkdir(cwd: string): string
+  /** Creates the session asleep, NOT yet announced to clients; [agentHome] is its agent's own home. */
+  createAsleep(args: { workdir: string; name: string; agent: ImportableAgent; agentSessionId: string; createdBy?: string }): Promise<{ id: string; name: string; agentHome: string }>
+  /** Removes a session created for an import that then failed (never announced). */
+  discard(sessionId: string): void
+  /** Tells the clients about it (workspace + session_added), once its history is in. */
+  announce(sessionId: string): void
+  /** Writes history rows without live frames (the chat loads them when it is opened). */
+  appendHistory(sessionId: string, entries: Message[]): void
+  newId(agent: ImportableAgent): string
+  now(): Date
+}
+
+const DAY = 24 * 60 * 60 * 1000
+
+export class SessionImporter {
+  private readonly claudeCache = new Map<string, any>()
+  /** The last list's files, by agent and id: an import accepts only ids it offered (never a client's path). */
+  private readonly offered = new Map<string, Importable>()
+
+  constructor(private readonly deps: ImporterDeps) {}
+
+  /** Ids of the agent's conversations supermux already has: its sessions' own, and every original it imported. */
+  private known(agent: ImportableAgent): Set<string> {
+    const ids = new Set<string>()
+    for (const r of this.deps.db.query("SELECT agent_session_id AS id FROM sessions WHERE agent = ? AND agent_session_id IS NOT NULL").all(agent) as { id: string }[]) ids.add(r.id)
+    for (const r of this.deps.db.query("SELECT source_id AS id FROM session_imports WHERE agent = ?").all(agent) as { id: string }[]) ids.add(r.id)
+    return ids
+  }
+
+  /** The importable conversations, newest first; `days` = only those used in that many days (0 = all). */
+  list(agent: ImportableAgent, opts: { days?: number } = {}): ImportableDto[] {
+    const known = this.known(agent)
+    const days = opts.days ?? 0
+    const filter = {
+      skip: (id: string) => known.has(id),
+      hide: (cwd: string) => this.deps.isOwnFolder(cwd),
+      since: days > 0 ? this.deps.now().getTime() - days * DAY : undefined,
+    }
+    const found: Importable[] = agent === "claude"
+      ? scanClaudeSessions({ roots: this.deps.claudeRoots(), cache: this.claudeCache, ...filter })
+      : agent === "codex"
+        ? scanCodexSessions({ roots: this.deps.codexRoots(), ...filter })
+        : agent === "opencode"
+          ? scanOpencodeSessions({ dbs: this.deps.opencodeDbs(), ...filter })
+          : agent === "antigravity"
+            ? scanAntigravitySessions({ roots: this.deps.antigravityRoots(), ...filter })
+            : scanGrokSessions({ roots: this.deps.grokRoots(), ...filter })
+    const live = agent === "claude" ? liveClaudeSessionIds(this.deps.claudeLiveDirs()) : new Set<string>()
+    for (const s of found) this.offered.set(`${agent}:${s.id}`, s)
+    return found.map((s) => ({
+      agent, id: s.id, cwd: s.cwd, title: s.title, firstPrompt: s.firstPrompt,
+      ...(s.gitBranch ? { gitBranch: s.gitBranch } : {}), updatedAt: s.updatedAt, bytes: s.bytes,
+      ...(s.entrypoint ? { entrypoint: s.entrypoint } : {}), live: live.has(s.id),
+    }))
+  }
+
+  /** Imports each id the last list offered; one that fails says why and the rest go on. */
+  async import(agent: ImportableAgent, ids: string[], createdBy?: string): Promise<ImportResult[]> {
+    const results: ImportResult[] = []
+    const known = this.known(agent)
+    for (const id of [...new Set(ids)]) {
+      const item = this.offered.get(`${agent}:${id}`)
+      if (!item) { results.push({ id, ok: false, error: "not offered: list the sessions again" }); continue }
+      if (known.has(id)) { results.push({ id, ok: false, error: "already imported" }); continue }
+      try {
+        results.push({ id, ok: true, ...(await this.importOne(item, createdBy)) })
+        known.add(id)
+      } catch (err) {
+        results.push({ id, ok: false, error: err instanceof Error ? err.message : String(err) })
+      }
+    }
+    return results
+  }
+
+  private async importOne(item: Importable, createdBy?: string): Promise<{ sessionId: string; name: string }> {
+    let workdir: string
+    try { workdir = this.deps.normalizeWorkdir(item.cwd) } catch { throw new Error(`its folder is gone: ${item.cwd}`) }
+    let history: { turns: ImportedTurn[]; total: number }
+    let created: { id: string; name: string; agentHome: string }
+    if (item.agent === "claude") {
+      // The copy goes where Claude looks for the folder supermux will run it in: under the user's own config, which
+      // every account that shares history sees (accounts/homes.ts claudeLayout).
+      const root = this.deps.claudeRoots()[0]
+      if (!root) throw new Error("no Claude config folder")
+      const copyId = this.deps.newId("claude")
+      const copy = await forkClaudeTranscript(item.path, item.id, join(root, "projects", claudeProjectDirName(workdir)), copyId)
+      history = await readClaudeHistory(copy)
+      created = await this.deps.createAsleep({ workdir, name: item.title, agent: "claude", agentSessionId: copyId, createdBy })
+    } else if (item.agent === "opencode") {
+      // OpenCode's store is the user's own database, shared with supermux's sessions: OpenCode makes the copy itself.
+      const fork = await forkOpencodeSession(this.deps.runOpencode, item.id, workdir)
+      history = fork.history
+      created = await this.deps.createAsleep({ workdir, name: item.title, agent: "opencode", agentSessionId: fork.sessionId, createdBy })
+    } else if (item.agent === "antigravity") {
+      // supermux's agy sessions read this same folder: the copy goes beside the original. Its steps are protobuf and
+      // agy exports nothing, so the chat says the agent has the conversation instead of showing it.
+      const root = this.deps.antigravityRoots()[0]
+      if (!root) throw new Error("no Antigravity folder")
+      const copyId = this.deps.newId("antigravity")
+      forkAntigravityConversation(root, item.id, copyId)
+      history = { turns: [{ role: "assistant", text: `_Imported from Antigravity: ${item.title}. The agent has the whole conversation; its messages aren't shown here._`, ts: new Date(item.updatedAt || this.deps.now().getTime()).toISOString() }], total: 1 }
+      created = await this.deps.createAsleep({ workdir, name: item.title, agent: "antigravity", agentSessionId: copyId, createdBy })
+    } else if (item.agent === "grok") {
+      // Grok runs each session with a HOME of its own: the copy goes into that home's .grok.
+      const copyId = this.deps.newId("grok")
+      created = await this.deps.createAsleep({ workdir, name: item.title, agent: "grok", agentSessionId: copyId, createdBy })
+      try {
+        const copy = forkGrokSession(item.path, item.id, join(created.agentHome, ".grok"), workdir, copyId)
+        history = readGrokHistory(copy)
+      } catch (err) {
+        this.deps.discard(created.id)
+        throw err
+      }
+    } else {
+      // Codex runs each session with a CODEX_HOME of its own: the copy goes there, so its app-server finds it.
+      const copyId = this.deps.newId("codex")
+      created = await this.deps.createAsleep({ workdir, name: item.title, agent: "codex", agentSessionId: copyId, createdBy })
+      try {
+        const copy = await forkCodexRollout(item.path, item.id, created.agentHome, copyId, this.deps.now())
+        history = await readCodexHistory(copy)
+      } catch (err) {
+        this.deps.discard(created.id)
+        throw err
+      }
+    }
+    this.deps.db.run(
+      "INSERT INTO session_imports (session_id, agent, source_id, source_path, imported_at, imported_by) VALUES (?, ?, ?, ?, ?, ?)",
+      [created.id, item.agent, item.id, item.path, this.deps.now().toISOString(), createdBy ?? null],
+    )
+    this.deps.appendHistory(created.id, historyMessages(created.id, history.turns, history.total))
+    this.deps.announce(created.id)
+    return { sessionId: created.id, name: created.name }
+  }
+}
+
+/** The chat rows of an imported history: what the user typed in, the agent's replies out, and a line where turns
+ *  were left out. Ids are stable per session and turn, so a repeat write can't double a row. */
+export function historyMessages(sessionId: string, turns: ImportedTurn[], total: number): Message[] {
+  const rows: Message[] = []
+  const omitted = total - turns.length
+  turns.forEach((turn, i) => {
+    rows.push(turn.role === "user"
+      ? { id: `import:${sessionId}:${i}`, ts: turn.ts, direction: "inbound", channel: "import", chat_id: "import", text: turn.text }
+      : { id: `import:${sessionId}:${i}`, ts: turn.ts, direction: "outbound", channel: "import", chat_id: "import", op: "reply", text: turn.text })
+    if (i === 0 && omitted > 0) {
+      rows.push({ id: `import:${sessionId}:gap`, ts: turn.ts, direction: "outbound", channel: "import", chat_id: "import", op: "reply",
+        text: `_${omitted} earlier messages aren't shown here. The agent still has the whole conversation._` })
+    }
+  })
+  return rows
+}

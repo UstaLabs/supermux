@@ -23,6 +23,7 @@ import dev.supermux.ui.nav.SettingsSection
 import dev.supermux.ui.settings.pages.CodingPage
 import dev.supermux.ui.settings.pages.GeneralPage
 import dev.supermux.ui.settings.pages.GlossaryPage
+import dev.supermux.ui.settings.pages.ImportSessionsPage
 import dev.supermux.ui.settings.pages.MachinePage
 import dev.supermux.ui.settings.pages.rememberMachineChats
 import dev.supermux.ui.settings.pages.KeyboardShortcutsPage
@@ -82,7 +83,9 @@ fun FleetSettingsSection(
                     onOpenProvider = { scope.onOpen(SettingsPlace(SettingsSection.Providers, it)) },
                     anchor = place.anchor,
                     onAnchorShown = scope.onAnchorShown,
+                    onOpenImport = { scope.onOpen(SettingsPlace(SettingsSection.Providers, IMPORT_SUB)) },
                 )
+                IMPORT_SUB -> ImportSessionsPage(rememberImportSessionsActions(fleet), onBack = scope.onClose)
                 else -> ProviderDetailPage(agent, providers, agents, accounts, onBack = scope.onClose)
             }
         }

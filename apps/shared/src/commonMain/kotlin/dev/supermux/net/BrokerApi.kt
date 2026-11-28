@@ -2648,6 +2648,14 @@ class BrokerApi(
 
     // ── Worktrees (spec 2026-09-22-explicit-worktree-cleanup) ──────────────
 
+
+    /** #169: GET /sessions/importable — [agent]'s conversations on the machine, newest first; [days] 0 = all. */
+    suspend fun importableSessions(agent: String, days: Int): ImportableSessionsDto =
+        getJson("$httpBase/sessions/importable?agent=${percentEncode(agent)}" + if (days > 0) "&days=$days" else "")
+
+    /** #169: POST /sessions/import — each id becomes a session (a copy, in its own folder, asleep); one result per id. */
+    suspend fun importSessions(agent: String, ids: List<String>): List<ImportResultDto> =
+        postReturningJson<ImportSessionsBody, ImportSessionsResponse>("$httpBase/sessions/import", ImportSessionsBody(agent, ids)).results
     /** GET /worktrees — the broker's cached inventory (orphans summarized); sizes follow as
      *  `worktree_sizes` frames. [refresh] asks for a background rescan. */
     suspend fun worktrees(refresh: Boolean = false): WorktreeListDto =

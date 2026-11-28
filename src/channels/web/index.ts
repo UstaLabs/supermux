@@ -50,6 +50,7 @@ import type { KeepAwakeState } from "../../core/power/keep-awake"
 import type { KeepAwakeSettings } from "../../core/settings/keep-awake-config"
 import { parseKeepAwakeBody } from "../../core/settings/keep-awake-config"
 import { normalizeExistingWorkdir, uniqueKnownWorkdirs } from "../../core/session-manager/workdir-paths"
+import { isImportableAgent, type ImportableAgent, type ImportableDto, type ImportResult } from "../../core/import/service"
 import { parseSessionSource, SourceRefused } from "../../core/session-manager/born-asleep"
 import { parsePatch } from "../../core/push/notification-prefs"
 import { branchPrefixSetting, launcherPrefs, OWNER, setBranchPrefixSetting, setLauncherPrefs, type UserPrefs, type WorkIn } from "../../core/settings/user-prefs"
@@ -462,6 +463,10 @@ export interface WebChannelOpts {
     get: () => import("../../core/push/notification-prefs").NotificationPrefs
     apply: (patch: import("../../core/push/notification-prefs").NotificationPrefsPatch, by: string) => import("../../core/push/notification-prefs").NotificationPrefs
   }
+  /** #169: importable conversations of an agent on this computer (`days` 0 = all). */
+  listImportable?: (agent: ImportableAgent, days: number) => ImportableDto[]
+  /** #169: import the listed ids (each a fork, in its own folder, asleep); `createdBy` is the actor (JSON). */
+  importSessions?: (agent: ImportableAgent, ids: string[], createdBy: string) => Promise<ImportResult[]>
   spawnSession?: (args: { name?: string; workdir: string; agent?: AgentKind; model?: string; reasoningLevel?: string; permissionMode?: string; account?: string; worktree?: boolean; baseBranch?: string; inheritFrom?: string; workspaceId?: string; viewId?: string; firstMessage?: string; firstAttachments?: InboundAttachment[]; /** Card #75: the app's own id for the first message (`web-<uuid>`). */ firstMessageId?: string; device?: string; /** Card #75: the app's session-start trace (`x-mux-trace: S…/<req>`). */ perfTrace?: string; /** #152: what the launcher picked, and who asked (JSON). */ source?: import("../../core/session-manager/born-asleep").SessionSource; createdBy?: string }) => Promise<{ id?: string; name: string; workdir: string; agent: AgentKind; model?: string; reasoningLevel?: string; permissionMode?: string; repo_root?: string; session_branch?: string }>
   createDraft?: (args: { name?: string; workdir: string; agent?: AgentKind; model?: string; reasoningLevel?: string; draftPayload?: { text?: string; attachments?: unknown[] } }) => Promise<{ id: string; name: string; workdir: string; agent: AgentKind }>
   killSession?: (name: string) => Promise<void>
@@ -4145,6 +4150,34 @@ export class WebChannel implements Channel {
       }
     }
 
+    // #169: the conversations an agent already has on this computer, and importing the ones picked (always a copy,
+    // in its own folder; see core/import/service.ts). Only ids the list offered can be imported, never a path.
+    if (method === "GET" && path === "/sessions/importable") {
+      if (!this.opts.listImportable) return this.json({ error: "not configured" }, 503)
+      const agent = url.searchParams.get("agent") ?? "claude"
+      if (!isImportableAgent(agent)) return this.json({ error: `can't import from ${agent}` }, 400)
+      const days = Number(url.searchParams.get("days") ?? "0")
+      try {
+        return this.json({ agent, sessions: this.opts.listImportable(agent, Number.isFinite(days) && days > 0 ? Math.floor(days) : 0) })
+      } catch (err: any) {
+        return this.json({ error: err?.message ?? String(err) }, 500)
+      }
+    }
+    if (method === "POST" && path === "/sessions/import") {
+      if (!this.opts.importSessions) return this.json({ error: "not configured" }, 503)
+      const body = await req.json().catch(() => ({})) as Record<string, unknown>
+      const agent = body.agent ?? "claude"
+      if (!isImportableAgent(agent)) return this.json({ error: `can't import from ${String(agent)}` }, 400)
+      const ids = Array.isArray(body.ids) ? body.ids.filter((v): v is string => typeof v === "string" && v.length > 0) : []
+      if (ids.length === 0) return this.json({ error: "ids required" }, 400)
+      if (ids.length > 200) return this.json({ error: "at most 200 at a time" }, 400)
+      try {
+        const results = await this.opts.importSessions(agent, ids, JSON.stringify({ kind: "device", name: auth.device.name }))
+        return this.json({ results })
+      } catch (err: any) {
+        return this.json({ error: err?.message ?? String(err) }, 500)
+      }
+    }
     if (method === "GET" && path === "/sessions") {
       // Watch-only enrichment: fold in agent phase, a last-message preview, and unread —
       // the signals the watch can't get over WebSocket. Reuses opts the route already has,
