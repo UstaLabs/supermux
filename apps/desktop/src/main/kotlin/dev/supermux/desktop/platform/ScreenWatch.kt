@@ -66,6 +66,19 @@ internal fun windowsSessionLocked(sessionFlags: Int): Boolean? = when (sessionFl
     else -> null
 }
 
+/**
+ * Where WTSINFOEXW keeps SessionFlags. The struct is `{ DWORD Level; WTSINFOEX_LEVEL1_W Data; }`,
+ * and the level-1 struct `{ ULONG SessionId; WTS_CONNECTSTATE_CLASS SessionState; LONG SessionFlags;
+ * …; LARGE_INTEGER LogonTime; … }` holds 8-byte LARGE_INTEGERs, so Data is 8-aligned and starts at 8,
+ * not 4: SessionFlags sits at 16. Offset 12 is SessionState, which is WTSActive (0) for the person at
+ * the screen, and 0 read as SessionFlags means "locked" — so every unlocked Windows desktop counted as
+ * nobody looking, and every reply raised a toast over the very chat being read (#170, GitHub #85).
+ */
+internal const val WTSINFOEX_SESSION_FLAGS_OFFSET = 16L
+
+/** Whether a WTSINFOEXW buffer (WTSQuerySessionInformationW's WTSSessionInfoEx) says the session is locked. */
+internal fun windowsSessionLockedIn(info: Pointer): Boolean? = windowsSessionLocked(info.getInt(WTSINFOEX_SESSION_FLAGS_OFFSET))
+
 /** GUID_CONSOLE_DISPLAY_STATE's data: 0 off, 1 on, 2 dimmed. A dimmed display still shows. */
 internal fun windowsDisplayAsleep(state: Int): Boolean = state == 0
 
@@ -127,9 +140,7 @@ internal object WindowsScreenProbe {
         val info = buffer.value
         if (!ok || info == null) return null
         try {
-            // WTSINFOEXW: DWORD Level, then WTSINFOEX_LEVEL1_W
-            // { ULONG SessionId; WTS_CONNECTSTATE_CLASS SessionState; LONG SessionFlags; ... }.
-            return windowsSessionLocked(info.getInt(12))
+            return windowsSessionLockedIn(info)
         } finally {
             wtsapi.getFunction("WTSFreeMemory").invokeVoid(arrayOf(info))
         }

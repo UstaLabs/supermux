@@ -1,7 +1,7 @@
 // M5-3: the pure "should this agent reply raise a desktop toast" decision. Mirrors the broker's
 // src/core/push/hook.ts:firePushForReply guard (op==="reply" && !muted && !anyPresent), adapted to
-// desktop's LOCAL viewing signal — SupermuxApp's (ui.selectedId, window focus) IS
-// presence here; there's no cross-device tracker to query since this client IS the live
+// desktop's LOCAL viewing signal — the chats on screen in a focused window (SupermuxApp's
+// viewing snapshot, the same set it reports to the broker) IS presence here; there's no cross-device tracker to query since this client IS the live
 // connection. See this milestone's plan Goal for why closed-app push parity is explicitly out of
 // scope — this file only ever runs while the desktop process is alive.
 package dev.supermux.ui.notify
@@ -16,18 +16,23 @@ object NotifyDecision {
      * (`direction == "outbound" && op == "reply"`) can ever notify — the user's own echoed
      * `"inbound"` message and non-reply outbound entries (`react`/`edit_message`) always return
      * false, regardless of viewed/muted state. A reply notifies unless [muted] is true, or the
-     * session is BOTH the [selectedId] AND the window is [windowFocused] (i.e. actively viewed).
+     * session is one of [viewedSessionIds]: the chats actually ON SCREEN in a focused, seen window
+     * (empty when the window is unfocused, minimised, or the screen is locked).
+     *
+     * #170 (GitHub #85): this used to ask "is it the selected session and is the window focused",
+     * but a workspace shows chats as tabs and splits, and switching tabs never moves the selection,
+     * so the chat being read could still raise a toast. The set is the same one the broker gets as
+     * this device's Viewing presence, so the toast and the phone push agree on what is "looked at".
      */
     fun shouldNotify(
         entry: LogEntry,
         session: String,
-        selectedId: String?,
-        windowFocused: Boolean,
+        viewedSessionIds: Collection<String>,
         muted: Boolean,
     ): Boolean {
         if (entry.direction != "outbound" || entry.op != "reply") return false
         if (muted) return false
-        if (session == selectedId && windowFocused) return false
+        if (session in viewedSessionIds) return false
         return true
     }
 

@@ -21,50 +21,53 @@ class NotifyDecisionTest {
 
     // ── shouldNotify: viewed/focused matrix ────────────────────────────────────────
 
-    @Test fun notifies_when_the_session_is_not_the_selected_one() {
-        assertTrue(NotifyDecision.shouldNotify(reply(), "s1", selectedId = "s2", windowFocused = true, muted = false))
+    @Test fun notifies_when_the_session_is_not_on_screen() {
+        assertTrue(NotifyDecision.shouldNotify(reply(), "s1", viewedSessionIds = listOf("s2"), muted = false))
     }
 
-    @Test fun notifies_when_nothing_is_selected_at_all() {
-        assertTrue(NotifyDecision.shouldNotify(reply(), "s1", selectedId = null, windowFocused = true, muted = false))
+    // Unfocused, minimised or locked: the caller passes nothing as viewed.
+    @Test fun notifies_when_nothing_is_on_screen() {
+        assertTrue(NotifyDecision.shouldNotify(reply(), "s1", viewedSessionIds = emptyList(), muted = false))
     }
 
-    @Test fun notifies_when_selected_but_the_window_is_unfocused() {
-        assertTrue(NotifyDecision.shouldNotify(reply(), "s1", selectedId = "s1", windowFocused = false, muted = false))
+    @Test fun does_not_notify_the_chat_on_screen() {
+        assertFalse(NotifyDecision.shouldNotify(reply(), "s1", viewedSessionIds = listOf("s1"), muted = false))
     }
 
-    @Test fun does_not_notify_when_the_session_is_selected_and_the_window_is_focused() {
-        assertFalse(NotifyDecision.shouldNotify(reply(), "s1", selectedId = "s1", windowFocused = true, muted = false))
+    // #170 (GitHub #85): a workspace split shows two chats; a reply in either is being read.
+    @Test fun does_not_notify_either_chat_of_a_split() {
+        assertFalse(NotifyDecision.shouldNotify(reply(), "s1", viewedSessionIds = listOf("s2", "s1"), muted = false))
+        assertFalse(NotifyDecision.shouldNotify(reply(), "s2", viewedSessionIds = listOf("s2", "s1"), muted = false))
     }
 
     // ── shouldNotify: mute ─────────────────────────────────────────────────────────
 
     @Test fun does_not_notify_a_muted_session_even_when_totally_unviewed() {
-        assertFalse(NotifyDecision.shouldNotify(reply(), "s1", selectedId = null, windowFocused = false, muted = true))
+        assertFalse(NotifyDecision.shouldNotify(reply(), "s1", viewedSessionIds = emptyList(), muted = true))
     }
 
     // ── shouldNotify: entry kind (own message / non-reply outbound) ────────────────
 
     @Test fun does_not_notify_the_users_own_echoed_inbound_message() {
         val own = LogEntry(id = "m2", ts = "t", direction = "inbound", op = null, text = "hello")
-        assertFalse(NotifyDecision.shouldNotify(own, "s1", selectedId = "s2", windowFocused = true, muted = false))
+        assertFalse(NotifyDecision.shouldNotify(own, "s1", viewedSessionIds = listOf("s2"), muted = false))
     }
 
     @Test fun does_not_notify_a_react_op_entry() {
         val react = LogEntry(id = "m3", ts = "t", direction = "outbound", op = "react", text = null)
-        assertFalse(NotifyDecision.shouldNotify(react, "s1", selectedId = "s2", windowFocused = true, muted = false))
+        assertFalse(NotifyDecision.shouldNotify(react, "s1", viewedSessionIds = listOf("s2"), muted = false))
     }
 
     @Test fun does_not_notify_an_edit_message_op_entry() {
         val edit = LogEntry(id = "m4", ts = "t", direction = "outbound", op = "edit_message", text = "edited")
-        assertFalse(NotifyDecision.shouldNotify(edit, "s1", selectedId = "s2", windowFocused = true, muted = false))
+        assertFalse(NotifyDecision.shouldNotify(edit, "s1", viewedSessionIds = listOf("s2"), muted = false))
     }
 
     @Test fun does_not_notify_an_outbound_entry_with_a_null_op() {
         // A null op is NOT "reply" — only an explicit op="reply" is a chat reply (mirrors
         // hook.ts's `action.op !== "reply"` guard, which is an equality check, not a truthiness one).
         val noOp = LogEntry(id = "m5", ts = "t", direction = "outbound", op = null, text = "??")
-        assertFalse(NotifyDecision.shouldNotify(noOp, "s1", selectedId = "s2", windowFocused = true, muted = false))
+        assertFalse(NotifyDecision.shouldNotify(noOp, "s1", viewedSessionIds = listOf("s2"), muted = false))
     }
 
     // ── previewText ────────────────────────────────────────────────────────────────

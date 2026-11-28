@@ -599,17 +599,20 @@ fun SupermuxApp(
         }
     }
 
-    // Observe live agent replies and decide whether to raise an OS notification. Keyed on
-    // [appForeground] so the collector relaunches with a freshly captured value.
-    LaunchedEffect(fleet, appForeground) {
+    // Observe live agent replies and decide whether to raise an OS notification. "Looked at" is
+    // the chats on screen in a focused window — the same set sent to the broker as Viewing (#170),
+    // not ui.selectedId, which a workspace tab switch never moves.
+    val viewedChatsNow by rememberUpdatedState(
+        if (appForeground) viewingSnapshot?.visibleChatSessionIds.orEmpty() else emptyList(),
+    )
+    LaunchedEffect(fleet) {
         fleet.agentReplies.collect { event ->
             val target = fleet.sessions.value.firstOrNull { it.id == event.session }
             notify.onAgentReply(
                 entry = event.entry,
                 session = event.session,
                 sessionName = target?.name ?: event.session,
-                selectedId = ui.selectedId,
-                windowFocused = appForeground,
+                viewedSessionIds = viewedChatsNow,
                 // #163: the broker's own decision when it sends one; an older broker's mute otherwise.
                 muted = event.alert?.let { !it } ?: (target?.mute ?: false),
             )
