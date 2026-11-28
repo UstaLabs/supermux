@@ -29,7 +29,6 @@ import androidx.compose.ui.test.assertHeightIsEqualTo
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import dev.supermux.webview.engine.EngineConfig
@@ -48,7 +47,6 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonPrimitive
-import javax.swing.SwingUtilities
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -93,7 +91,7 @@ class WebViewComposeTest {
 
     // --- Leasing, painting and the cover ---
 
-    @Test fun anEagerViewLeasesAnEngineConfiguresItLoadsItAndGoesLive() = runComposeUiTest {
+    @Test fun anEagerViewLeasesAnEngineConfiguresItLoadsItAndGoesLive() = runWebViewTest {
         val factory = FakeWebEngineFactory()
         val runtime = testRuntime(factory)
         val state = WebViewState(url)
@@ -115,7 +113,7 @@ class WebViewComposeTest {
         assertNoViolations(factory)
     }
 
-    @Test fun thePlaceholderCoversTheEngineUntilItPaints() = runComposeUiTest {
+    @Test fun thePlaceholderCoversTheEngineUntilItPaints() = runWebViewTest {
         val factory = FakeWebEngineFactory(behavior = FakeEngineBehavior(paintsOnLoad = false))
         val runtime = testRuntime(factory)
         val state = WebViewState(url)
@@ -135,7 +133,7 @@ class WebViewComposeTest {
     }
 
     /** The fake's page is white until it paints: frame by frame, none of that white ever shows. */
-    @Test fun theCoverHidesThePagesWhiteFrameUntilFirstPaint() = runComposeUiTest {
+    @Test fun theCoverHidesThePagesWhiteFrameUntilFirstPaint() = runWebViewTest {
         val factory = FakeWebEngineFactory(behavior = FakeEngineBehavior(paintsOnLoad = false, color = Color.Red))
         val runtime = testRuntime(factory)
         val state = WebViewState(url)
@@ -158,7 +156,7 @@ class WebViewComposeTest {
         assertNoViolations(factory)
     }
 
-    @Test fun aMainFrameErrorLiftsTheCoverAsAPaintDoes() = runComposeUiTest {
+    @Test fun aMainFrameErrorLiftsTheCoverAsAPaintDoes() = runWebViewTest {
         val factory = FakeWebEngineFactory(behavior = FakeEngineBehavior(paintsOnLoad = false))
         val runtime = testRuntime(factory)
         val state = WebViewState(url)
@@ -176,7 +174,7 @@ class WebViewComposeTest {
         assertNoViolations(factory)
     }
 
-    @Test fun aViewHiddenByLayoutKeepsItsEngineAndIsNeverRebuilt() = runComposeUiTest {
+    @Test fun aViewHiddenByLayoutKeepsItsEngineAndIsNeverRebuilt() = runWebViewTest {
         val factory = FakeWebEngineFactory()
         val runtime = testRuntime(factory)
         val state = WebViewState(url)
@@ -200,7 +198,7 @@ class WebViewComposeTest {
         assertNoViolations(factory)
     }
 
-    @Test fun anOffScreenEmbedGivesItsEngineBackAfterTheHiddenLimitAndKeepsASnapshot() = runComposeUiTest {
+    @Test fun anOffScreenEmbedGivesItsEngineBackAfterTheHiddenLimitAndKeepsASnapshot() = runWebViewTest {
         val factory = FakeWebEngineFactory()
         // Room for the cold-start spare and for this engine, so it is reset and kept rather than destroyed.
         val runtime = testRuntime(factory, maxIdle = 2, hiddenReleaseMillis = 50)
@@ -230,7 +228,7 @@ class WebViewComposeTest {
         assertNoViolations(factory)
     }
 
-    @Test fun aColdViewShowsItsSnapshotUntilItsContentChanges() = runComposeUiTest {
+    @Test fun aColdViewShowsItsSnapshotUntilItsContentChanges() = runWebViewTest {
         val factory = FakeWebEngineFactory(behavior = FakeEngineBehavior(color = Color.Red))
         val runtime = testRuntime(factory, hiddenReleaseMillis = 50)
         val state = WebViewState(url)
@@ -269,7 +267,7 @@ class WebViewComposeTest {
 
     // --- Page memory, snapshots and saved state ---
 
-    @Test fun aRecreatedViewOfTheSameContentRemembersItsSnapshotSizeAndState() = runComposeUiTest {
+    @Test fun aRecreatedViewOfTheSameContentRemembersItsSnapshotSizeAndState() = runWebViewTest {
         val factory = FakeWebEngineFactory(behavior = FakeEngineBehavior(contentHeight = { 300f }))
         val runtime = testRuntime(factory)
         val content = WebContent.Html("<p>remember me</p>", WebOrigin("mem"))
@@ -307,7 +305,7 @@ class WebViewComposeTest {
         assertNoViolations(factory)
     }
 
-    @Test fun leavingTheCompositionSavesTheEngineAndPageStateButTakesNoSnapshot() = runComposeUiTest {
+    @Test fun leavingTheCompositionSavesTheEngineAndPageStateButTakesNoSnapshot() = runWebViewTest {
         val factory = FakeWebEngineFactory(behavior = FakeEngineBehavior(pageState = JsonPrimitive("draft")))
         val runtime = testRuntime(factory)
         var shown by mutableStateOf(true)
@@ -331,7 +329,7 @@ class WebViewComposeTest {
         assertNoViolations(factory)
     }
 
-    @Test fun aPagesStateIsKeptWithItsOriginAndGoesBackOnlyToIt() = runComposeUiTest {
+    @Test fun aPagesStateIsKeptWithItsOriginAndGoesBackOnlyToIt() = runWebViewTest {
         val factory = FakeWebEngineFactory(behavior = FakeEngineBehavior(pageState = JsonPrimitive("draft")))
         val runtime = testRuntime(factory, hiddenReleaseMillis = 50)
         val state = WebViewState(notes)
@@ -357,7 +355,7 @@ class WebViewComposeTest {
         assertNoViolations(factory)
     }
 
-    @Test fun stateSavedByAnotherOriginIsNeverDeliveredAndIsKept() = runComposeUiTest {
+    @Test fun stateSavedByAnotherOriginIsNeverDeliveredAndIsKept() = runWebViewTest {
         val factory = FakeWebEngineFactory()
         val runtime = testRuntime(factory, hiddenReleaseMillis = 50)
         val state = WebViewState(notes)
@@ -383,7 +381,7 @@ class WebViewComposeTest {
     }
 
     /** No document took the state back (no shim without JavaScript), and none answered for it: it is kept. */
-    @Test fun aRestoreThatWasNeverDeliveredSurvivesTheNextSave() = runComposeUiTest {
+    @Test fun aRestoreThatWasNeverDeliveredSurvivesTheNextSave() = runWebViewTest {
         val factory = FakeWebEngineFactory()
         val runtime = testRuntime(factory, hiddenReleaseMillis = 50)
         val state = WebViewState(notes)
@@ -411,7 +409,7 @@ class WebViewComposeTest {
     }
 
     /** The page answers that it keeps nothing: state it never received is kept for it; state it did receive goes. */
-    @Test fun aPageThatKeepsNothingLosesOnlyTheStateItWasGiven() = runComposeUiTest {
+    @Test fun aPageThatKeepsNothingLosesOnlyTheStateItWasGiven() = runWebViewTest {
         val factory = FakeWebEngineFactory(behavior = FakeEngineBehavior(pageState = JsonNull))
         val runtime = testRuntime(factory, hiddenReleaseMillis = 50)
         val memo = WebContent.Html("<p>memo</p>", WebOrigin("memo"))
@@ -445,7 +443,7 @@ class WebViewComposeTest {
     }
 
     /** A load while the old page is being saved: nothing of the old page goes into the state, which shows other content. */
-    @Test fun aSaveStillRunningWhenTheContentChangesWritesNothingIntoTheState() = runComposeUiTest {
+    @Test fun aSaveStillRunningWhenTheContentChangesWritesNothingIntoTheState() = runWebViewTest {
         val factory = FakeWebEngineFactory(behavior = FakeEngineBehavior(pageState = JsonPrimitive("draft")))
         val runtime = testRuntime(factory, hiddenReleaseMillis = 50)
         val state = WebViewState(notes)
@@ -483,7 +481,7 @@ class WebViewComposeTest {
     }
 
     /** At density 2, in a dark theme: a snapshot's key carries both, as a cover must match them to be shown. */
-    @Test fun anInteractionRefreshesTheSnapshotAndTheOldOneLeavesTheCache() = runComposeUiTest {
+    @Test fun anInteractionRefreshesTheSnapshotAndTheOldOneLeavesTheCache() = runWebViewTest {
         val factory = FakeWebEngineFactory()
         val runtime = testRuntime(factory)
         val state = WebViewState(url)
@@ -520,7 +518,7 @@ class WebViewComposeTest {
      * The colour the app draws behind a transparent page ([WebSettings.underlay]) reaches its engine, which paints it
      * where the page lies under the canvas, and follows the app's theme mid-lease, as the theme does: no new lease.
      */
-    @Test fun anUnderlayReachesTheEngineAndFollowsTheAppsThemeMidLease() = runComposeUiTest {
+    @Test fun anUnderlayReachesTheEngineAndFollowsTheAppsThemeMidLease() = runWebViewTest {
         val factory = FakeWebEngineFactory()
         val runtime = testRuntime(factory)
         val state = WebViewState(notes)
@@ -553,7 +551,7 @@ class WebViewComposeTest {
      * A transparent page's snapshot keeps its alpha. Where the page lies under the canvas, the cover over its slot shows
      * the canvas's hole through it (on a Mac, the window's black backing), so it lies on the page's underlay.
      */
-    @Test fun aTransparentPagesCoverLiesOnItsUnderlay() = runComposeUiTest {
+    @Test fun aTransparentPagesCoverLiesOnItsUnderlay() = runWebViewTest {
         val factory = FakeWebEngineFactory(behavior = FakeEngineBehavior(color = Color.Transparent))
         val runtime = testRuntime(factory, hiddenReleaseMillis = 50)
         val state = WebViewState(url)
@@ -582,7 +580,7 @@ class WebViewComposeTest {
         assertNoViolations(factory)
     }
 
-    @Test fun aDeactivationBeforeFirstPaintKeepsThePreviousSnapshot() = runComposeUiTest {
+    @Test fun aDeactivationBeforeFirstPaintKeepsThePreviousSnapshot() = runWebViewTest {
         val factory = FakeWebEngineFactory()
         val runtime = testRuntime(factory, hiddenReleaseMillis = 50)
         val state = WebViewState(url)
@@ -622,7 +620,7 @@ class WebViewComposeTest {
         assertNoViolations(factory)
     }
 
-    @Test fun anEvictionBeforeFirstPaintKeepsThePreviousSnapshot() = runComposeUiTest {
+    @Test fun anEvictionBeforeFirstPaintKeepsThePreviousSnapshot() = runWebViewTest {
         val factory = FakeWebEngineFactory()
         val runtime = testRuntime(factory, maxLive = 1, hiddenReleaseMillis = 50)
         val a = WebViewState(url)
@@ -663,7 +661,7 @@ class WebViewComposeTest {
 
     // --- Content switches ---
 
-    @Test fun loadingHtmlIntoALiveUrlViewMovesItToAnEphemeralEngine() = runComposeUiTest {
+    @Test fun loadingHtmlIntoALiveUrlViewMovesItToAnEphemeralEngine() = runWebViewTest {
         val factory = FakeWebEngineFactory()
         val runtime = testRuntime(factory)
         val state = WebViewState(url)
@@ -688,7 +686,7 @@ class WebViewComposeTest {
         assertNoViolations(factory)
     }
 
-    @Test fun loadingAnotherUrlConfiguresAndLoadsTheSameEngine() = runComposeUiTest {
+    @Test fun loadingAnotherUrlConfiguresAndLoadsTheSameEngine() = runWebViewTest {
         val factory = FakeWebEngineFactory()
         val runtime = testRuntime(factory)
         val state = WebViewState(url)
@@ -709,7 +707,7 @@ class WebViewComposeTest {
     }
 
     /** Every load navigates: loading the first URL after the page moved on goes back to it, not reloads the other. */
-    @Test fun loadingTheShownUrlAgainAfterInPageNavigationGoesBackToIt() = runComposeUiTest {
+    @Test fun loadingTheShownUrlAgainAfterInPageNavigationGoesBackToIt() = runWebViewTest {
         val factory = FakeWebEngineFactory()
         val runtime = testRuntime(factory)
         val state = WebViewState(url)
@@ -730,7 +728,7 @@ class WebViewComposeTest {
      * Task 16b: history never crosses local content. A switch to or from a Bundle (here with the network page's engine
      * config) starts the new document on an engine with nothing before it: one reset by the pool, or a new one.
      */
-    @Test fun aSwitchToOrFromLocalContentStartsOnAnEngineWithNoHistory() = runComposeUiTest {
+    @Test fun aSwitchToOrFromLocalContentStartsOnAnEngineWithNoHistory() = runWebViewTest {
         val factory = FakeWebEngineFactory()
         val runtime = testRuntime(factory, maxIdle = 1)
         val state = WebViewState(url)
@@ -760,7 +758,7 @@ class WebViewComposeTest {
         assertNoViolations(factory)
     }
 
-    @Test fun contentLoadedWhileItsEngineIsCreatedGetsAnEngineOfItsOwnConfig() = runComposeUiTest {
+    @Test fun contentLoadedWhileItsEngineIsCreatedGetsAnEngineOfItsOwnConfig() = runWebViewTest {
         val factory = FakeWebEngineFactory()
         val gate = CompletableDeferred<Unit>()
         factory.createGate = gate
@@ -785,7 +783,7 @@ class WebViewComposeTest {
         assertNoViolations(factory)
     }
 
-    @Test fun settingsChangedMidLeaseReachThePage() = runComposeUiTest {
+    @Test fun settingsChangedMidLeaseReachThePage() = runWebViewTest {
         val factory = FakeWebEngineFactory()
         val runtime = testRuntime(factory)
         val state = WebViewState(url)
@@ -812,7 +810,7 @@ class WebViewComposeTest {
 
     // --- The pool ---
 
-    @Test fun aHigherPriorityViewEvictsAHiddenPaneWhenTheBudgetIsFull() = runComposeUiTest {
+    @Test fun aHigherPriorityViewEvictsAHiddenPaneWhenTheBudgetIsFull() = runWebViewTest {
         val factory = FakeWebEngineFactory()
         val runtime = testRuntime(factory, maxLive = 1)
         val a = WebViewState(WebContent.Url("https://a.test/"))
@@ -838,7 +836,7 @@ class WebViewComposeTest {
         assertNoViolations(factory)
     }
 
-    @Test fun aDeniedViewGetsAnEngineOnceCapacityFrees() = runComposeUiTest {
+    @Test fun aDeniedViewGetsAnEngineOnceCapacityFrees() = runWebViewTest {
         val factory = FakeWebEngineFactory()
         val runtime = testRuntime(factory, maxLive = 1)
         val a = WebViewState(WebContent.Url("https://a.test/"))
@@ -867,7 +865,7 @@ class WebViewComposeTest {
     }
 
     /** A pane's priority is read live: hidden, it drops at once, and a denied view gets in without waiting its limit. */
-    @Test fun aViewWhosePriorityDropsLetsADeniedOneIn() = runComposeUiTest {
+    @Test fun aViewWhosePriorityDropsLetsADeniedOneIn() = runWebViewTest {
         val factory = FakeWebEngineFactory()
         val runtime = testRuntime(factory, maxLive = 1)
         val pane = WebViewState(WebContent.Url("https://pane.test/"))
@@ -896,7 +894,7 @@ class WebViewComposeTest {
     }
 
     /** Spec §4: never swap during a scroll. An embed that keeps moving stays cold, and goes live once still. */
-    @Test fun anEmbedActivatesOnlyOnceItHasStoppedMoving() = runComposeUiTest {
+    @Test fun anEmbedActivatesOnlyOnceItHasStoppedMoving() = runWebViewTest {
         val factory = FakeWebEngineFactory()
         val runtime = testRuntime(factory)
         val state = WebViewState(url)
@@ -922,7 +920,7 @@ class WebViewComposeTest {
     }
 
     /** Task 16b: lists are the main use, so a WebView waits to be still before it goes live unless told otherwise. */
-    @Test fun aWebViewGoesLiveOnlyOnceStillByDefault() = runComposeUiTest {
+    @Test fun aWebViewGoesLiveOnlyOnceStillByDefault() = runWebViewTest {
         val factory = FakeWebEngineFactory()
         val runtime = testRuntime(factory)
         val state = WebViewState(url)
@@ -939,7 +937,7 @@ class WebViewComposeTest {
         assertNoViolations(factory)
     }
 
-    @Test fun aViewEvictedForMemoryPressureComesBackWhenItEnds() = runComposeUiTest {
+    @Test fun aViewEvictedForMemoryPressureComesBackWhenItEnds() = runWebViewTest {
         val factory = FakeWebEngineFactory()
         val runtime = testRuntime(factory, maxLive = 2)
         val a = WebViewState(WebContent.Url("https://a.test/"))
@@ -966,7 +964,7 @@ class WebViewComposeTest {
         assertNoViolations(factory)
     }
 
-    @Test fun coldViewsNeitherLeaseNorListen() = runComposeUiTest {
+    @Test fun coldViewsNeitherLeaseNorListen() = runWebViewTest {
         val factory = FakeWebEngineFactory()
         val runtime = testRuntime(factory, maxLive = 1)
         val states = List(50) { WebViewState(WebContent.Url("https://example.test/$it")) }
@@ -984,7 +982,7 @@ class WebViewComposeTest {
         }
     }
 
-    @Test fun anUnavailablePlatformShowsUnavailableAndThePlaceholder() = runComposeUiTest {
+    @Test fun anUnavailablePlatformShowsUnavailableAndThePlaceholder() = runWebViewTest {
         val factory = FakeWebEngineFactory().apply { unavailable = UnavailableReason.NotImplemented }
         var attempts = 0
         val runtime = testRuntime(WebEngineFactory { attempts++; factory.create(it) })
@@ -1011,7 +1009,7 @@ class WebViewComposeTest {
         assertEquals(0, ui { runtime.pool.capacityListenerCount })
     }
 
-    @Test fun aFailedCreationIsRetriedAfterTwoThenTenSeconds() = runComposeUiTest {
+    @Test fun aFailedCreationIsRetriedAfterTwoThenTenSeconds() = runWebViewTest {
         val factory = FakeWebEngineFactory().apply { failCreate = true }
         val attempts = mutableListOf<Long>()
         val runtime = testRuntime(WebEngineFactory { attempts += mainClock.currentTime; factory.create(it) })
@@ -1040,7 +1038,7 @@ class WebViewComposeTest {
     }
 
     /** The pool may tell a view about an engine it no longer holds: the view checks, and changes nothing. */
-    @Test fun aLateEvictionOfAnEngineTheViewNoLongerHoldsChangesNothing() = runComposeUiTest {
+    @Test fun aLateEvictionOfAnEngineTheViewNoLongerHoldsChangesNothing() = runWebViewTest {
         val factory = FakeWebEngineFactory()
         val runtime = testRuntime(factory)
         val state = WebViewState(url)
@@ -1061,7 +1059,7 @@ class WebViewComposeTest {
         assertNoViolations(factory)
     }
 
-    @Test fun focusInThePageMakesItTheFocusedView() = runComposeUiTest {
+    @Test fun focusInThePageMakesItTheFocusedView() = runWebViewTest {
         val factory = FakeWebEngineFactory()
         val runtime = testRuntime(factory)
         val state = WebViewState(url)
@@ -1075,7 +1073,7 @@ class WebViewComposeTest {
         assertNoViolations(factory)
     }
 
-    @Test fun onInteractionStaysASnapshotUntilTapped() = runComposeUiTest {
+    @Test fun onInteractionStaysASnapshotUntilTapped() = runWebViewTest {
         val factory = FakeWebEngineFactory()
         val runtime = testRuntime(factory)
         val state = WebViewState(url)
@@ -1091,7 +1089,7 @@ class WebViewComposeTest {
         assertNoViolations(factory)
     }
 
-    @Test fun aCrashShowsCrashedThenComesBackOnANewEngine() = runComposeUiTest {
+    @Test fun aCrashShowsCrashedThenComesBackOnANewEngine() = runWebViewTest {
         val factory = FakeWebEngineFactory()
         val runtime = testRuntime(factory)
         val state = WebViewState(url)
@@ -1107,7 +1105,7 @@ class WebViewComposeTest {
         assertNoViolations(factory)
     }
 
-    @Test fun aBundleRecomposedWithAFreshProviderIsNotReloaded() = runComposeUiTest {
+    @Test fun aBundleRecomposedWithAFreshProviderIsNotReloaded() = runWebViewTest {
         val factory = FakeWebEngineFactory()
         val runtime = testRuntime(factory)
         var tick by mutableStateOf(0)
@@ -1133,7 +1131,7 @@ class WebViewComposeTest {
 
     // --- Sizing ---
 
-    @Test fun wrapContentHeightFollowsThePageAndIsCapped() = runComposeUiTest {
+    @Test fun wrapContentHeightFollowsThePageAndIsCapped() = runWebViewTest {
         val factory = FakeWebEngineFactory(
             behavior = FakeEngineBehavior(contentHeight = { if (it.key.startsWith("html:tall:")) 5_000f else 300f }),
         )
@@ -1156,7 +1154,7 @@ class WebViewComposeTest {
     }
 
     /** Compose can't lay out a side over 262,142 px: at density 10 a 32,000 CSS px page would be 320,000. */
-    @Test fun wrapContentHeightStopsWhereConstraintsDo() = runComposeUiTest {
+    @Test fun wrapContentHeightStopsWhereConstraintsDo() = runWebViewTest {
         // It never paints, so no 262,142 px snapshot is taken.
         val factory = FakeWebEngineFactory(behavior = FakeEngineBehavior(paintsOnLoad = false, contentHeight = { 1e9f }))
         val runtime = testRuntime(factory)
@@ -1178,7 +1176,7 @@ class WebViewComposeTest {
     }
 
     /** A `100vh` + 16 px page grows with its view, which grows with it: the loop is caught, and the view stops. */
-    @Test fun aPageThatGrowsWithItsViewportStopsGrowing() = runComposeUiTest {
+    @Test fun aPageThatGrowsWithItsViewportStopsGrowing() = runWebViewTest {
         val factory = FakeWebEngineFactory(behavior = FakeEngineBehavior(contentHeightInViewport = { _, vh -> vh + 16f }))
         val runtime = testRuntime(factory)
         val state = WebViewState(url)
@@ -1215,7 +1213,7 @@ class WebViewComposeTest {
 
     // --- Overlays ---
 
-    @Test fun overlaysOverALivePageReachItsEngine() = runComposeUiTest {
+    @Test fun overlaysOverALivePageReachItsEngine() = runWebViewTest {
         val factory = FakeWebEngineFactory()
         val runtime = testRuntime(factory)
         val state = WebViewState(url)
@@ -1233,7 +1231,7 @@ class WebViewComposeTest {
     }
 
     /** Task 16b: a page Compose draws over (Android, iOS) gets no cut-outs, and costs no computation for them. */
-    @Test fun aPageComposeDrawsOverIsGivenNoCutouts() = runComposeUiTest {
+    @Test fun aPageComposeDrawsOverIsGivenNoCutouts() = runWebViewTest {
         val factory = FakeWebEngineFactory(behavior = FakeEngineBehavior(needsCutouts = false))
         val runtime = testRuntime(factory)
         val state = WebViewState(url)
@@ -1257,7 +1255,7 @@ class WebViewComposeTest {
     }
 
     /** Task 16b: on screen, a cold view covered by its snapshot doesn't compose its placeholder under it. */
-    @Test fun aViewCoveredByItsSnapshotComposesNoPlaceholder() = runComposeUiTest {
+    @Test fun aViewCoveredByItsSnapshotComposesNoPlaceholder() = runWebViewTest {
         val factory = FakeWebEngineFactory(behavior = FakeEngineBehavior(color = Color.Red))
         val runtime = testRuntime(factory, hiddenReleaseMillis = 50)
         val state = WebViewState(url)
@@ -1293,7 +1291,7 @@ class WebViewComposeTest {
     }
 
     /** Two windows' contents, drawn over each other here: an overlay in one cuts no hole in the other's page. */
-    @Test fun anOverlayInAnotherWindowCutsNoHole() = runComposeUiTest {
+    @Test fun anOverlayInAnotherWindowCutsNoHole() = runWebViewTest {
         val factory = FakeWebEngineFactory()
         val runtime = testRuntime(factory)
         val state = WebViewState(url)
@@ -1327,14 +1325,16 @@ class WebViewComposeTest {
      * Engines may ask on their own UI thread: decisions are computed there, with no side effect, and handing a URL to
      * the OS happens on main. The scheme is checked again whatever the client decided.
      */
-    @Test fun theClientDecidesOffMainAndOpensExternallyOnMain() = runComposeUiTest {
+    @Test fun theClientDecidesOffMainAndOpensExternallyOnMain() = runWebViewTest {
         val factory = FakeWebEngineFactory()
         val runtime = testRuntime(factory)
         val state = WebViewState(notes)
         val opened = mutableListOf<Pair<String, Boolean>>()
+        // The engine's own thread, which asks; main is the runtime's (its test dispatcher's, pumped with the frames).
+        var asking: Thread? = null
         val handler = object : UriHandler {
             override fun openUri(uri: String) {
-                opened += uri to SwingUtilities.isEventDispatchThread()
+                opened += uri to (Thread.currentThread() !== asking)
             }
         }
         val client = object : WebClient {
@@ -1350,6 +1350,7 @@ class WebViewComposeTest {
         val engineClient = assertNotNull(ui { factory.created.single().client })
         var decisions: List<Any>? = null
         val thread = Thread {
+            asking = Thread.currentThread()
             decisions = listOf(
                 engineClient.onNavigation(NavigationRequest("file:///etc/passwd", isMainFrame = true, isUserGesture = true)),
                 engineClient.onNavigation(NavigationRequest("mailto:a@b.test", isMainFrame = true, isUserGesture = true)),

@@ -30,7 +30,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
@@ -75,7 +74,7 @@ class OverlayComposeTest {
         }
     }
 
-    @Test fun anOverlayInsideAPopupReportsItsWindowBoundsAndCorners() = runComposeUiTest {
+    @Test fun anOverlayInsideAPopupReportsItsWindowBoundsAndCorners() = runWebViewTest {
         val runtime = testRuntime(FakeWebEngineFactory())
         setContent {
             ProvideWebViewRuntime(runtime) {
@@ -93,7 +92,7 @@ class OverlayComposeTest {
         assertCorners(CornerRadius(px(8.dp)), shape.shape, tolerance = 0.5f)
     }
 
-    @Test fun anOverlayLeavingTheCompositionIsForgotten() = runComposeUiTest {
+    @Test fun anOverlayLeavingTheCompositionIsForgotten() = runWebViewTest {
         val runtime = testRuntime(FakeWebEngineFactory())
         var shown by mutableStateOf(true)
         setContent {
@@ -108,7 +107,7 @@ class OverlayComposeTest {
         assertTrue(runtime.overlays.shapes.isEmpty())
     }
 
-    @Test fun aScrimIsRegisteredWithItsWindowBoundsWhileShown() = runComposeUiTest {
+    @Test fun aScrimIsRegisteredWithItsWindowBoundsWhileShown() = runWebViewTest {
         val runtime = testRuntime(FakeWebEngineFactory())
         var shown by mutableStateOf(true)
         setContent {
@@ -128,7 +127,7 @@ class OverlayComposeTest {
     }
 
     /** A scrim has no corners to round: clipped, it reports what is drawn, so the page doesn't dim where it isn't. */
-    @Test fun aClippedScrimReportsWhatIsDrawn() = runComposeUiTest {
+    @Test fun aClippedScrimReportsWhatIsDrawn() = runWebViewTest {
         val runtime = testRuntime(FakeWebEngineFactory())
         setContent {
             ProvideWebViewRuntime(runtime) {
@@ -142,7 +141,7 @@ class OverlayComposeTest {
     }
 
     /** Clipped bounds with the outline's radii would round the corners at the clipped edge, and cut too little there. */
-    @Test fun aClippedOverlayReportsItsWholeShape() = runComposeUiTest {
+    @Test fun aClippedOverlayReportsItsWholeShape() = runWebViewTest {
         val runtime = testRuntime(FakeWebEngineFactory())
         setContent {
             ProvideWebViewRuntime(runtime) {
@@ -159,7 +158,7 @@ class OverlayComposeTest {
     }
 
     /** A bottom sheet's shape: rounded top corners, square bottom ones. topStart is the left corner in LTR, the right in RTL. */
-    @Test fun everyCornerKeepsItsOwnRadiusInEitherLayoutDirection() = runComposeUiTest {
+    @Test fun everyCornerKeepsItsOwnRadiusInEitherLayoutDirection() = runWebViewTest {
         val runtime = testRuntime(FakeWebEngineFactory())
         var direction by mutableStateOf(LayoutDirection.Ltr)
         setContent {
@@ -178,7 +177,7 @@ class OverlayComposeTest {
         assertEquals(listOf(end, start, CornerRadius.Zero, CornerRadius.Zero), runtime.overlays.shapes.single().shape.corners)
     }
 
-    @Test fun anyOtherOutlineBecomesItsBoundsInTheWindow() = runComposeUiTest {
+    @Test fun anyOtherOutlineBecomesItsBoundsInTheWindow() = runWebViewTest {
         val runtime = testRuntime(FakeWebEngineFactory())
         // A path over the left half of its layout: its bounds, not the layout's.
         val leftHalf = GenericShape { size, _ ->
@@ -211,7 +210,7 @@ class OverlayComposeTest {
     }
 
     /** Material's menus and tooltips scale in: what is cut out is what is drawn, at every frame. */
-    @Test fun aScaledOverlayReportsTheShapeItIsDrawnAt() = runComposeUiTest {
+    @Test fun aScaledOverlayReportsTheShapeItIsDrawnAt() = runWebViewTest {
         val runtime = testRuntime(FakeWebEngineFactory())
         var scaled by mutableStateOf(true)
         setContent {
@@ -240,7 +239,7 @@ class OverlayComposeTest {
     }
 
     /** Turned, an overlay's corners can't be mapped: the box around it is cut out, square, which covers it. */
-    @Test fun aRotatedOverlayReportsTheBoxAroundIt() = runComposeUiTest {
+    @Test fun aRotatedOverlayReportsTheBoxAroundIt() = runWebViewTest {
         val runtime = testRuntime(FakeWebEngineFactory())
         setContent {
             ProvideWebViewRuntime(runtime) {
@@ -259,7 +258,7 @@ class OverlayComposeTest {
         assertCorners(CornerRadius.Zero, shape)
     }
 
-    @Test fun anOverlayFollowsItsComposableAndItsShape() = runComposeUiTest {
+    @Test fun anOverlayFollowsItsComposableAndItsShape() = runWebViewTest {
         val runtime = testRuntime(FakeWebEngineFactory())
         var x by mutableStateOf(0.dp)
         var shape by mutableStateOf<Shape>(RectangleShape)
@@ -281,7 +280,7 @@ class OverlayComposeTest {
         assertCorners(CornerRadius(px(10.dp)), reported)
     }
 
-    @Test fun anOverlayAddedToALaidOutComposableIsReported() = runComposeUiTest {
+    @Test fun anOverlayAddedToALaidOutComposableIsReported() = runWebViewTest {
         val runtime = testRuntime(FakeWebEngineFactory())
         var overlaid by mutableStateOf(false)
         setContent {
@@ -299,7 +298,7 @@ class OverlayComposeTest {
         assertTrue(runtime.overlays.shapes.isEmpty())
     }
 
-    @Test fun stackedScrimsComeInTheOrderTheyAppearedAndKeepItWhenTheyChange() = runComposeUiTest {
+    @Test fun stackedScrimsComeInTheOrderTheyAppearedAndKeepItWhenTheyChange() = runWebViewTest {
         val runtime = testRuntime(FakeWebEngineFactory())
         var outer by mutableStateOf(Color.Black)
         var nested by mutableStateOf(false)
@@ -325,7 +324,7 @@ class OverlayComposeTest {
         )
     }
 
-    @Test fun overlaysAndScrimsInsideADialogAreReported() = runComposeUiTest {
+    @Test fun overlaysAndScrimsInsideADialogAreReported() = runWebViewTest {
         val runtime = testRuntime(FakeWebEngineFactory())
         setContent {
             ProvideWebViewRuntime(runtime) {
@@ -340,7 +339,7 @@ class OverlayComposeTest {
         assertEquals(listOf(ScrimShape(bounds, Color.Black)), runtime.overlays.scrims)
     }
 
-    @Test fun anOverlayRegistersWithTheRuntimeProvidedAndMovesWithIt() = runComposeUiTest {
+    @Test fun anOverlayRegistersWithTheRuntimeProvidedAndMovesWithIt() = runWebViewTest {
         val first = testRuntime(FakeWebEngineFactory())
         val second = testRuntime(FakeWebEngineFactory())
         var provided by mutableStateOf(first)
@@ -361,7 +360,7 @@ class OverlayComposeTest {
     }
 
     /** A multi-window app wraps each window's content: an overlay in one window never reaches another's registry. */
-    @Test fun eachWindowsRegistryKeepsItsOwnOverlaysAndScrims() = runComposeUiTest {
+    @Test fun eachWindowsRegistryKeepsItsOwnOverlaysAndScrims() = runWebViewTest {
         val runtime = testRuntime(FakeWebEngineFactory())
         val registries = arrayOfNulls<OverlayRegistry>(2)
         setContent {
@@ -390,7 +389,7 @@ class OverlayComposeTest {
         assertTrue(runtime.overlays.shapes.isEmpty() && runtime.overlays.scrims.isEmpty(), "the runtime's own registry")
     }
 
-    @Test fun withoutAWindowRegistryOverlaysGoToTheRuntimes() = runComposeUiTest {
+    @Test fun withoutAWindowRegistryOverlaysGoToTheRuntimes() = runWebViewTest {
         val runtime = testRuntime(FakeWebEngineFactory())
         var provided: OverlayRegistry? = OverlayRegistry()
         setContent {
@@ -405,7 +404,7 @@ class OverlayComposeTest {
         assertEquals(1, runtime.overlays.shapes.size)
     }
 
-    @Test fun anOverlayMovesWithTheWindowRegistryProvided() = runComposeUiTest {
+    @Test fun anOverlayMovesWithTheWindowRegistryProvided() = runWebViewTest {
         val runtime = testRuntime(FakeWebEngineFactory())
         val first = OverlayRegistry()
         val second = OverlayRegistry()
@@ -428,7 +427,7 @@ class OverlayComposeTest {
         assertTrue(runtime.overlays.shapes.isEmpty())
     }
 
-    @Test fun withoutAProvidedRuntimeOverlaysGoToTheDefaultOne() = runComposeUiTest {
+    @Test fun withoutAProvidedRuntimeOverlaysGoToTheDefaultOne() = runWebViewTest {
         var shown by mutableStateOf(true)
         setContent {
             if (shown) Box(Modifier.size(50.dp).webViewOverlay())

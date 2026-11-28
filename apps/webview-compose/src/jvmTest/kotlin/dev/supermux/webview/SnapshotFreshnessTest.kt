@@ -15,7 +15,6 @@ import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
-import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
@@ -93,7 +92,7 @@ class SnapshotFreshnessTest {
         waitFor("cold") { state.phase == WebViewPhase.Cold }
     }
 
-    @Test fun aPageLaidOutAtAnotherSizeSinceItsSnapshotIsSnapshottedAgainOnItsWayOut() = runComposeUiTest {
+    @Test fun aPageLaidOutAtAnotherSizeSinceItsSnapshotIsSnapshottedAgainOnItsWayOut() = runWebViewTest {
         val factory = FakeWebEngineFactory()
         val runtime = testRuntime(factory, hiddenReleaseMillis = HIDDEN_RELEASE_MILLIS)
         val state = WebViewState(url)
@@ -109,7 +108,7 @@ class SnapshotFreshnessTest {
         assertEquals(before.width * 3 / 2, after.width, "the snapshot shows the page at its new width")
     }
 
-    @Test fun aPageConfiguredAgainSinceItsSnapshotIsSnapshottedAgainOnItsWayOut() = runComposeUiTest {
+    @Test fun aPageConfiguredAgainSinceItsSnapshotIsSnapshottedAgainOnItsWayOut() = runWebViewTest {
         val factory = FakeWebEngineFactory()
         val runtime = testRuntime(factory, hiddenReleaseMillis = HIDDEN_RELEASE_MILLIS)
         val state = WebViewState(url)
@@ -127,7 +126,7 @@ class SnapshotFreshnessTest {
         assertTrue(assertNotNull(runOnUiThread { state.snapshotKey }).dark, "the snapshot shows the page in its new theme")
     }
 
-    @Test fun aPageDrawnAtAnotherDensitySinceItsSnapshotIsSnapshottedAgainOnItsWayOut() = runComposeUiTest {
+    @Test fun aPageDrawnAtAnotherDensitySinceItsSnapshotIsSnapshottedAgainOnItsWayOut() = runWebViewTest {
         val factory = FakeWebEngineFactory()
         val runtime = testRuntime(factory, hiddenReleaseMillis = HIDDEN_RELEASE_MILLIS)
         val state = WebViewState(url)
@@ -151,7 +150,7 @@ class SnapshotFreshnessTest {
     }
 
     /** A page that committed since its snapshot (a hash, pushState, a link) may show other content now. */
-    @Test fun aPageThatCommittedSinceItsSnapshotIsSnapshottedAgainOnItsWayOut() = runComposeUiTest {
+    @Test fun aPageThatCommittedSinceItsSnapshotIsSnapshottedAgainOnItsWayOut() = runWebViewTest {
         val factory = FakeWebEngineFactory()
         val runtime = testRuntime(factory, hiddenReleaseMillis = HIDDEN_RELEASE_MILLIS)
         val state = WebViewState(url)
@@ -165,7 +164,7 @@ class SnapshotFreshnessTest {
     }
 
     /** A page that reported a new size since its snapshot has laid itself out again. */
-    @Test fun aPageThatReportedANewSizeSinceItsSnapshotIsSnapshottedAgainOnItsWayOut() = runComposeUiTest {
+    @Test fun aPageThatReportedANewSizeSinceItsSnapshotIsSnapshottedAgainOnItsWayOut() = runWebViewTest {
         val factory = FakeWebEngineFactory()
         val runtime = testRuntime(factory, hiddenReleaseMillis = HIDDEN_RELEASE_MILLIS)
         val state = WebViewState(url)
@@ -179,7 +178,7 @@ class SnapshotFreshnessTest {
     }
 
     /** A page with a transparent background shows what is under the view through it: its snapshot is kept losslessly. */
-    @Test fun aTransparentPagesSnapshotIsStoredAsPng() = runComposeUiTest {
+    @Test fun aTransparentPagesSnapshotIsStoredAsPng() = runWebViewTest {
         val factory = FakeWebEngineFactory()
         val runtime = testRuntime(factory, hiddenReleaseMillis = HIDDEN_RELEASE_MILLIS)
         val state = WebViewState(url)
@@ -189,7 +188,7 @@ class SnapshotFreshnessTest {
         assertEquals(listOf(0x89, 0x50, 0x4E, 0x47), stored.take(4).map { it.toInt() and 0xFF }, "not a PNG")
     }
 
-    @Test fun aSnapshotTheCacheLetGoIsTakenAgainOnTheWayOut() = runComposeUiTest {
+    @Test fun aSnapshotTheCacheLetGoIsTakenAgainOnTheWayOut() = runWebViewTest {
         val factory = FakeWebEngineFactory()
         val runtime = testRuntime(factory, hiddenReleaseMillis = HIDDEN_RELEASE_MILLIS)
         val state = WebViewState(url)
@@ -203,7 +202,7 @@ class SnapshotFreshnessTest {
         assertNotNull(runOnUiThread { runtime.snapshots[before] }, "the page has its snapshot again")
     }
 
-    @Test fun aPageSnapshottedAfterItSettledIsNotSnapshottedAgainWhenItGoesCold() = runComposeUiTest {
+    @Test fun aPageSnapshottedAfterItSettledIsNotSnapshottedAgainWhenItGoesCold() = runWebViewTest {
         val factory = FakeWebEngineFactory()
         val runtime = testRuntime(factory, hiddenReleaseMillis = HIDDEN_RELEASE_MILLIS)
         val state = WebViewState(url)
@@ -228,7 +227,7 @@ class SnapshotFreshnessTest {
      * snapshot may draw the page on the main thread, longer than a frame. Once it has been still for the settle time,
      * it is (review item 9).
      */
-    @Test fun noSnapshotIsTakenWhileTheViewMoves() = runComposeUiTest {
+    @Test fun noSnapshotIsTakenWhileTheViewMoves() = runWebViewTest {
         val factory = FakeWebEngineFactory()
         val runtime = testRuntime(factory)
         val state = WebViewState(url)
@@ -257,7 +256,7 @@ class SnapshotFreshnessTest {
      * than the settle time after its snapshot is snapshotted again on its way out: its picture is older than what the
      * page last showed.
      */
-    @Test fun aPageShownLongAfterItsSnapshotIsSnapshottedAgainOnItsWayOut() = runComposeUiTest {
+    @Test fun aPageShownLongAfterItsSnapshotIsSnapshottedAgainOnItsWayOut() = runWebViewTest {
         val factory = FakeWebEngineFactory()
         val runtime = testRuntime(factory, hiddenReleaseMillis = HIDDEN_RELEASE_MILLIS)
         val state = WebViewState(url)
@@ -281,7 +280,7 @@ class SnapshotFreshnessTest {
      * A view's way out snapshots its page only once the document it started has painted: an engine racing its own
      * navigation could hand it the previous document's picture, which would be kept as the new content's.
      */
-    @Test fun aPageIsNotSnapshottedBeforeItsDocumentPaints() = runComposeUiTest {
+    @Test fun aPageIsNotSnapshottedBeforeItsDocumentPaints() = runWebViewTest {
         val fakes = FakeWebEngineFactory()
         val runtime = testRuntime(
             WebEngineFactory { config -> WebEngineResult.Created(LaggingSnapshots((fakes.create(config) as WebEngineResult.Created).engine as FakeWebEngine)) },
@@ -317,7 +316,7 @@ class SnapshotFreshnessTest {
      * A snapshot's pixels a dp are those of the view it was taken of: one resized while its snapshot is on its way is
      * covered by the picture at its true size, not magnified by the view's new width.
      */
-    @Test fun aSnapshotsPixelsADpAreThoseOfTheViewItWasTakenOf() = runComposeUiTest {
+    @Test fun aSnapshotsPixelsADpAreThoseOfTheViewItWasTakenOf() = runWebViewTest {
         val made = mutableListOf<SlowSnapshots>()
         val fakes = FakeWebEngineFactory()
         val runtime = testRuntime(
@@ -346,7 +345,7 @@ class SnapshotFreshnessTest {
         assertEquals(1f, key.pixelsPerDp, "taken of a 100 dp view at one pixel a dp")
     }
 
-    @Test fun aPageNotSnapshottedSinceItPaintedIsSnapshottedOnItsWayOut() = runComposeUiTest {
+    @Test fun aPageNotSnapshottedSinceItPaintedIsSnapshottedOnItsWayOut() = runWebViewTest {
         val factory = FakeWebEngineFactory()
         val runtime = testRuntime(factory, hiddenReleaseMillis = HIDDEN_RELEASE_MILLIS)
         val state = WebViewState(url)

@@ -4,7 +4,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
-import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.dp
 import dev.supermux.webview.bridge.BridgeCodec
 import dev.supermux.webview.bridge.BridgeMessage
@@ -73,7 +72,7 @@ class UserInputHostTest {
         return Shown(state, seen)
     }
 
-    @Test fun aCallAfterTheEnginesInputIsTheUsersAndOnlyOnce() = runComposeUiTest {
+    @Test fun aCallAfterTheEnginesInputIsTheUsersAndOnlyOnce() = runWebViewTest {
         val factory = StampedFactory()
         val shown = show(factory)
         val engine = factory.engines.single()
@@ -86,7 +85,7 @@ class UserInputHostTest {
         assertEquals(listOf(true, false), ui { shown.seen.toList() }, "one input allows one send")
     }
 
-    @Test fun aCallWithNoInputIsNotTheUsers() = runComposeUiTest {
+    @Test fun aCallWithNoInputIsNotTheUsers() = runWebViewTest {
         val factory = StampedFactory()
         val shown = show(factory)
         ui { factory.engines.single().call(1) }
@@ -94,7 +93,7 @@ class UserInputHostTest {
         assertEquals(listOf(false), ui { shown.seen.toList() })
     }
 
-    @Test fun anEngineThatDoesNotTellOfInputNeverAllowsASend() = runComposeUiTest {
+    @Test fun anEngineThatDoesNotTellOfInputNeverAllowsASend() = runWebViewTest {
         val factory = FakeWebEngineFactory()
         val runtime = testRuntime(factory)
         val state = WebViewState(card)

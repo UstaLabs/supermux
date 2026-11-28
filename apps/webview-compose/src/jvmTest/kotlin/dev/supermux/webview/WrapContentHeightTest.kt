@@ -16,14 +16,12 @@ import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.dp
 import dev.supermux.webview.engine.EngineEvent
 import dev.supermux.webview.runtime.ProvideWebViewRuntime
 import dev.supermux.webview.testing.FakeEngineBehavior
 import dev.supermux.webview.testing.FakeWebEngine
 import dev.supermux.webview.testing.FakeWebEngineFactory
-import kotlinx.coroutines.launch
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -56,7 +54,7 @@ class WrapContentHeightTest {
      * A chat as the demo lays it out: reversed (the newest row at the bottom, the list anchored there), the preview the
      * newest row and a row the user reads above it.
      */
-    @Test fun aPageSmallerThanItsGuessMovesNothingOnScreenAndShrinksTheViewOnceItHasLeft() = runComposeUiTest {
+    @Test fun aPageSmallerThanItsGuessMovesNothingOnScreenAndShrinksTheViewOnceItHasLeft() = runWebViewTest {
         val factory = FakeWebEngineFactory(behavior = FakeEngineBehavior(contentHeight = { 150f }))
         val runtime = testRuntime(factory)
         val list = LazyListState()
@@ -86,10 +84,12 @@ class WrapContentHeightTest {
         assertEquals(px(300), heightOf("preview"), "on screen, the view keeps its height")
         assertEquals(readAt, topOf("read"), "the row read above it didn't move")
         // Read on, up the chat, until the preview has scrolled away (its view saves the page as it goes); then back down.
-        runOnUiThread { runtime.scope.launch { list.scrollToItem(12) } }
+        // Asked of the list itself, laid out at the next frame: the runtime's scope runs on the test's dispatcher (#166),
+        // where a scroll launched there would wait for frame time that waitForIdle never advances.
+        runOnUiThread { list.requestScrollToItem(12) }
         mainClock.advanceTimeBy(2_000)
         waitForIdle()
-        runOnUiThread { runtime.scope.launch { list.scrollToItem(0) } }
+        runOnUiThread { list.requestScrollToItem(0) }
         waitForIdle()
         assertEquals(px(150), heightOf("preview"), "back on screen, at its page's height from its first frame")
     }
@@ -99,7 +99,7 @@ class WrapContentHeightTest {
      * has scrolled out of the list while its header still shows is that row. Shrinking it then moved every row above
      * it, 7 to 11 dp each time. The view keeps its height while its row is placed.
      */
-    @Test fun aRowStillOnScreenKeepsItsHeightWhileItsWebViewIsScrolledOut() = runComposeUiTest {
+    @Test fun aRowStillOnScreenKeepsItsHeightWhileItsWebViewIsScrolledOut() = runWebViewTest {
         val factory = FakeWebEngineFactory(behavior = FakeEngineBehavior(contentHeight = { 150f }))
         val runtime = testRuntime(factory)
         val list = LazyListState()
@@ -136,7 +136,7 @@ class WrapContentHeightTest {
     }
 
     /** In a plain scrolling Column, whose views stay placed however far off screen: taken once it is far. */
-    @Test fun aHeldHeightIsTakenOnceAPlainColumnHasScrolledTheViewFarAway() = runComposeUiTest {
+    @Test fun aHeldHeightIsTakenOnceAPlainColumnHasScrolledTheViewFarAway() = runWebViewTest {
         val factory = FakeWebEngineFactory(behavior = FakeEngineBehavior(contentHeight = { 150f }))
         val runtime = testRuntime(factory)
         val scroll = ScrollState(0)
@@ -161,7 +161,7 @@ class WrapContentHeightTest {
         assertEquals(px(150), heightOf("preview"))
     }
 
-    @Test fun aPageTallerThanItsGuessGrowsTheViewOnScreen() = runComposeUiTest {
+    @Test fun aPageTallerThanItsGuessGrowsTheViewOnScreen() = runWebViewTest {
         val factory = FakeWebEngineFactory(behavior = FakeEngineBehavior(contentHeight = { 450f }))
         val runtime = testRuntime(factory)
         val state = WebViewState(page)
@@ -179,7 +179,7 @@ class WrapContentHeightTest {
     }
 
     /** The user acts on the page (a section closed, a form sent): it shrinks in view, as they act. */
-    @Test fun aPageTheUserIsUsingShrinksOnScreen() = runComposeUiTest {
+    @Test fun aPageTheUserIsUsingShrinksOnScreen() = runWebViewTest {
         val factory = FakeWebEngineFactory(behavior = FakeEngineBehavior(contentHeight = { 300f }))
         val runtime = testRuntime(factory)
         val state = WebViewState(page)
@@ -200,7 +200,7 @@ class WrapContentHeightTest {
     }
 
     /** Under its cover (no page painted yet) there's no page to watch grow: the rows after it move once, not for 200 ms. */
-    @Test fun aNewHeightUnderTheCoverIsTakenAtOnce() = runComposeUiTest {
+    @Test fun aNewHeightUnderTheCoverIsTakenAtOnce() = runWebViewTest {
         val factory = FakeWebEngineFactory(behavior = FakeEngineBehavior(paintsOnLoad = false, contentHeight = { 300f }))
         val runtime = testRuntime(factory)
         val state = WebViewState(page)
@@ -227,7 +227,7 @@ class WrapContentHeightTest {
     }
 
     /** A page in view that grows by itself, as one does when it streams, is followed with the spring. */
-    @Test fun aPaintedPageThatGrowsInViewIsAnimated() = runComposeUiTest {
+    @Test fun aPaintedPageThatGrowsInViewIsAnimated() = runWebViewTest {
         val factory = FakeWebEngineFactory(behavior = FakeEngineBehavior(contentHeight = { 300f }))
         val runtime = testRuntime(factory)
         val state = WebViewState(page)
@@ -256,7 +256,7 @@ class WrapContentHeightTest {
     }
 
     /** While its list moves, a new height is taken at once: the rows after the view never drift against the scroll. */
-    @Test fun aNewHeightWhileTheListMovesIsTakenAtOnce() = runComposeUiTest {
+    @Test fun aNewHeightWhileTheListMovesIsTakenAtOnce() = runWebViewTest {
         val factory = FakeWebEngineFactory(behavior = FakeEngineBehavior(contentHeight = { 300f }))
         val runtime = testRuntime(factory)
         val scroll = ScrollState(0)

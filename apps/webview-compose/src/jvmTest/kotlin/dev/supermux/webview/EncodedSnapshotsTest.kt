@@ -22,7 +22,6 @@ import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import dev.supermux.webview.engine.WebEngine
@@ -81,7 +80,7 @@ class EncodedSnapshotsTest {
      * A view composed off screen asks for its cover's decode then, once it is still, not once it is seen: shown later,
      * its cover is there in the very first frame.
      */
-    @Test fun aViewDecodesItsCoverAsItIsComposedBeforeItIsSeen() = runComposeUiTest {
+    @Test fun aViewDecodesItsCoverAsItIsComposedBeforeItIsSeen() = runWebViewTest {
         val codec = TestCodec()
         val factory = FakeWebEngineFactory(behavior = FakeEngineBehavior(color = Color.Red))
         val runtime = testRuntime(factory, codec = codec)
@@ -172,7 +171,7 @@ class EncodedSnapshotsTest {
      * A view composed and gone before its cover decodes (one a fling carried past) gives the decode up: it fills the
      * decoded cache with nothing, and the covers about to be seen stay.
      */
-    @Test fun aViewGoneBeforeItsCoverDecodesGivesTheDecodeUp() = runComposeUiTest {
+    @Test fun aViewGoneBeforeItsCoverDecodesGivesTheDecodeUp() = runWebViewTest {
         val codec = TestCodec().apply { decodeGate = CompletableDeferred() }
         val runtime = testRuntime(FakeWebEngineFactory(), codec = codec)
         val key = storedSnapshot(runtime, url)
@@ -187,7 +186,7 @@ class EncodedSnapshotsTest {
     }
 
     /** A view a fling carries along isn't decoded for while it moves: only once it settles near the screen. */
-    @Test fun aViewStillMovingIsNotDecodedForYet() = runComposeUiTest {
+    @Test fun aViewStillMovingIsNotDecodedForYet() = runWebViewTest {
         val codec = TestCodec()
         val runtime = testRuntime(FakeWebEngineFactory(), codec = codec)
         val key = storedSnapshot(runtime, url)
@@ -205,7 +204,7 @@ class EncodedSnapshotsTest {
     }
 
     /** A cover that isn't decoded yet: the placeholder shows while it decodes, and the cover from the frame after. */
-    @Test fun aCoverShowsInTheFirstFrameAfterItsDecodeFinishes() = runComposeUiTest {
+    @Test fun aCoverShowsInTheFirstFrameAfterItsDecodeFinishes() = runWebViewTest {
         val codec = TestCodec()
         val factory = FakeWebEngineFactory(behavior = FakeEngineBehavior(color = Color.Red))
         val runtime = testRuntime(factory, hiddenReleaseMillis = 50, codec = codec)
@@ -252,7 +251,7 @@ class EncodedSnapshotsTest {
      * A page snapshotted again on its way out: the new snapshot is encoded while the old one stays, the view's and the
      * cache's, and takes its place once stored.
      */
-    @Test fun aNewSnapshotTakesTheOldOnesPlaceOnlyOnceItIsStored() = runComposeUiTest {
+    @Test fun aNewSnapshotTakesTheOldOnesPlaceOnlyOnceItIsStored() = runWebViewTest {
         val codec = TestCodec()
         val factory = FakeWebEngineFactory()
         val runtime = testRuntime(factory, hiddenReleaseMillis = 2_000, codec = codec)
@@ -312,7 +311,7 @@ class EncodedSnapshotsTest {
      * thread ([SnapshotCodec]), never on it: the codec gets the snapshot as the engine took it, and the page keeps it at
      * three pixels a dp.
      */
-    @Test fun aSnapshotIsScaledDownWhereItIsEncodedNotOnTheMainThread() = runComposeUiTest {
+    @Test fun aSnapshotIsScaledDownWhereItIsEncodedNotOnTheMainThread() = runWebViewTest {
         val handed = mutableListOf<IntSize>()
         val codec = object : ImageCodec by TestCodec() {
             override suspend fun keep(image: ImageBitmap, viewWidthDp: Float, opaque: Boolean): KeptSnapshot? {
@@ -339,7 +338,7 @@ class EncodedSnapshotsTest {
      * A new snapshot the cache can't store (bigger than its budget) leaves the page's last good one where it was, in the
      * cache and as the page's snapshot: never a key to nothing.
      */
-    @Test fun aSnapshotTheCacheCantStoreLeavesTheLastGoodOne() = runComposeUiTest {
+    @Test fun aSnapshotTheCacheCantStoreLeavesTheLastGoodOne() = runWebViewTest {
         // The first snapshot stores in 1,000 bytes; any later one needs 20,000, more than the whole cache.
         val codec = object : ImageCodec {
             var encodes = 0
@@ -385,7 +384,7 @@ class EncodedSnapshotsTest {
      * for only three decoded: scrolled through and back, every page seen keeps its snapshot, and on the way back shows
      * it as its cover once its decode has finished, never the placeholder.
      */
-    @Test fun aListOfSixtyPagesShowsTheCoverOfEveryPageItSawScrolledThroughAndBack() = runComposeUiTest(
+    @Test fun aListOfSixtyPagesShowsTheCoverOfEveryPageItSawScrolledThroughAndBack() = runWebViewTest(
         testTimeout = 10.minutes,
     ) {
         val factory = FakeWebEngineFactory()

@@ -20,7 +20,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
@@ -117,7 +116,7 @@ class CoverDrawingTest {
      * still drawn at its true size in a view of another shape: the cover's scale comes from the pixels a dp it was kept
      * at, not from the screen's density then.
      */
-    @Test fun aSnapshotKeptBelowTheScreensDensityCoversAtItsTrueSize() = runComposeUiTest {
+    @Test fun aSnapshotKeptBelowTheScreensDensityCoversAtItsTrueSize() = runWebViewTest {
         val fakes = FakeWebEngineFactory(behavior = FakeEngineBehavior(color = Color.Blue))
         val runtime = testRuntime(
             WebEngineFactory { config -> WebEngineResult.Created(Marked((fakes.create(config) as WebEngineResult.Created).engine as FakeWebEngine)) },
