@@ -4,8 +4,8 @@
      Terms and tone: docs/i18n/glossary.md. -->
 <resources>
     <string name="import_title">Import sessions</string>
-    <string name="import_entry_subtitle">Continue Claude Code conversations you started in a terminal</string>
-    <string name="import_lede">Claude Code conversations on %1$s. Each one you pick is copied into supermux and runs in its own folder. The original stays as it is, so you can keep using it in the terminal.</string>
+    <string name="import_entry_subtitle">Continue Claude Code and Codex conversations you started in a terminal</string>
+    <string name="import_lede">Conversations you had with Claude Code or Codex on %1$s. Each one you pick is copied into supermux and runs in its own folder. The original stays as it is, so you can keep using it in the terminal.</string>
     <string name="import_back">Providers &amp; accounts</string>
     <string name="import_loading">Looking for conversations…</string>
     <string name="import_none_recent">No conversations from the last 30 days to import.</string>

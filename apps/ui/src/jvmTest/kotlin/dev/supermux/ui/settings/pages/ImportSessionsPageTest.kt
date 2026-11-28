@@ -40,7 +40,7 @@ class ImportSessionsPageTest {
         waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty() }
 
     @Test fun lists_by_folder_with_when_branch_and_open_in_a_terminal() = runComposeUiTest {
-        setPlatformContent { ImportSessionsPage(ImportSessionsActions(list = { ImportableSessionsDto(sessions = listed) })) }
+        setPlatformContent { ImportSessionsPage(ImportSessionsActions(list = { _, _ -> ImportableSessionsDto(sessions = listed) })) }
         awaitTag("import_item_a")
         onNodeWithText("Import sessions").assertExists()
         onNodeWithText("/home/u/shop-api").assertExists()
@@ -56,8 +56,8 @@ class ImportSessionsPageTest {
         setPlatformContent {
             ImportSessionsPage(
                 ImportSessionsActions(
-                    list = { lists++; ImportableSessionsDto(sessions = if (imported.isEmpty()) listed else listed.drop(2)) },
-                    import = { ids -> imported += ids; ids.map { ImportResultDto(id = it, ok = true, sessionId = "s-$it", name = it) } },
+                    list = { _, _ -> lists++; ImportableSessionsDto(sessions = if (imported.isEmpty()) listed else listed.drop(2)) },
+                    import = { _, ids -> imported += ids; ids.map { ImportResultDto(id = it, ok = true, sessionId = "s-$it", name = it) } },
                 ),
             )
         }
@@ -77,8 +77,8 @@ class ImportSessionsPageTest {
         setPlatformContent {
             ImportSessionsPage(
                 ImportSessionsActions(
-                    list = { ImportableSessionsDto(sessions = listed) },
-                    import = { ids -> ids.map { if (it == "a") ImportResultDto(id = it, ok = false, error = "its folder is gone") else ImportResultDto(id = it, ok = true, sessionId = "s") } },
+                    list = { _, _ -> ImportableSessionsDto(sessions = listed) },
+                    import = { _, ids -> ids.map { if (it == "a") ImportResultDto(id = it, ok = false, error = "its folder is gone") else ImportResultDto(id = it, ok = true, sessionId = "s") } },
                 ),
             )
         }
@@ -94,7 +94,7 @@ class ImportSessionsPageTest {
     @Test fun a_failed_list_is_never_an_empty_one_and_show_older_asks_for_every_day() = runComposeUiTest {
         val asked = CopyOnWriteArrayList<Int>()
         var fail = true
-        setPlatformContent { ImportSessionsPage(ImportSessionsActions(list = { asked += it; if (fail) null else ImportableSessionsDto() })) }
+        setPlatformContent { ImportSessionsPage(ImportSessionsActions(list = { _, days -> asked += days; if (fail) null else ImportableSessionsDto() })) }
         awaitTag("import_load_error")
         onNodeWithTag("import_empty").assertDoesNotExist()
         fail = false
@@ -104,5 +104,29 @@ class ImportSessionsPageTest {
         onNodeWithTag("import_show_older").performClick()
         waitUntil(timeoutMillis = 5_000) { asked.contains(0) }
         assertEquals(listOf(30, 30, 0), asked.toList())
+    }
+
+    @Test fun switching_to_codex_lists_and_imports_codex_and_forgets_what_was_picked() = runComposeUiTest {
+        val asked = CopyOnWriteArrayList<String>()
+        val imported = CopyOnWriteArrayList<Pair<String, List<String>>>()
+        setPlatformContent {
+            ImportSessionsPage(
+                ImportSessionsActions(
+                    list = { agent, _ -> asked += agent; ImportableSessionsDto(agent = agent, sessions = if (agent == "codex") listOf(item("x", "/home/u/ml", "Dataloader")) else listed) },
+                    import = { agent, ids -> imported += agent to ids; ids.map { ImportResultDto(id = it, ok = true, sessionId = "s") } },
+                ),
+            )
+        }
+        awaitTag("import_item_a")
+        onNodeWithText("Claude Code").assertExists()
+        onNodeWithTag("import_check_a").performClick()
+        onNodeWithTag("import_agent_codex").performClick()
+        awaitTag("import_item_x")
+        onNodeWithText("Import 0 sessions").assertExists()
+        onNodeWithTag("import_check_x").performClick()
+        onNodeWithTag("import_button").performScrollTo().performClick()
+        awaitTag("import_done")
+        assertEquals(listOf("codex" to listOf("x")), imported.toList())
+        assertEquals("claude", asked.first())
     }
 }

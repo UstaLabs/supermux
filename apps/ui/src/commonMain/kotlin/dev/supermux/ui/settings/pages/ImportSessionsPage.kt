@@ -1,5 +1,5 @@
-// #169: Settings › Providers & accounts › Import sessions. The machine's Claude Code conversations, grouped by folder,
-// newest first, each with a checkbox; "Import N sessions" brings the picked ones in. Ahmet's rule (2026-11-28): no
+// #169: Settings › Providers & accounts › Import sessions. The machine's Claude Code or Codex conversations, grouped by
+// folder, newest first, each with a checkbox; "Import N sessions" brings the picked ones in. Ahmet's rule (2026-11-28): no
 // options. An import is always a copy in the conversation's own folder (the original stays the terminal's), and the
 // session waits asleep, with its history in the chat, until its first message.
 package dev.supermux.ui.settings.pages
@@ -35,6 +35,7 @@ import dev.supermux.ui.i18n.localized
 import dev.supermux.ui.i18n.localizedPlural
 import dev.supermux.ui.i18n.timeAgoText
 import dev.supermux.ui.nav.SettingsSection
+import dev.supermux.ui.settings.IMPORT_AGENTS
 import dev.supermux.ui.settings.IMPORT_SUB
 import dev.supermux.ui.settings.ImportSessionsActions
 import dev.supermux.ui.settings.SettingsPlace
@@ -45,6 +46,7 @@ import dev.supermux.ui.settings.kit.KitItem
 import dev.supermux.ui.settings.kit.KitItemList
 import dev.supermux.ui.settings.kit.KitMachineScope
 import dev.supermux.ui.settings.kit.KitNote
+import dev.supermux.ui.settings.kit.KitOptions
 import dev.supermux.ui.settings.kit.KitOfflineNote
 import dev.supermux.ui.settings.kit.KitPage
 import dev.supermux.ui.settings.kit.KitTextAction
@@ -94,6 +96,7 @@ private fun ImportList(actions: ImportSessionsActions) {
     val c = kitColors()
     val scope = rememberCoroutineScope()
     val couldntReach = pagesCouldntReach()
+    var agent by remember { mutableStateOf(IMPORT_AGENTS.first()) }
     var days by remember { mutableIntStateOf(IMPORT_RECENT_DAYS) }
     var reloadKey by remember { mutableIntStateOf(0) }
     var load by remember { mutableStateOf<ImportLoad>(ImportLoad.Loading) }
@@ -102,9 +105,9 @@ private fun ImportList(actions: ImportSessionsActions) {
     var done by remember { mutableStateOf<List<ImportResultDto>?>(null) }
     var failed by remember { mutableStateOf(false) }
 
-    LaunchedEffect(days, reloadKey) {
+    LaunchedEffect(agent, days, reloadKey) {
         if (load !is ImportLoad.Ready) load = ImportLoad.Loading
-        val answer = actions.list(days)
+        val answer = actions.list(agent, days)
         load = if (answer == null) ImportLoad.Error else ImportLoad.Ready(answer.sessions)
         val offered = answer?.sessions?.map { it.id }?.toSet().orEmpty()
         picked.retainAll(offered)
@@ -116,7 +119,7 @@ private fun ImportList(actions: ImportSessionsActions) {
         importing = true
         failed = false
         scope.launch {
-            val results = actions.import(ids)
+            val results = actions.import(agent, ids)
             importing = false
             if (results == null) {
                 failed = true
@@ -127,6 +130,23 @@ private fun ImportList(actions: ImportSessionsActions) {
             }
         }
     }
+
+    KitOptions(
+        IMPORT_AGENTS,
+        selected = agent,
+        onSelect = {
+            // Another agent's list: nothing picked, no earlier outcome, the recent ones first.
+            agent = it
+            picked.clear()
+            done = null
+            failed = false
+            days = IMPORT_RECENT_DAYS
+            load = ImportLoad.Loading
+        },
+        label = ::providerName,
+        modifier = Modifier.padding(bottom = 6.dp),
+        tag = { "import_agent_$it" },
+    )
 
     done?.let { results ->
         val ok = results.count { it.ok }
