@@ -65,6 +65,8 @@ import dev.supermux.webview.testing.FakeWebEngineFactory
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlin.test.Test
@@ -274,14 +276,38 @@ class BrowserPaneTest {
         assertTrue(cookieAt in 0 until loadAt, "the cookie first: ${rig.calls}")
     }
 
-    @Test fun ctrlRReloadsAndCtrlFFindsWithTheEnginesCountThroughTheRegistry() = runComposeUiTest {
+    /**
+     * A pane whose keys reach the engine, with its runtime on the composition's own standard test dispatcher (#166).
+     *
+     * The test framework delivers key and pointer input on the test thread, not the UI thread: `InputDispatcher.flush`
+     * calls `sendKeyEvent` itself. A runtime on `Dispatchers.Main` (the Swing EDT) then ran beside it: ⌘R called the
+     * engine's `reload()` on the test thread while the engine's event collector polled the same main-thread-only queue
+     * on the EDT. Now and then that threw inside `reload()`, the runtime took the engine for crashed and destroyed it, and
+     * the view came back on a new engine a second later; the find typed meanwhile had no engine, and its bar said "Find
+     * isn't available here yet" for good (CI 46177153401: engine 1 `reload, release`, then engine 2). On one standard
+     * test dispatcher every coroutine of the pane and of the runtime runs when the test pumps frames, one at a time with
+     * the input, as on the app's one main thread. The runtime's scope ends with the test.
+     */
+    private fun keyedPaneTest(block: suspend ComposeUiTest.(runtimeScope: CoroutineScope) -> Unit) {
+        val main = StandardTestDispatcher()
+        val scope = CoroutineScope(SupervisorJob() + main)
+        try {
+            runComposeUiTest(effectContext = main) { block(scope) }
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test fun ctrlRReloadsAndCtrlFFindsWithTheEnginesCountThroughTheRegistry() = keyedPaneTest { scope ->
         val rig = Rig()
         val v = mutableStateOf(view("https://vitejs.dev/"))
         val actions = rig.actions()
-        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
         val runtime = WebViewRuntime(
             RuntimeConfig(maxLive = 2, snapshotCacheBytes = 8L shl 20, factory = rig.engines, scope = scope, clock = { mainClock.currentTime }),
         )
+        // What the runtime caught and swallowed (an engine call that threw is taken for a crash): said if the test fails.
+        val caught = mutableListOf<String>()
+        runtime.onError = { caught += "${Thread.currentThread().name}: $it" }
         setPlatformContent {
             CompositionLocalProvider(LocalAppWebViews provides AppWebViews(runtime)) {
                 ShortcutRoot(remember { ShortcutDispatcher() }, Modifier.size(800.dp, 600.dp)) {
@@ -300,19 +326,21 @@ class BrowserPaneTest {
         onNodeWithTag("browser-address").performKeyInput { withKeyDown(mod) { pressKey(Key.R) } }
         waitUntil(timeoutMillis = 5_000) { "reload" in rig.calls }
         onNodeWithTag("browser-address").performKeyInput { withKeyDown(mod) { pressKey(Key.F) } }
-        // The reload may have leased the page another engine under load: every engine answers find the same.
-        rig.engines.created.toList().forEach { it.findAnswer = { _, _ -> FindResult(found = true, count = 5, current = 2) } }
         onNodeWithTag("browser-find-field").performTextInput("vite")
+        fun saw(): String {
+            val said = runCatching { onNodeWithTag("browser-find-count").fetchSemanticsNode().config.toString() }.getOrElse { "<$it>" }
+            val engines = rig.engines.created.toList().joinToString("\n") { "engine ${it.id}: ${it.calls.toList()}" }
+            return "the bar: $said\n$engines\nthe runtime caught: $caught"
+        }
         // The count shows at once, empty, and the engine's answer lands after: wait for the answer, not the node.
         try {
             waitUntil(timeoutMillis = 10_000) { runCatching { onNodeWithTag("browser-find-count").assertTextEquals("2 of 5") }.isSuccess }
         } catch (timeout: Throwable) {
-            // It failed on CI twice (#166) and never in hundreds of runs elsewhere: say what the bar showed and what each engine was asked.
-            val said = runCatching { onNodeWithTag("browser-find-count").fetchSemanticsNode().config.toString() }.getOrElse { "<$it>" }
-            val engines = rig.engines.created.toList().joinToString("\n") { "engine ${it.id}: ${it.calls.toList()}" }
-            throw AssertionError("the find count never read 2 of 5; the bar: $said\n$engines", timeout)
+            throw AssertionError("the find count never read 2 of 5; ${saw()}", timeout)
         }
         onNodeWithTag("browser-find-count").assertTextEquals("2 of 5")
+        // The reload ran in the page's own engine, which nothing took for crashed: no engine was destroyed (#166).
+        assertTrue(rig.engines.created.none { "release" in it.calls } && caught.isEmpty(), "the reload kept its engine; ${saw()}")
     }
 
     /** A Browser pane inside the app's key registry, as WorkspacePanes scopes it (#96). */
