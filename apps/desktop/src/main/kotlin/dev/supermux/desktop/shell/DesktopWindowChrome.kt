@@ -4,7 +4,10 @@
 // LinuxWindowChrome.kt, WindowsWindowChrome.kt); `Main.kt` composes it into every `Window {}`.
 package dev.supermux.desktop.shell
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.Modifier
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -22,6 +25,8 @@ class DesktopWindowChrome(
     val mac: MacWindowChromeInstall?,
     val linux: LinuxWindowChromeInstall?,
     val windows: WindowsWindowChromeInstall?,
+    /** The window, for the band's double-click (TitleBarDoubleClick.kt); null: no double-click handling here. */
+    val frame: java.awt.Frame? = null,
 ) {
     /** The band's drag regions under the custom chrome (Linux or Windows). */
     val bandRegions: MacChromeRegions? get() = linux?.regions ?: windows?.regions
@@ -77,7 +82,7 @@ fun rememberDesktopWindowChrome(window: ComposeWindow, linuxMoveResize: X11MoveR
             window.rootPane.putClientProperty("apple.awt.windowTitleVisible", false)
         }
     }
-    return DesktopWindowChrome(mac, linux, windows)
+    return DesktopWindowChrome(mac, linux, windows, window)
 }
 
 /**
@@ -103,6 +108,17 @@ fun ProvideDesktopWindowChrome(
         LocalWindowChromeInsets provides chrome.insets(sidebarControls),
         LocalWindowControlsInsets provides chrome.controlsInsets,
         LocalMacTrafficLightsInset provides chrome.trafficLightsInset,
-        content = content,
-    )
+    ) {
+        val regions = chrome.regions
+        val frame = chrome.frame
+        if (regions == null || frame == null) {
+            content()
+        } else {
+            // A double-click on the band's empty chrome: the OS's title-bar action (#168).
+            val band = if (chrome.mac != null) MacTitleBarHeight else LinuxTitleBarHeight
+            Box(Modifier.fillMaxSize().titleBarDoubleClick(regions, band) { TitleBarDoubleClick.perform(frame) }) {
+                content()
+            }
+        }
+    }
 }
