@@ -22,7 +22,6 @@ import dev.supermux.webview.runtime.ProvideWebViewRuntime
 import dev.supermux.webview.testing.FakeEngineBehavior
 import dev.supermux.webview.testing.FakeWebEngine
 import dev.supermux.webview.testing.FakeWebEngineFactory
-import kotlinx.coroutines.launch
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -85,10 +84,12 @@ class WrapContentHeightTest {
         assertEquals(px(300), heightOf("preview"), "on screen, the view keeps its height")
         assertEquals(readAt, topOf("read"), "the row read above it didn't move")
         // Read on, up the chat, until the preview has scrolled away (its view saves the page as it goes); then back down.
-        runOnUiThread { runtime.scope.launch { list.scrollToItem(12) } }
+        // Asked of the list itself, laid out at the next frame: the runtime's scope runs on the test's dispatcher (#166),
+        // where a scroll launched there would wait for frame time that waitForIdle never advances.
+        runOnUiThread { list.requestScrollToItem(12) }
         mainClock.advanceTimeBy(2_000)
         waitForIdle()
-        runOnUiThread { runtime.scope.launch { list.scrollToItem(0) } }
+        runOnUiThread { list.requestScrollToItem(0) }
         waitForIdle()
         assertEquals(px(150), heightOf("preview"), "back on screen, at its page's height from its first frame")
     }
