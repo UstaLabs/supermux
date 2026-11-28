@@ -643,6 +643,13 @@ jobs:
         working-directory: apps
         run: ./gradlew :android:testDebugUnitTest --build-cache --console=plain
 
+      # The release variant's fatal lint checks, which only a release build ran until now (2026-11-28: #167's share
+      # worker used a dataSync foreground type WorkManager's service didn't declare; the train was green and every
+      # signed release failed at :android:lintVitalRelease). Unsigned: lint needs no keystore.
+      - name: Android release lint (lintVitalRelease)
+        working-directory: apps
+        run: ./gradlew :android:lintVitalRelease --build-cache --console=plain -Peditor.allowMissingAndroidNative=true
+
       - name: Upload test reports
         if: failure()
         uses: actions/upload-artifact@v4
