@@ -1867,6 +1867,9 @@ class FleetStore(
     /** Revoke a device; true when the broker accepted the DELETE (cluster E4). */
     suspend fun revokeDevice(name: String): Boolean = activeApp()?.revokeDevice(name) == true
     // ── Worktrees ─────────────────────────────────────────────────────────
+    /** #169: the active machine's importable conversations, and importing them. */
+    suspend fun importableSessions(agent: String, days: Int) = activeApp()?.importableSessions(agent, days)
+    suspend fun importSessions(agent: String, ids: List<String>) = activeApp()?.importSessions(agent, ids)
     suspend fun worktrees(refresh: Boolean = false) = activeApp()?.worktrees(refresh)
     suspend fun worktreeOrphans(offset: Int, limit: Int) = activeApp()?.worktreeOrphans(offset, limit)
     suspend fun worktreeChanges(id: String) = activeApp()?.worktreeChanges(id)
