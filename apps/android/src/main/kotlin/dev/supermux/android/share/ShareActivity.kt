@@ -81,6 +81,7 @@ class ShareActivity : ComponentActivity() {
         }
         val jobId = savedInstanceState?.getString("job") ?: ShareJob.newId(System.currentTimeMillis())
         val targets = ShareQueue.targets(applicationContext)
+        lifecycleScope.launch(Dispatchers.IO) { ShareQueue.publishShortcuts(applicationContext) }
         val shortcutId = if (Build.VERSION.SDK_INT >= 29) intent.getStringExtra(Intent.EXTRA_SHORTCUT_ID) else null
         val preselected = ShareQueue.fromShortcutId(shortcutId, targets)
         val prefs = UiPrefs(AndroidSettingsStore(applicationContext))
