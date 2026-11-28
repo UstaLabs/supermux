@@ -10,7 +10,8 @@ import { forkCodexRollout, readCodexHistory, scanCodexSessions, type ImportableC
 import { forkAntigravityConversation, scanAntigravitySessions, type ImportableAntigravitySession } from "./antigravity"
 import { forkGrokSession, readGrokHistory, scanGrokSessions, type ImportableGrokSession } from "./grok"
 import { forkOpencodeSession, scanOpencodeSessions, type ImportableOpencodeSession, type OpencodeRun } from "./opencode"
-import { join } from "path"
+import { existsSync } from "fs"
+import { dirname, join } from "path"
 
 export const IMPORTABLE_AGENTS = ["claude", "codex", "opencode", "antigravity", "grok"] as const
 export type ImportableAgent = typeof IMPORTABLE_AGENTS[number]
@@ -57,6 +58,8 @@ export type ImporterDeps = {
   grokRoots(): string[]
   /** Folders supermux made for itself (its state dir, its worktrees): their conversations are its own. */
   isOwnFolder(cwd: string): boolean
+  /** Scratch folders (the temp folder, /tmp, the cache folder): a conversation of unknown origin there is a program's. */
+  scratchFolders(): string[]
   /** Whether the folder is there (a conversation whose folder is gone is not offered). */
   folderExists(cwd: string): boolean
   /** The folder as a session's workdir (real path); throws when it no longer exists. */
@@ -82,17 +85,24 @@ export class SessionImporter {
 
   constructor(private readonly deps: ImporterDeps) {}
 
-  /** Ids of the agent's conversations supermux already has: its sessions' own, and every original it imported. */
-  private known(agent: ImportableAgent): Set<string> {
+  /** Conversation ids supermux already has, whatever the agent or the session's state (live, asleep, archived): every
+   *  session's own (an imported session's copy included), and every original it imported. */
+  private known(): Set<string> {
     const ids = new Set<string>()
-    for (const r of this.deps.db.query("SELECT agent_session_id AS id FROM sessions WHERE agent = ? AND agent_session_id IS NOT NULL").all(agent) as { id: string }[]) ids.add(r.id)
-    for (const r of this.deps.db.query("SELECT source_id AS id FROM session_imports WHERE agent = ?").all(agent) as { id: string }[]) ids.add(r.id)
+    for (const r of this.deps.db.query("SELECT agent_session_id AS id FROM sessions WHERE agent_session_id IS NOT NULL").all() as { id: string }[]) ids.add(r.id)
+    for (const r of this.deps.db.query("SELECT source_id AS id FROM session_imports").all() as { id: string }[]) ids.add(r.id)
     return ids
+  }
+
+  /** Every folder a supermux session works or worked in (live, asleep or archived). */
+  private sessionFolders(): string[] {
+    return (this.deps.db.query("SELECT DISTINCT workdir FROM sessions WHERE workdir IS NOT NULL AND workdir != ''").all() as { workdir: string }[]).map((r) => r.workdir)
   }
 
   /** The importable conversations, newest first; `days` = only those used in that many days (0 = all). */
   list(agent: ImportableAgent, opts: { days?: number } = {}): ImportableDto[] {
-    const known = this.known(agent)
+    const known = this.known()
+    const folders = this.sessionFolders()
     const days = opts.days ?? 0
     // A folder's answer is asked once per list: many conversations share one.
     const hidden = new Map<string, boolean>()
@@ -103,7 +113,7 @@ export class SessionImporter {
         if (h === undefined) {
           // supermux's own (this broker's, or any other supermux home's: a demo or test broker's), or gone: its
           // import could only fail ("its folder is gone").
-          h = this.deps.isOwnFolder(cwd) || isMuxHomeFolder(cwd) || !this.deps.folderExists(cwd)
+          h = this.deps.isOwnFolder(cwd) || isMuxHomeFolder(cwd) || inSupermuxHome(cwd, existsSync) || !this.deps.folderExists(cwd)
           hidden.set(cwd, h)
         }
         return h
@@ -120,8 +130,24 @@ export class SessionImporter {
             ? scanAntigravitySessions({ roots: this.deps.antigravityRoots(), ...filter })
             : scanGrokSessions({ roots: this.deps.grokRoots(), ...filter })
     const live = agent === "claude" ? liveClaudeSessionIds(this.deps.claudeLiveDirs()) : new Set<string>()
-    // A conversation supermux started (its preamble opens with "[supermux]") is supermux's own, wherever it ran.
-    const theirs = found.filter((s) => !s.firstPrompt.startsWith("[supermux]") && !s.title.startsWith("[supermux]"))
+    // Ahmet (2026-11-29): the list NEVER shows a conversation supermux itself runs or ran, only the person's own.
+    // - A program's conversation is never offered: Claude's entrypoint "sdk-…" (supermux drives Claude through the SDK
+    //   CLI, as evals and scripts do), Codex's `codex exec`, Grok's headless `grok -p` and sub-agents.
+    // - A conversation that doesn't say it is a person's (no entrypoint; Codex's app-server, which supermux uses; any
+    //   OpenCode or Antigravity one) is not offered when it was had in a supermux session's folder, live or archived.
+    //   A person's terminal one (Claude "cli", Codex "cli", Grok interactive) stays offered there: supermux never
+    //   writes one.
+    //   Nor in a scratch folder (temp, cache), where throwaway brokers and evals run.
+    // - supermux's preamble ("[supermux] …") marks its own, wherever it ran.
+    const theirs = found.filter((s) => {
+      if (s.firstPrompt.startsWith("[supermux]") || s.title.startsWith("[supermux]")) return false
+      const origin = originOf(s)
+      if (origin === "program") return false
+      if (origin === "person") return true
+      // Unknown: not where supermux worked, and not a scratch place (the temp and cache folders), where throwaway
+      // brokers, evals and scripts run and whose state may be gone already.
+      return !folders.some((f) => isSameOrInside(s.cwd, f)) && !this.deps.scratchFolders().some((f) => isSameOrInside(s.cwd, f))
+    })
     for (const s of theirs) this.offered.set(`${agent}:${s.id}`, s)
     return theirs.map((s) => ({
       agent, id: s.id, cwd: s.cwd, title: s.title, firstPrompt: s.firstPrompt,
@@ -133,7 +159,7 @@ export class SessionImporter {
   /** Imports each id the last list offered; one that fails says why and the rest go on. */
   async import(agent: ImportableAgent, ids: string[], createdBy?: string): Promise<ImportResult[]> {
     const results: ImportResult[] = []
-    const known = this.known(agent)
+    const known = this.known()
     for (const id of [...new Set(ids)]) {
       const item = this.offered.get(`${agent}:${id}`)
       if (!item) { results.push({ id, ok: false, error: "not offered: list the sessions again" }); continue }
@@ -240,4 +266,40 @@ export function sessionName(title: string, max = 60): string {
   const cut = one.slice(0, max)
   const space = cut.lastIndexOf(" ")
   return `${(space > max / 2 ? cut.slice(0, space) : cut).replace(/[\s.,;:!?-]+$/, "")}…`
+}
+
+/** Who had a conversation, as far as its own files say: a person at a terminal, a program, or unknown. */
+export function originOf(s: Pick<Importable, "agent" | "entrypoint">): "person" | "program" | "unknown" {
+  const e = s.entrypoint
+  switch (s.agent) {
+    case "claude":
+      // "cli" (the terminal), "claude-vscode", "claude-desktop"…: a person's; "sdk-cli", "sdk-ts"…: a program's.
+      return !e ? "unknown" : e.startsWith("sdk") ? "program" : "person"
+    case "codex":
+      // `source`: "cli" is the terminal; "exec" a script; app-server sessions (supermux's, the IDE's) say "vscode".
+      return e === "cli" ? "person" : e === "exec" || e === "mcp" ? "program" : "unknown"
+    case "grok":
+      // session_kind: "interactive" / "tui" is the terminal; "headless" is `grok -p`; none is an ACP / stdio client's.
+      return e === "interactive" || e === "tui" ? "person" : e === "headless" || (e ?? "").startsWith("subagent") ? "program" : "unknown"
+    default:
+      return "unknown"
+  }
+}
+
+/** [path] is [root] or under it. */
+export function isSameOrInside(path: string, root: string): boolean {
+  const r = root.replace(/[\\/]+$/, "")
+  return path === r || path.startsWith(`${r}/`) || path.startsWith(`${r}\\`)
+}
+
+/** A folder inside some supermux home (one holding `state/db.sqlite3`: a demo or test broker's, wherever it is). */
+export function inSupermuxHome(cwd: string, exists: (p: string) => boolean): boolean {
+  let dir = cwd.replace(/[\\/]+$/, "")
+  for (let i = 0; i < 12 && dir; i++) {
+    if (exists(join(dir, "state", "db.sqlite3"))) return true
+    const up = dirname(dir)
+    if (up === dir) break
+    dir = up
+  }
+  return false
 }

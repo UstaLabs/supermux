@@ -2642,6 +2642,7 @@ function sessionImporter(): SessionImporter {
     },
     isOwnFolder: (cwd) => paths.isInside(cwd, MUX_HOME) || paths.isInside(cwd, STATE_DIR) || paths.isInside(cwd, worktreesRoot()),
     folderExists: (cwd) => existsSync(cwd),
+    scratchFolders: () => [tmpdir(), join(home(), ".cache")],
     normalizeWorkdir: (cwd) => normalizeExistingWorkdir(cwd),
     createAsleep: async ({ workdir, name, agent, agentSessionId, createdBy }) => {
       const r = await spawnSession({ workdir, requestedName: name, agent: agent as AgentKind, worktree: false, asleep: true, source: { kind: "imported", agentSessionId }, createdBy })
