@@ -66,6 +66,7 @@ import { SessionImporter } from "./core/import/service"
 import { claudeRoot, codexRoot } from "../packages/supermux-core/src/accounts/homes.js"
 import { uuidv7 } from "./core/import/codex"
 import { opencodeDbPath } from "./core/import/opencode"
+import { antigravityRoot } from "./core/import/antigravity"
 import { announceCreated, createSession, type CreateSessionArgs, type CreateSessionDeps, type CreatedSession } from "./core/session-manager/create-session"
 import { closeGrokCoreHost, getGrokCoreHost } from "./core/agents/grok/core-host-provider"
 import { setSessionRoleLookup } from "./core/agents/instructions"
@@ -2649,6 +2650,7 @@ function sessionImporter(): SessionImporter {
     discard: (sessionId) => { registry.unregister(sessionId) },
     codexRoots: () => [codexRoot()],
     opencodeDbs: () => [opencodeDbPath(process.env, home())],
+    antigravityRoots: () => [antigravityRoot(home())],
     runOpencode: (args, cwd) => new Promise((done) => {
       const child = proc.spawnCommand("opencode", args, { cwd, stdio: ["ignore", "pipe", "pipe"] })
       let stdout = "", stderr = ""

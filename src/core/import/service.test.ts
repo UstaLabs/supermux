@@ -44,6 +44,7 @@ function world() {
     discard: (id) => { db.run("DELETE FROM sessions WHERE id = ?", [id]) },
     codexRoots: () => [],
     opencodeDbs: () => [],
+    antigravityRoots: () => [],
     runOpencode: async () => ({ code: 1, stdout: "", stderr: "no opencode here" }),
     announce: (id) => { announced.push(id) },
     appendHistory: (id, rows) => messages.appendMany(id, rows),
