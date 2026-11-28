@@ -6,16 +6,28 @@ import type { Db } from "../storage/db"
 import type { Message } from "../session-manager/messages"
 import { claudeProjectDirName } from "../agents/claude/project-dir"
 import { forkClaudeTranscript, liveClaudeSessionIds, readClaudeHistory, scanClaudeSessions, type ImportableClaudeSession, type ImportedTurn } from "./claude"
+import { forkCodexRollout, readCodexHistory, scanCodexSessions, type ImportableCodexSession } from "./codex"
 import { join } from "path"
 
-export const IMPORTABLE_AGENTS = ["claude"] as const
+export const IMPORTABLE_AGENTS = ["claude", "codex"] as const
 export type ImportableAgent = typeof IMPORTABLE_AGENTS[number]
 export function isImportableAgent(v: unknown): v is ImportableAgent {
   return typeof v === "string" && (IMPORTABLE_AGENTS as readonly string[]).includes(v)
 }
 
+type Importable = ImportableClaudeSession | ImportableCodexSession
+
 /** What a client sees of one importable conversation (never its file path). */
-export type ImportableDto = Omit<ImportableClaudeSession, "path" | "accountUuid"> & {
+export type ImportableDto = {
+  agent: ImportableAgent
+  id: string
+  cwd: string
+  title: string
+  firstPrompt: string
+  gitBranch?: string
+  updatedAt: number
+  bytes: number
+  entrypoint?: string
   /** A terminal has it open right now (it is copied all the same; the terminal keeps the original). */
   live: boolean
 }
@@ -30,26 +42,30 @@ export type ImporterDeps = {
   claudeRoots(): string[]
   /** Config folders whose `sessions/<pid>.json` say what a Claude process has open now. */
   claudeLiveDirs(): string[]
+  /** Codex homes whose index (state_<n>.sqlite) lists threads (the user's own). */
+  codexRoots(): string[]
   /** Folders supermux made for itself (its state dir, its worktrees): their conversations are its own. */
   isOwnFolder(cwd: string): boolean
   /** The folder as a session's workdir (real path); throws when it no longer exists. */
   normalizeWorkdir(cwd: string): string
-  /** Creates the session asleep, NOT yet announced to clients. */
-  createAsleep(args: { workdir: string; name: string; agent: ImportableAgent; agentSessionId: string; createdBy?: string }): Promise<{ id: string; name: string }>
+  /** Creates the session asleep, NOT yet announced to clients; [agentHome] is its agent's own home. */
+  createAsleep(args: { workdir: string; name: string; agent: ImportableAgent; agentSessionId: string; createdBy?: string }): Promise<{ id: string; name: string; agentHome: string }>
+  /** Removes a session created for an import that then failed (never announced). */
+  discard(sessionId: string): void
   /** Tells the clients about it (workspace + session_added), once its history is in. */
   announce(sessionId: string): void
   /** Writes history rows without live frames (the chat loads them when it is opened). */
   appendHistory(sessionId: string, entries: Message[]): void
-  newId(): string
+  newId(agent: ImportableAgent): string
   now(): Date
 }
 
 const DAY = 24 * 60 * 60 * 1000
 
 export class SessionImporter {
-  private readonly cache = new Map<string, any>()
+  private readonly claudeCache = new Map<string, any>()
   /** The last list's files, by agent and id: an import accepts only ids it offered (never a client's path). */
-  private readonly offered = new Map<string, ImportableClaudeSession>()
+  private readonly offered = new Map<string, Importable>()
 
   constructor(private readonly deps: ImporterDeps) {}
 
@@ -65,16 +81,21 @@ export class SessionImporter {
   list(agent: ImportableAgent, opts: { days?: number } = {}): ImportableDto[] {
     const known = this.known(agent)
     const days = opts.days ?? 0
-    const found = scanClaudeSessions({
-      roots: this.deps.claudeRoots(),
-      skip: (id) => known.has(id),
-      hide: (cwd) => this.deps.isOwnFolder(cwd),
+    const filter = {
+      skip: (id: string) => known.has(id),
+      hide: (cwd: string) => this.deps.isOwnFolder(cwd),
       since: days > 0 ? this.deps.now().getTime() - days * DAY : undefined,
-      cache: this.cache,
-    })
-    const live = liveClaudeSessionIds(this.deps.claudeLiveDirs())
+    }
+    const found: Importable[] = agent === "claude"
+      ? scanClaudeSessions({ roots: this.deps.claudeRoots(), cache: this.claudeCache, ...filter })
+      : scanCodexSessions({ roots: this.deps.codexRoots(), ...filter })
+    const live = agent === "claude" ? liveClaudeSessionIds(this.deps.claudeLiveDirs()) : new Set<string>()
     for (const s of found) this.offered.set(`${agent}:${s.id}`, s)
-    return found.map(({ path: _p, accountUuid: _a, ...rest }) => ({ ...rest, live: live.has(rest.id) }))
+    return found.map((s) => ({
+      agent, id: s.id, cwd: s.cwd, title: s.title, firstPrompt: s.firstPrompt,
+      ...(s.gitBranch ? { gitBranch: s.gitBranch } : {}), updatedAt: s.updatedAt, bytes: s.bytes,
+      ...(s.entrypoint ? { entrypoint: s.entrypoint } : {}), live: live.has(s.id),
+    }))
   }
 
   /** Imports each id the last list offered; one that fails says why and the rest go on. */
@@ -86,7 +107,7 @@ export class SessionImporter {
       if (!item) { results.push({ id, ok: false, error: "not offered: list the sessions again" }); continue }
       if (known.has(id)) { results.push({ id, ok: false, error: "already imported" }); continue }
       try {
-        results.push({ id, ok: true, ...(await this.importClaude(item, createdBy)) })
+        results.push({ id, ok: true, ...(await this.importOne(item, createdBy)) })
         known.add(id)
       } catch (err) {
         results.push({ id, ok: false, error: err instanceof Error ? err.message : String(err) })
@@ -95,20 +116,34 @@ export class SessionImporter {
     return results
   }
 
-  private async importClaude(item: ImportableClaudeSession, createdBy?: string): Promise<{ sessionId: string; name: string }> {
+  private async importOne(item: Importable, createdBy?: string): Promise<{ sessionId: string; name: string }> {
     let workdir: string
     try { workdir = this.deps.normalizeWorkdir(item.cwd) } catch { throw new Error(`its folder is gone: ${item.cwd}`) }
-    // The copy goes where Claude looks for the folder supermux will run it in: under the user's own config, which
-    // every account that shares history sees (accounts/homes.ts claudeLayout).
-    const root = this.deps.claudeRoots()[0]
-    if (!root) throw new Error("no Claude config folder")
-    const copyId = this.deps.newId()
-    const copy = await forkClaudeTranscript(item.path, item.id, join(root, "projects", claudeProjectDirName(workdir)), copyId)
-    const history = await readClaudeHistory(copy)
-    const created = await this.deps.createAsleep({ workdir, name: item.title, agent: "claude", agentSessionId: copyId, createdBy })
+    const copyId = this.deps.newId(item.agent)
+    let history: { turns: ImportedTurn[]; total: number }
+    let created: { id: string; name: string; agentHome: string }
+    if (item.agent === "claude") {
+      // The copy goes where Claude looks for the folder supermux will run it in: under the user's own config, which
+      // every account that shares history sees (accounts/homes.ts claudeLayout).
+      const root = this.deps.claudeRoots()[0]
+      if (!root) throw new Error("no Claude config folder")
+      const copy = await forkClaudeTranscript(item.path, item.id, join(root, "projects", claudeProjectDirName(workdir)), copyId)
+      history = await readClaudeHistory(copy)
+      created = await this.deps.createAsleep({ workdir, name: item.title, agent: "claude", agentSessionId: copyId, createdBy })
+    } else {
+      // Codex runs each session with a CODEX_HOME of its own: the copy goes there, so its app-server finds it.
+      created = await this.deps.createAsleep({ workdir, name: item.title, agent: "codex", agentSessionId: copyId, createdBy })
+      try {
+        const copy = await forkCodexRollout(item.path, item.id, created.agentHome, copyId, this.deps.now())
+        history = await readCodexHistory(copy)
+      } catch (err) {
+        this.deps.discard(created.id)
+        throw err
+      }
+    }
     this.deps.db.run(
       "INSERT INTO session_imports (session_id, agent, source_id, source_path, imported_at, imported_by) VALUES (?, ?, ?, ?, ?, ?)",
-      [created.id, "claude", item.id, item.path, this.deps.now().toISOString(), createdBy ?? null],
+      [created.id, item.agent, item.id, item.path, this.deps.now().toISOString(), createdBy ?? null],
     )
     this.deps.appendHistory(created.id, historyMessages(created.id, history.turns, history.total))
     this.deps.announce(created.id)

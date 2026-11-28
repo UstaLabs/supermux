@@ -63,7 +63,8 @@ import { folderReady } from "./core/session-manager/folder-ready"
 import { SessionChain, deliverOnChain, ensureLiveWith, isLiveWith, type ChainDelivery, type LivenessDeps } from "./core/session-manager/session-chain"
 import { SessionManager } from "./core/session-manager/manager"
 import { SessionImporter } from "./core/import/service"
-import { claudeRoot } from "../packages/supermux-core/src/accounts/homes.js"
+import { claudeRoot, codexRoot } from "../packages/supermux-core/src/accounts/homes.js"
+import { uuidv7 } from "./core/import/codex"
 import { announceCreated, createSession, type CreateSessionArgs, type CreateSessionDeps, type CreatedSession } from "./core/session-manager/create-session"
 import { closeGrokCoreHost, getGrokCoreHost } from "./core/agents/grok/core-host-provider"
 import { setSessionRoleLookup } from "./core/agents/instructions"
@@ -2640,14 +2641,18 @@ function sessionImporter(): SessionImporter {
     normalizeWorkdir: (cwd) => normalizeExistingWorkdir(cwd),
     createAsleep: async ({ workdir, name, agent, agentSessionId, createdBy }) => {
       const r = await spawnSession({ workdir, requestedName: name, agent: agent as AgentKind, worktree: false, asleep: true, source: { kind: "imported", agentSessionId }, createdBy })
-      return { id: r.session_id, name: r.name }
+      const agentHome = registry.get(r.session_id)?.agent_home
+      if (!agentHome) throw new Error("the imported session has no agent home")
+      return { id: r.session_id, name: r.name, agentHome }
     },
+    discard: (sessionId) => { registry.unregister(sessionId) },
+    codexRoots: () => [codexRoot()],
     announce: (sessionId) => {
       const entry = registry.get(sessionId)
       if (entry) announceCreatedSession(entry)
     },
     appendHistory: (sessionId, rows) => messageLog.appendMany(sessionId, rows),
-    newId: () => randomUUID(),
+    newId: (agent) => (agent === "codex" ? uuidv7() : randomUUID()),
     now: () => new Date(),
   })
 }

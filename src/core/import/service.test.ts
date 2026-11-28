@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test"
-import { mkdtempSync, mkdirSync, writeFileSync, readdirSync, readFileSync } from "fs"
+import { mkdtempSync, mkdirSync, writeFileSync, readdirSync, readFileSync, rmSync } from "fs"
+import { Database } from "bun:sqlite"
 import { tmpdir } from "os"
 import { join } from "path"
 import { openDb, runMigrations } from "../storage/db"
@@ -38,8 +39,10 @@ function world() {
       const id = `s-${++n}`
       created.push(a)
       db.run("INSERT INTO sessions (id, name, status, agent, workdir, agent_session_id, created_at) VALUES (?, ?, 'suspended', 'claude', ?, ?, '2026-11-28T00:00:00Z')", [id, a.name, a.workdir, a.agentSessionId])
-      return { id, name: a.name }
+      return { id, name: a.name, agentHome: join(work, ".home", id) }
     },
+    discard: (id) => { db.run("DELETE FROM sessions WHERE id = ?", [id]) },
+    codexRoots: () => [],
     announce: (id) => { announced.push(id) },
     appendHistory: (id, rows) => messages.appendMany(id, rows),
     newId: () => COPY,
@@ -99,4 +102,53 @@ test("historyMessages: a gap line after the first turn when turns were left out"
   const rows = historyMessages("s", [{ role: "user", text: "a", ts: "t0" }, { role: "assistant", text: "b", ts: "t1" }], 50)
   expect(rows.map((r) => r.id)).toEqual(["import:s:0", "import:s:gap", "import:s:1"])
   expect(rows[1]?.text).toContain("48 earlier messages")
+})
+
+describe("SessionImporter: Codex", () => {
+  const T = "01a2237e-1334-7220-ab69-647ca8e056d7"
+  const COPY7 = "01a2238a-0000-7000-8000-000000000169"
+  function codexWorld() {
+    const w = world()
+    const root = mkdtempSync(join(tmpdir(), "imp-svc-codex-"))
+    const day = join(root, "sessions", "2026", "11", "28")
+    mkdirSync(day, { recursive: true })
+    const path = join(day, `rollout-2026-11-28T21-49-54-${T}.jsonl`)
+    writeFileSync(path, [
+      { type: "session_meta", payload: { id: T, cwd: w.work } },
+      { timestamp: "2026-11-28T10:00:00Z", type: "response_item", payload: { type: "message", role: "user", content: [{ type: "input_text", text: "speed it up" }] } },
+      { timestamp: "2026-11-28T10:00:01Z", type: "response_item", payload: { type: "message", role: "assistant", content: [{ type: "output_text", text: "3x faster" }] } },
+    ].map((o) => JSON.stringify(o)).join("\n") + "\n")
+    const idx = new Database(join(root, "state_5.sqlite"))
+    idx.run("CREATE TABLE threads (id TEXT, rollout_path TEXT, cwd TEXT, title TEXT, first_user_message TEXT, git_branch TEXT, updated_at_ms INTEGER, archived INTEGER, source TEXT, originator TEXT)")
+    idx.run("INSERT INTO threads VALUES (?, ?, ?, 'Speed', 'speed it up', 'main', ?, 0, 'cli', '')", [T, path, w.work, Date.parse("2026-11-28T10:00:01Z")])
+    idx.close()
+    w.deps.codexRoots = () => [root]
+    w.deps.newId = (agent) => (agent === "codex" ? COPY7 : COPY)
+    return { ...w, root, path, importer: new SessionImporter(w.deps) }
+  }
+
+  test("import: created asleep first, the copy goes into the session's own CODEX_HOME, history in, then announced", async () => {
+    const w = codexWorld()
+    const original = readFileSync(w.path, "utf8")
+    expect(w.importer.list("codex").map((s) => [s.id, s.title, s.agent])).toEqual([[T, "Speed", "codex"]])
+    const [r] = await w.importer.import("codex", [T])
+    expect(r).toMatchObject({ ok: true, sessionId: "s-1" })
+    expect(w.created[0]).toMatchObject({ agent: "codex", agentSessionId: COPY7, workdir: w.work })
+    // Under sessions/YYYY/MM/DD (local time) of the session's own home.
+    const all = readdirSync(join(w.work, ".home", "s-1", "sessions"), { recursive: true }) as string[]
+    expect(all.filter((f) => f.endsWith(`${COPY7}.jsonl`)).length).toBe(1)
+    expect(readFileSync(w.path, "utf8")).toBe(original)
+    expect(w.messages.get("s-1").map((m) => m.text)).toEqual(["speed it up", "3x faster"])
+    expect(w.announced).toEqual(["s-1"])
+  })
+
+  test("a copy that can't be made removes the session it was made for, never announced", async () => {
+    const w = codexWorld()
+    w.importer.list("codex")
+    rmSync(w.path)
+    const [r] = await w.importer.import("codex", [T])
+    expect(r).toMatchObject({ ok: false })
+    expect(w.db.query("SELECT COUNT(*) AS n FROM sessions WHERE id = 's-1'").get()).toEqual({ n: 0 })
+    expect(w.announced).toEqual([])
+  })
 })

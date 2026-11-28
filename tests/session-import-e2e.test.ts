@@ -5,6 +5,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test"
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from "fs"
 import { tmpdir } from "os"
 import { join } from "path"
+import { Database } from "bun:sqlite"
 import { claudeProjectDirName } from "../src/core/agents/claude/project-dir"
 
 const REPO = join(import.meta.dir, "..")
@@ -18,6 +19,13 @@ const config = join(dir, "claude-config")
 const project = join(dir, "shop-api")
 const transcripts = join(config, "projects", claudeProjectDirName(project))
 const STARTS = join(dir, "starts.log")
+// Codex: the user's own CODEX_HOME (an index and one rollout) and a folder of its own.
+const codexUser = join(dir, "codex-user")
+const mlPlay = join(dir, "ml-play")
+const THREAD = "01a2237e-1334-7220-ab69-647ca8e056d7"
+const rolloutPath = join(codexUser, "sessions", "2026", "11", "27", `rollout-2026-11-27T10-00-00-${THREAD}.jsonl`)
+const CX_STARTS = join(dir, "codex-starts.log")
+const CX_TRACE = join(dir, "codex-trace.log")
 let broker: ReturnType<typeof Bun.spawn> | undefined
 let base = ""
 let token = ""
@@ -53,7 +61,23 @@ const original = [
 ].join("\n") + "\n"
 
 beforeAll(async () => {
-  const env: Record<string, string | undefined> = { ...process.env, MUX_HOME: muxHome, MUX_STATE_DIR: state, MUX_TEST_WORKDIR: join(muxHome, "workdir"), CLAUDE_CONFIG_DIR: config }
+  // HOME is the fixture's own, so nothing reads the real ~/.codex (its sign-in included).
+  const env: Record<string, string | undefined> = { ...process.env, HOME: join(dir, "home"), MUX_HOME: muxHome, MUX_STATE_DIR: state, MUX_TEST_WORKDIR: join(muxHome, "workdir"), CLAUDE_CONFIG_DIR: config, CODEX_HOME: codexUser }
+  // A fake sign-in, as tests/preload-isolate-state.ts makes one: the stub never talks to OpenAI.
+  mkdirSync(join(dir, "home", ".codex"), { recursive: true })
+  writeFileSync(join(dir, "home", ".codex", "auth.json"), JSON.stringify({ tokens: { access_token: "x", account_id: "a" } }))
+  mkdirSync(mlPlay, { recursive: true })
+  mkdirSync(join(codexUser, "sessions", "2026", "11", "27"), { recursive: true })
+  writeFileSync(rolloutPath, [
+    { timestamp: "2026-11-27T10:00:00.000Z", type: "session_meta", payload: { id: THREAD, session_id: THREAD, cwd: mlPlay } },
+    { timestamp: "2026-11-27T10:00:01.000Z", type: "response_item", payload: { type: "message", role: "user", content: [{ type: "input_text", text: "<environment_context>x</environment_context>" }] } },
+    { timestamp: "2026-11-27T10:00:02.000Z", type: "response_item", payload: { type: "message", role: "user", content: [{ type: "input_text", text: "Speed up the dataloader" }] } },
+    { timestamp: "2026-11-27T10:00:03.000Z", type: "response_item", payload: { type: "message", role: "assistant", content: [{ type: "output_text", text: "Use 8 workers and pin memory." }] } },
+  ].map((o) => JSON.stringify(o)).join("\n") + "\n")
+  const index = new Database(join(codexUser, "state_5.sqlite"))
+  index.run("CREATE TABLE threads (id TEXT PRIMARY KEY, rollout_path TEXT, cwd TEXT, title TEXT, first_user_message TEXT, git_branch TEXT, updated_at_ms INTEGER, archived INTEGER, source TEXT, originator TEXT)")
+  index.run("INSERT INTO threads VALUES (?, ?, ?, 'Dataloader speed', 'Speed up the dataloader', 'main', ?, 0, 'cli', 'codex_cli_rs')", [THREAD, rolloutPath, mlPlay, Date.now() - 3_600_000])
+  index.close()
   for (const k of [
     "DO_NOT_TRACK", "MUX_TELEMETRY", "MUX_TELEGRAM_BOT_TOKEN", "MUX_WHATSAPP_GOWA_URL", "MUX_WHATSAPP_GOWA_BASIC_AUTH",
     "MUX_WHATSAPP_GOWA_DEVICE_ID", "MUX_WHATSAPP_WEBHOOK_PORT", "MUX_WHATSAPP_WEBHOOK_SECRET", "MUX_RELAY_DOMAIN",
@@ -70,6 +94,14 @@ beforeAll(async () => {
     `MODE=echo EXPECT_DEFAULT_DENY=0 FIXTURE_MCP=1 exec bun "${REPO}/packages/supermux-core/tests/fixtures/claude-agent.mjs" "$@"`,
     "",
   ].join("\n"))
+  writeFileSync(join(stub, "codex"), [
+    "#!/bin/sh",
+    `echo "START $PWD $CODEX_HOME $*" >> "${CX_STARTS}"`,
+    `find "$CODEX_HOME/sessions" -name '*.jsonl' 2>/dev/null | sed 's/^/FILE /' >> "${CX_STARTS}"`,
+    `TRACE="${CX_TRACE}" EXPECT_POLICY=never EXPECT_SANDBOX=danger-full-access exec bun "${REPO}/packages/supermux-core/tests/fixtures/codex-agent.mjs" "$@"`,
+    "",
+  ].join("\n"))
+  chmodSync(join(stub, "codex"), 0o755)
   writeFileSync(join(stub, "tmux"), `#!/bin/sh\ncase "$1" in -V) echo "tmux 3.4";; esac\nexit 0\n`)
   chmodSync(join(stub, "claude"), 0o755)
   chmodSync(join(stub, "tmux"), 0o755)
@@ -151,3 +183,37 @@ test("list → import → history in the chat, asleep; the first message resumes
   expect(((await (await api("/sessions/importable?agent=claude")).json()) as any).sessions).toEqual([])
 }, 90_000)
 
+
+test("Codex: the copy goes into the session's own CODEX_HOME, history in the chat, and the first message resumes it there", async () => {
+  const listed = (await (await api("/sessions/importable?agent=codex")).json()) as any
+  expect(listed.sessions.map((s: any) => [s.id, s.title, s.cwd])).toEqual([[THREAD, "Dataloader speed", mlPlay]])
+  const original = readFileSync(rolloutPath, "utf8")
+  const [result] = ((await (await api("/sessions/import", { method: "POST", body: JSON.stringify({ agent: "codex", ids: [THREAD] }) })).json()) as any).results
+  expect(result).toMatchObject({ id: THREAD, ok: true })
+  const id = result.sessionId as string
+  await waitFor("session_added", () => frames.some((f) => f.type === "session_added" && f.session?.id === id))
+  const body = (await (await api(`/sessions/${id}/messages`)).json()) as any
+  const log = (Array.isArray(body) ? body : body.entries ?? body.messages ?? []) as any[]
+  expect(log.map((m) => [m.direction, m.text])).toEqual([["inbound", "Speed up the dataloader"], ["outbound", "Use 8 workers and pin memory."]])
+  expect(existsSync(CX_STARTS)).toBe(false)
+
+  send(id, "and the GPU?", "web-import-cx-1")
+  await waitFor("Codex's reply", () => replies(id).length > 0, 60_000)
+  const logged = readFileSync(CX_STARTS, "utf8").trim().split("\n")
+  const starts = logged.filter((l) => l.startsWith("START ")).map((l) => l.split(" "))
+  const rollouts = [...new Set(logged.filter((l) => l.startsWith("FILE ")).map((l) => l.slice(5)))]
+  expect(starts.length).toBeGreaterThan(0)
+  for (const [, pwd, codexHome] of starts) {
+    expect(pwd).toBe(mlPlay)
+    expect(codexHome!.startsWith(join(state, "agents", "codex"))).toBe(true)
+  }
+  // The copy was there before Codex started, under a new id; the user's own rollout is as it was.
+  expect(rollouts.length).toBe(1)
+  const copyId = /-([0-9a-f-]{36})\.jsonl$/.exec(rollouts[0]!)![1]!
+  expect(copyId).not.toBe(THREAD)
+  expect(readFileSync(rollouts[0]!, "utf8")).toContain(`"id":"${copyId}"`)
+  expect(readFileSync(rolloutPath, "utf8")).toBe(original)
+  const resumed = readFileSync(CX_TRACE, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l)).find((m) => m.method === "thread/resume")
+  expect(resumed?.params?.threadId).toBe(copyId)
+  expect(((await (await api("/sessions/importable?agent=codex")).json()) as any).sessions).toEqual([])
+}, 90_000)
