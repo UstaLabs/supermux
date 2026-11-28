@@ -45,6 +45,7 @@ function world() {
     codexRoots: () => [],
     opencodeDbs: () => [],
     antigravityRoots: () => [],
+    grokRoots: () => [],
     runOpencode: async () => ({ code: 1, stdout: "", stderr: "no opencode here" }),
     announce: (id) => { announced.push(id) },
     appendHistory: (id, rows) => messages.appendMany(id, rows),

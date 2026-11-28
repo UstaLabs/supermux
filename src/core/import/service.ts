@@ -8,16 +8,17 @@ import { claudeProjectDirName } from "../agents/claude/project-dir"
 import { forkClaudeTranscript, liveClaudeSessionIds, readClaudeHistory, scanClaudeSessions, type ImportableClaudeSession, type ImportedTurn } from "./claude"
 import { forkCodexRollout, readCodexHistory, scanCodexSessions, type ImportableCodexSession } from "./codex"
 import { forkAntigravityConversation, scanAntigravitySessions, type ImportableAntigravitySession } from "./antigravity"
+import { forkGrokSession, readGrokHistory, scanGrokSessions, type ImportableGrokSession } from "./grok"
 import { forkOpencodeSession, scanOpencodeSessions, type ImportableOpencodeSession, type OpencodeRun } from "./opencode"
 import { join } from "path"
 
-export const IMPORTABLE_AGENTS = ["claude", "codex", "opencode", "antigravity"] as const
+export const IMPORTABLE_AGENTS = ["claude", "codex", "opencode", "antigravity", "grok"] as const
 export type ImportableAgent = typeof IMPORTABLE_AGENTS[number]
 export function isImportableAgent(v: unknown): v is ImportableAgent {
   return typeof v === "string" && (IMPORTABLE_AGENTS as readonly string[]).includes(v)
 }
 
-type Importable = ImportableClaudeSession | ImportableCodexSession | ImportableOpencodeSession | ImportableAntigravitySession
+type Importable = ImportableClaudeSession | ImportableCodexSession | ImportableOpencodeSession | ImportableAntigravitySession | ImportableGrokSession
 
 /** What a client sees of one importable conversation (never its file path). */
 export type ImportableDto = {
@@ -52,6 +53,8 @@ export type ImporterDeps = {
   runOpencode: OpencodeRun
   /** agy's folders (`~/.gemini/antigravity-cli`), whose conversations supermux's agy sessions use as well. */
   antigravityRoots(): string[]
+  /** The user's Grok home(s) (GROK_HOME, else ~/.grok). */
+  grokRoots(): string[]
   /** Folders supermux made for itself (its state dir, its worktrees): their conversations are its own. */
   isOwnFolder(cwd: string): boolean
   /** The folder as a session's workdir (real path); throws when it no longer exists. */
@@ -100,7 +103,9 @@ export class SessionImporter {
         ? scanCodexSessions({ roots: this.deps.codexRoots(), ...filter })
         : agent === "opencode"
           ? scanOpencodeSessions({ dbs: this.deps.opencodeDbs(), ...filter })
-          : scanAntigravitySessions({ roots: this.deps.antigravityRoots(), ...filter })
+          : agent === "antigravity"
+            ? scanAntigravitySessions({ roots: this.deps.antigravityRoots(), ...filter })
+            : scanGrokSessions({ roots: this.deps.grokRoots(), ...filter })
     const live = agent === "claude" ? liveClaudeSessionIds(this.deps.claudeLiveDirs()) : new Set<string>()
     for (const s of found) this.offered.set(`${agent}:${s.id}`, s)
     return found.map((s) => ({
@@ -156,6 +161,17 @@ export class SessionImporter {
       forkAntigravityConversation(root, item.id, copyId)
       history = { turns: [{ role: "assistant", text: `_Imported from Antigravity: ${item.title}. The agent has the whole conversation; its messages aren't shown here._`, ts: new Date(item.updatedAt || this.deps.now().getTime()).toISOString() }], total: 1 }
       created = await this.deps.createAsleep({ workdir, name: item.title, agent: "antigravity", agentSessionId: copyId, createdBy })
+    } else if (item.agent === "grok") {
+      // Grok runs each session with a HOME of its own: the copy goes into that home's .grok.
+      const copyId = this.deps.newId("grok")
+      created = await this.deps.createAsleep({ workdir, name: item.title, agent: "grok", agentSessionId: copyId, createdBy })
+      try {
+        const copy = forkGrokSession(item.path, item.id, join(created.agentHome, ".grok"), workdir, copyId)
+        history = readGrokHistory(copy)
+      } catch (err) {
+        this.deps.discard(created.id)
+        throw err
+      }
     } else {
       // Codex runs each session with a CODEX_HOME of its own: the copy goes there, so its app-server finds it.
       const copyId = this.deps.newId("codex")

@@ -67,6 +67,7 @@ import { claudeRoot, codexRoot } from "../packages/supermux-core/src/accounts/ho
 import { uuidv7 } from "./core/import/codex"
 import { opencodeDbPath } from "./core/import/opencode"
 import { antigravityRoot } from "./core/import/antigravity"
+import { grokRoot } from "./core/import/grok"
 import { announceCreated, createSession, type CreateSessionArgs, type CreateSessionDeps, type CreatedSession } from "./core/session-manager/create-session"
 import { closeGrokCoreHost, getGrokCoreHost } from "./core/agents/grok/core-host-provider"
 import { setSessionRoleLookup } from "./core/agents/instructions"
@@ -2651,6 +2652,7 @@ function sessionImporter(): SessionImporter {
     codexRoots: () => [codexRoot()],
     opencodeDbs: () => [opencodeDbPath(process.env, home())],
     antigravityRoots: () => [antigravityRoot(home())],
+    grokRoots: () => [grokRoot(process.env, home())],
     runOpencode: (args, cwd) => new Promise((done) => {
       const child = proc.spawnCommand("opencode", args, { cwd, stdio: ["ignore", "pipe", "pipe"] })
       let stdout = "", stderr = ""
@@ -2664,7 +2666,7 @@ function sessionImporter(): SessionImporter {
       if (entry) announceCreatedSession(entry)
     },
     appendHistory: (sessionId, rows) => messageLog.appendMany(sessionId, rows),
-    newId: (agent) => (agent === "codex" ? uuidv7() : randomUUID()),
+    newId: (agent) => (agent === "codex" || agent === "grok" ? uuidv7() : randomUUID()),
     now: () => new Date(),
   })
 }
