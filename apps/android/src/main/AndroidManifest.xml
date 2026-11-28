@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
@@ -185,6 +186,12 @@
              plays on in the background with the media notification and the lock screen's controls. Exported, with
              the session intent filter, as Media3 requires: the system's controllers (the notification, a headset,
              a watch) bind it. -->
+        <!-- #167: the share queue's worker (share/ShareQueue.kt) runs as a dataSync foreground service while it uploads;
+             WorkManager's own service must declare that type or Android 14+ refuses to start it (and lintVital fails). -->
+        <service
+            android:name="androidx.work.impl.foreground.SystemForegroundService"
+            android:foregroundServiceType="dataSync"
+            tools:node="merge" />
         <!-- Keeps a running download (and the fleet that owns it) alive when the app's screen goes (#157). -->
         <service
             android:name=".platform.DownloadKeepService"
