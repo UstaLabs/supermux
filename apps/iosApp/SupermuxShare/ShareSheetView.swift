@@ -105,7 +105,11 @@ struct ShareSheetView: View {
         let first = model.things.first
         let title: String
         let sub: String
-        if model.things.count > 1 {
+        if files.isEmpty, let link = model.things.first(where: { $0.kind == .link })?.text {
+            // A page from Safari comes as its link and its title: show the link, not "2 items".
+            title = link
+            sub = model.things.first(where: { $0.kind == .text })?.text ?? String(localized: "Link")
+        } else if model.things.count > 1 {
             title = String(format: String(localized: "%d items"), model.things.count)
             sub = files.map { $0.name }.joined(separator: ", ")
         } else if let f = first?.file {
