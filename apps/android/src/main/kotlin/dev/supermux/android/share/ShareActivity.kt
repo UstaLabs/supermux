@@ -99,6 +99,12 @@ class ShareActivity : ComponentActivity() {
             LaunchedEffect(Unit) {
                 val files = ShareQueue.copyIn(applicationContext, jobId, shared.uris, shared.type)
                 val texts = shared.texts.map { ShareItem(text = it) }
+                // Nothing could be read (the sharing app gave no access, every file failed): say so rather than show an empty card.
+                if (texts.isEmpty() && files.isEmpty()) {
+                    android.widget.Toast.makeText(this@ShareActivity, localized(Str.share_nothing), android.widget.Toast.LENGTH_SHORT).show()
+                    cancel(jobId)
+                    return@LaunchedEffect
+                }
                 items = withContext(Dispatchers.IO) { (texts + files).map { SharePreview(it, thumbnail(it)?.asImageBitmap()) } }
             }
             val http = remember { HttpClient(CIO) }
