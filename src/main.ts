@@ -65,6 +65,7 @@ import { SessionManager } from "./core/session-manager/manager"
 import { SessionImporter } from "./core/import/service"
 import { claudeRoot, codexRoot } from "../packages/supermux-core/src/accounts/homes.js"
 import { uuidv7 } from "./core/import/codex"
+import { opencodeDbPath } from "./core/import/opencode"
 import { announceCreated, createSession, type CreateSessionArgs, type CreateSessionDeps, type CreatedSession } from "./core/session-manager/create-session"
 import { closeGrokCoreHost, getGrokCoreHost } from "./core/agents/grok/core-host-provider"
 import { setSessionRoleLookup } from "./core/agents/instructions"
@@ -2647,6 +2648,15 @@ function sessionImporter(): SessionImporter {
     },
     discard: (sessionId) => { registry.unregister(sessionId) },
     codexRoots: () => [codexRoot()],
+    opencodeDbs: () => [opencodeDbPath(process.env, home())],
+    runOpencode: (args, cwd) => new Promise((done) => {
+      const child = proc.spawnCommand("opencode", args, { cwd, stdio: ["ignore", "pipe", "pipe"] })
+      let stdout = "", stderr = ""
+      child.stdout?.on("data", (d) => { stdout += String(d) })
+      child.stderr?.on("data", (d) => { stderr += String(d) })
+      child.on("error", (err) => done({ code: -1, stdout, stderr: String(err) }))
+      child.on("close", (code) => done({ code: code ?? -1, stdout, stderr }))
+    }),
     announce: (sessionId) => {
       const entry = registry.get(sessionId)
       if (entry) announceCreatedSession(entry)

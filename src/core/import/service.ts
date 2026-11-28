@@ -7,15 +7,16 @@ import type { Message } from "../session-manager/messages"
 import { claudeProjectDirName } from "../agents/claude/project-dir"
 import { forkClaudeTranscript, liveClaudeSessionIds, readClaudeHistory, scanClaudeSessions, type ImportableClaudeSession, type ImportedTurn } from "./claude"
 import { forkCodexRollout, readCodexHistory, scanCodexSessions, type ImportableCodexSession } from "./codex"
+import { forkOpencodeSession, scanOpencodeSessions, type ImportableOpencodeSession, type OpencodeRun } from "./opencode"
 import { join } from "path"
 
-export const IMPORTABLE_AGENTS = ["claude", "codex"] as const
+export const IMPORTABLE_AGENTS = ["claude", "codex", "opencode"] as const
 export type ImportableAgent = typeof IMPORTABLE_AGENTS[number]
 export function isImportableAgent(v: unknown): v is ImportableAgent {
   return typeof v === "string" && (IMPORTABLE_AGENTS as readonly string[]).includes(v)
 }
 
-type Importable = ImportableClaudeSession | ImportableCodexSession
+type Importable = ImportableClaudeSession | ImportableCodexSession | ImportableOpencodeSession
 
 /** What a client sees of one importable conversation (never its file path). */
 export type ImportableDto = {
@@ -44,6 +45,10 @@ export type ImporterDeps = {
   claudeLiveDirs(): string[]
   /** Codex homes whose index (state_<n>.sqlite) lists threads (the user's own). */
   codexRoots(): string[]
+  /** OpenCode's database(s): the user's own, which supermux's OpenCode sessions use as well. */
+  opencodeDbs(): string[]
+  /** The opencode CLI (export / import), run in a folder. */
+  runOpencode: OpencodeRun
   /** Folders supermux made for itself (its state dir, its worktrees): their conversations are its own. */
   isOwnFolder(cwd: string): boolean
   /** The folder as a session's workdir (real path); throws when it no longer exists. */
@@ -88,7 +93,9 @@ export class SessionImporter {
     }
     const found: Importable[] = agent === "claude"
       ? scanClaudeSessions({ roots: this.deps.claudeRoots(), cache: this.claudeCache, ...filter })
-      : scanCodexSessions({ roots: this.deps.codexRoots(), ...filter })
+      : agent === "codex"
+        ? scanCodexSessions({ roots: this.deps.codexRoots(), ...filter })
+        : scanOpencodeSessions({ dbs: this.deps.opencodeDbs(), ...filter })
     const live = agent === "claude" ? liveClaudeSessionIds(this.deps.claudeLiveDirs()) : new Set<string>()
     for (const s of found) this.offered.set(`${agent}:${s.id}`, s)
     return found.map((s) => ({
@@ -119,7 +126,6 @@ export class SessionImporter {
   private async importOne(item: Importable, createdBy?: string): Promise<{ sessionId: string; name: string }> {
     let workdir: string
     try { workdir = this.deps.normalizeWorkdir(item.cwd) } catch { throw new Error(`its folder is gone: ${item.cwd}`) }
-    const copyId = this.deps.newId(item.agent)
     let history: { turns: ImportedTurn[]; total: number }
     let created: { id: string; name: string; agentHome: string }
     if (item.agent === "claude") {
@@ -127,11 +133,18 @@ export class SessionImporter {
       // every account that shares history sees (accounts/homes.ts claudeLayout).
       const root = this.deps.claudeRoots()[0]
       if (!root) throw new Error("no Claude config folder")
+      const copyId = this.deps.newId("claude")
       const copy = await forkClaudeTranscript(item.path, item.id, join(root, "projects", claudeProjectDirName(workdir)), copyId)
       history = await readClaudeHistory(copy)
       created = await this.deps.createAsleep({ workdir, name: item.title, agent: "claude", agentSessionId: copyId, createdBy })
+    } else if (item.agent === "opencode") {
+      // OpenCode's store is the user's own database, shared with supermux's sessions: OpenCode makes the copy itself.
+      const fork = await forkOpencodeSession(this.deps.runOpencode, item.id, workdir)
+      history = fork.history
+      created = await this.deps.createAsleep({ workdir, name: item.title, agent: "opencode", agentSessionId: fork.sessionId, createdBy })
     } else {
       // Codex runs each session with a CODEX_HOME of its own: the copy goes there, so its app-server finds it.
+      const copyId = this.deps.newId("codex")
       created = await this.deps.createAsleep({ workdir, name: item.title, agent: "codex", agentSessionId: copyId, createdBy })
       try {
         const copy = await forkCodexRollout(item.path, item.id, created.agentHome, copyId, this.deps.now())

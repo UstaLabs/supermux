@@ -43,6 +43,8 @@ function world() {
     },
     discard: (id) => { db.run("DELETE FROM sessions WHERE id = ?", [id]) },
     codexRoots: () => [],
+    opencodeDbs: () => [],
+    runOpencode: async () => ({ code: 1, stdout: "", stderr: "no opencode here" }),
     announce: (id) => { announced.push(id) },
     appendHistory: (id, rows) => messages.appendMany(id, rows),
     newId: () => COPY,
@@ -151,4 +153,32 @@ describe("SessionImporter: Codex", () => {
     expect(w.db.query("SELECT COUNT(*) AS n FROM sessions WHERE id = 's-1'").get()).toEqual({ n: 0 })
     expect(w.announced).toEqual([])
   })
+})
+
+test("SessionImporter: OpenCode makes its own copy (export → new ids → import in the folder); the session resumes it", async () => {
+  const w = world()
+  const dbFile = join(mkdtempSync(join(tmpdir(), "imp-svc-oc-")), "opencode.db")
+  const S = "ses_ddc72c0afffeoV4vVOQlxPFNEi"
+  const idx = new Database(dbFile)
+  idx.run("CREATE TABLE session (id TEXT, directory TEXT, title TEXT, parent_id TEXT, time_updated INTEGER, time_archived INTEGER)")
+  idx.run("CREATE TABLE message (id TEXT, session_id TEXT, data TEXT)")
+  idx.run("CREATE TABLE part (id TEXT, message_id TEXT, session_id TEXT, time_created INTEGER, data TEXT)")
+  idx.run("INSERT INTO session VALUES (?, ?, 'Nav', NULL, ?, NULL)", [S, w.work, Date.now()])
+  idx.close()
+  const ran: string[] = []
+  w.deps.opencodeDbs = () => [dbFile]
+  w.deps.runOpencode = async (args, cwd) => {
+    ran.push(`${args[0]} ${cwd}`)
+    if (args[0] === "export") return { code: 0, stdout: JSON.stringify({ info: { id: S }, messages: [{ info: { role: "user", time: { created: 1 } }, parts: [{ type: "text", text: "fix the nav" }] }] }), stderr: "" }
+    return { code: 0, stdout: `Imported session: ${JSON.parse(readFileSync(args[1]!, "utf8")).info.id}`, stderr: "" }
+  }
+  const importer = new SessionImporter(w.deps)
+  expect(importer.list("opencode").map((s) => s.title)).toEqual(["Nav"])
+  const [r] = await importer.import("opencode", [S])
+  expect(r).toMatchObject({ ok: true })
+  expect(ran).toEqual([`export ${w.work}`, `import ${w.work}`])
+  expect(w.created[0]).toMatchObject({ agent: "opencode", workdir: w.work })
+  expect(w.created[0]!.agentSessionId).toMatch(/^ses_ddc72c0afffe/)
+  expect(w.created[0]!.agentSessionId).not.toBe(S)
+  expect(w.messages.get("s-1").map((m) => m.text)).toEqual(["fix the nav"])
 })

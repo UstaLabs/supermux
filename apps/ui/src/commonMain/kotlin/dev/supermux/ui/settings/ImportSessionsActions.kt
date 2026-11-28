@@ -11,7 +11,7 @@ import dev.supermux.state.FleetStore
 import dev.supermux.state.HostStore
 
 /** The agents whose conversations can be imported, in the page's order (the broker refuses any other). */
-internal val IMPORT_AGENTS = listOf("claude", "codex")
+internal val IMPORT_AGENTS = listOf("claude", "codex", "opencode")
 
 @Immutable
 class ImportSessionsActions(
