@@ -80,6 +80,20 @@ export class MessageStore {
   }
 
   append(sessionId: string, entry: Message): void {
+    this.insert(sessionId, entry)
+    for (const h of this.appendListeners) h(sessionId, entry)
+  }
+
+  /** #169: many rows at once (an imported conversation's history), in one transaction and with no live frames: the
+   *  chat reads them when it is opened. A row whose id is already there is left as it is. */
+  appendMany(sessionId: string, entries: Message[]): void {
+    const known = new Set((this.db.prepare("SELECT id FROM messages WHERE session_id = ?").all(sessionId) as { id: string }[]).map((r) => r.id))
+    this.db.transaction(() => {
+      for (const entry of entries) if (!known.has(entry.id)) this.insert(sessionId, entry)
+    })()
+  }
+
+  private insert(sessionId: string, entry: Message): void {
     // Each attachment carries what its file's header said (size, length, poster), read when the
     // file was stored. In place: the channels send this same `entry` right after the append.
     if (this.fileStore && entry.attachments?.length) entry.attachments = this.fileStore.withMediaMeta(entry.attachments)
@@ -124,7 +138,6 @@ export class MessageStore {
         )
       }
     }
-    for (const h of this.appendListeners) h(sessionId, entry)
   }
 
   get(sessionId: string, limit: number = 200): Message[] {
