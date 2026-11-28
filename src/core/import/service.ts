@@ -57,6 +57,8 @@ export type ImporterDeps = {
   grokRoots(): string[]
   /** Folders supermux made for itself (its state dir, its worktrees): their conversations are its own. */
   isOwnFolder(cwd: string): boolean
+  /** Whether the folder is there (a conversation whose folder is gone is not offered). */
+  folderExists(cwd: string): boolean
   /** The folder as a session's workdir (real path); throws when it no longer exists. */
   normalizeWorkdir(cwd: string): string
   /** Creates the session asleep, NOT yet announced to clients; [agentHome] is its agent's own home. */
@@ -92,9 +94,20 @@ export class SessionImporter {
   list(agent: ImportableAgent, opts: { days?: number } = {}): ImportableDto[] {
     const known = this.known(agent)
     const days = opts.days ?? 0
+    // A folder's answer is asked once per list: many conversations share one.
+    const hidden = new Map<string, boolean>()
     const filter = {
       skip: (id: string) => known.has(id),
-      hide: (cwd: string) => this.deps.isOwnFolder(cwd),
+      hide: (cwd: string) => {
+        let h = hidden.get(cwd)
+        if (h === undefined) {
+          // supermux's own (this broker's, or any other supermux home's: a demo or test broker's), or gone: its
+          // import could only fail ("its folder is gone").
+          h = this.deps.isOwnFolder(cwd) || isMuxHomeFolder(cwd) || !this.deps.folderExists(cwd)
+          hidden.set(cwd, h)
+        }
+        return h
+      },
       since: days > 0 ? this.deps.now().getTime() - days * DAY : undefined,
     }
     const found: Importable[] = agent === "claude"
@@ -107,8 +120,10 @@ export class SessionImporter {
             ? scanAntigravitySessions({ roots: this.deps.antigravityRoots(), ...filter })
             : scanGrokSessions({ roots: this.deps.grokRoots(), ...filter })
     const live = agent === "claude" ? liveClaudeSessionIds(this.deps.claudeLiveDirs()) : new Set<string>()
-    for (const s of found) this.offered.set(`${agent}:${s.id}`, s)
-    return found.map((s) => ({
+    // A conversation supermux started (its preamble opens with "[supermux]") is supermux's own, wherever it ran.
+    const theirs = found.filter((s) => !s.firstPrompt.startsWith("[supermux]") && !s.title.startsWith("[supermux]"))
+    for (const s of theirs) this.offered.set(`${agent}:${s.id}`, s)
+    return theirs.map((s) => ({
       agent, id: s.id, cwd: s.cwd, title: s.title, firstPrompt: s.firstPrompt,
       ...(s.gitBranch ? { gitBranch: s.gitBranch } : {}), updatedAt: s.updatedAt, bytes: s.bytes,
       ...(s.entrypoint ? { entrypoint: s.entrypoint } : {}), live: live.has(s.id),
@@ -134,6 +149,8 @@ export class SessionImporter {
   }
 
   private async importOne(item: Importable, createdBy?: string): Promise<{ sessionId: string; name: string }> {
+    // The session's name (and its agent home's folder): the conversation's title, short.
+    item = { ...item, title: sessionName(item.title) }
     let workdir: string
     try { workdir = this.deps.normalizeWorkdir(item.cwd) } catch { throw new Error(`its folder is gone: ${item.cwd}`) }
     let history: { turns: ImportedTurn[]; total: number }
@@ -209,4 +226,18 @@ export function historyMessages(sessionId: string, turns: ImportedTurn[], total:
     }
   })
   return rows
+}
+
+/** A folder under a supermux home (`…/.mux/…`): a session some supermux made, not one a person had in a terminal. */
+export function isMuxHomeFolder(cwd: string): boolean {
+  return cwd.split(/[\\/]/).includes(".mux")
+}
+
+/** A session name from a title: one line, at most [max] characters, cut at a word where it can be. */
+export function sessionName(title: string, max = 60): string {
+  const one = title.replace(/\s+/g, " ").trim().replace(/…$/, "")
+  if (one.length <= max) return one || "Imported session"
+  const cut = one.slice(0, max)
+  const space = cut.lastIndexOf(" ")
+  return `${(space > max / 2 ? cut.slice(0, space) : cut).replace(/[\s.,;:!?-]+$/, "")}…`
 }

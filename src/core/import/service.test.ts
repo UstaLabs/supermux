@@ -7,7 +7,7 @@ import { openDb, runMigrations } from "../storage/db"
 import { MIGRATIONS } from "../storage/migrations"
 import { MessageStore } from "../session-manager/messages"
 import { claudeProjectDirName } from "../agents/claude/project-dir"
-import { historyMessages, SessionImporter, type ImporterDeps } from "./service"
+import { historyMessages, isMuxHomeFolder, sessionName, SessionImporter, type ImporterDeps } from "./service"
 
 const A = "11111111-1111-4111-8111-111111111111"
 const B = "22222222-2222-4222-8222-222222222222"
@@ -34,6 +34,7 @@ function world() {
     claudeRoots: () => [root],
     claudeLiveDirs: () => [live],
     isOwnFolder: (cwd) => cwd.startsWith("/own"),
+    folderExists: () => true,
     normalizeWorkdir: (cwd) => { if (!cwd.startsWith(work)) throw new Error("gone"); return cwd },
     createAsleep: async (a) => {
       const id = `s-${++n}`
@@ -183,4 +184,29 @@ test("SessionImporter: OpenCode makes its own copy (export → new ids → impor
   expect(w.created[0]!.agentSessionId).toMatch(/^ses_ddc72c0afffe/)
   expect(w.created[0]!.agentSessionId).not.toBe(S)
   expect(w.messages.get("s-1").map((m) => m.text)).toEqual(["fix the nav"])
+})
+
+describe("what the list leaves out (#169 e2e findings)", () => {
+  test("another supermux home's folders, conversations supermux started, and folders that are gone", () => {
+    const w = world()
+    const ids = ["31111111-1111-4111-8111-111111111111", "32222222-2222-4222-8222-222222222222", "33333333-3333-4333-8333-333333333333"]
+    w.write(ids[0]!) // a person's, in the work folder
+    const other = join(w.root, "projects", "-home-demo--mux-workspace-TPM")
+    mkdirSync(other, { recursive: true })
+    writeFileSync(join(other, `${ids[1]}.jsonl`), JSON.stringify({ type: "user", cwd: "/home/demo/.mux/workspace/TPM", sessionId: ids[1], message: { role: "user", content: "hi" } }) + "\n")
+    writeFileSync(join(w.dir, `${ids[2]}.jsonl`), JSON.stringify({ type: "user", cwd: w.work, sessionId: ids[2], message: { role: "user", content: "[supermux] You were just created as a new Agent" } }) + "\n")
+    expect(w.importer.list("claude").map((s) => s.id)).toEqual([ids[0]])
+    w.deps.folderExists = () => false
+    expect(new SessionImporter(w.deps).list("claude")).toEqual([])
+  })
+
+  test("sessionName: one line, at most 60 characters, cut at a word", () => {
+    expect(sessionName("Fix the flaky upload test")).toBe("Fix the flaky upload test")
+    const long = "This is an import test. Remember the code word GANNET-34 and reply only: noted."
+    const name = sessionName(long)
+    expect(name.length).toBeLessThanOrEqual(61)
+    expect(name).toBe("This is an import test. Remember the code word GANNET-34…")
+    expect(isMuxHomeFolder("/home/demo/.mux/workspace/DevOps")).toBe(true)
+    expect(isMuxHomeFolder("/home/u/projects/muxer")).toBe(false)
+  })
 })

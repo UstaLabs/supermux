@@ -173,6 +173,15 @@ private fun ImportList(actions: ImportSessionsActions) {
             if (s.sessions.isEmpty()) {
                 KitNote(localized(if (days > 0) Str.import_none_recent else Str.import_none), Modifier.testTag("import_empty"))
             } else {
+                // Above the list, not under it: a machine can have hundreds of conversations (#169's e2e).
+                KitButtons {
+                    KitGhostButton(
+                        if (importing) localized(Str.import_importing) else localizedPlural(Plurals.import_button, picked.size, picked.size),
+                        onClick = { runImport() },
+                        enabled = picked.isNotEmpty() && !importing,
+                        modifier = Modifier.testTag("import_button"),
+                    )
+                }
                 val now = Clock.System.now().toEpochMilliseconds()
                 for ((folder, items) in groupByFolder(s.sessions)) {
                     val allPicked = items.all { it.id in picked }
@@ -205,14 +214,6 @@ private fun ImportList(actions: ImportSessionsActions) {
                         }
                     }
                 }
-            }
-            KitButtons {
-                KitGhostButton(
-                    if (importing) localized(Str.import_importing) else localizedPlural(Plurals.import_button, picked.size, picked.size),
-                    onClick = { runImport() },
-                    enabled = picked.isNotEmpty() && !importing,
-                    modifier = Modifier.testTag("import_button"),
-                )
             }
             if (days > 0) {
                 KitTextAction(
