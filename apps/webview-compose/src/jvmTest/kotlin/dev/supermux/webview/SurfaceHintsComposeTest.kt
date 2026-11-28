@@ -9,7 +9,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.ExperimentalTestApi
-import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.dp
 import dev.supermux.webview.engine.WebEngine
 import dev.supermux.webview.engine.WebEngineFactory
@@ -36,7 +35,7 @@ class SurfaceHintsComposeTest {
         WebEngineResult.Created(HintRecordingEngine(FakeWebEngine(made.size + 1, config = config)).also { made += it })
     }
 
-    @Test fun anEmbedThatSizesItselfToItsPageIsInAScrollingList() = runComposeUiTest {
+    @Test fun anEmbedThatSizesItselfToItsPageIsInAScrollingList() = runWebViewTest {
         val made = mutableListOf<HintRecordingEngine>()
         val runtime = testRuntime(factory(made))
         val state = WebViewState(WebContent.Url("https://example.test/"))
@@ -49,7 +48,7 @@ class SurfaceHintsComposeTest {
         assertEquals(WebSurfaceHints(inScrollingList = true), runOnUiThread { made.single().seen })
     }
 
-    @Test fun aPaneIsNot() = runComposeUiTest {
+    @Test fun aPaneIsNot() = runWebViewTest {
         val made = mutableListOf<HintRecordingEngine>()
         val runtime = testRuntime(factory(made))
         val state = WebViewState(WebContent.Url("https://example.test/"))
@@ -59,7 +58,7 @@ class SurfaceHintsComposeTest {
     }
 
     /** An embed of a fixed height in a lazy list is in a scrolling list too: a drag on it should scroll the list. */
-    @Test fun aFixedHeightEmbedInALazyListIsInAScrollingList() = runComposeUiTest {
+    @Test fun aFixedHeightEmbedInALazyListIsInAScrollingList() = runWebViewTest {
         val made = mutableListOf<HintRecordingEngine>()
         val runtime = testRuntime(factory(made))
         val state = WebViewState(WebContent.Url("https://example.test/"))
@@ -76,7 +75,7 @@ class SurfaceHintsComposeTest {
     }
 
     /** What the app says wins over what the view would guess, either way. */
-    @Test fun aHintTheAppProvidesWins() = runComposeUiTest {
+    @Test fun aHintTheAppProvidesWins() = runWebViewTest {
         val made = mutableListOf<HintRecordingEngine>()
         val runtime = testRuntime(factory(made))
         val pane = WebViewState(WebContent.Url("https://example.test/a"))

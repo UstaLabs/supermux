@@ -344,8 +344,7 @@ class BrowserPaneTest {
     }
 
     /** A Browser pane inside the app's key registry, as WorkspacePanes scopes it (#96). */
-    private fun ComposeUiTest.showWithKeys(rig: Rig, v: MutableState<ViewDto>) {
-        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    private fun ComposeUiTest.showWithKeys(rig: Rig, v: MutableState<ViewDto>, scope: CoroutineScope) {
         val runtime = WebViewRuntime(
             RuntimeConfig(maxLive = 2, snapshotCacheBytes = 8L shl 20, factory = rig.engines, scope = scope, clock = { mainClock.currentTime }),
         )
@@ -365,9 +364,9 @@ class BrowserPaneTest {
     private val mod = if (isApplePlatform) Key.MetaLeft else Key.CtrlLeft
 
     /** #122: ⌘G / Ctrl+G is the next match and ⌘⇧G / Ctrl+Shift+G the previous one, with the find bar's query. */
-    @Test fun findNextAndPreviousKeysStepThroughTheMatches() = runComposeUiTest {
+    @Test fun findNextAndPreviousKeysStepThroughTheMatches() = keyedPaneTest { scope ->
         val rig = Rig()
-        showWithKeys(rig, mutableStateOf(view("https://vitejs.dev/")))
+        showWithKeys(rig, mutableStateOf(view("https://vitejs.dev/")), scope)
         rig.engines.created.toList().forEach { it.findAnswer = { _, _ -> FindResult(found = true, count = 5, current = 2) } }
         onNodeWithTag("browser-address").performClick()
         onNodeWithTag("browser-address").performKeyInput { withKeyDown(mod) { pressKey(Key.F) } }
@@ -385,9 +384,9 @@ class BrowserPaneTest {
      * the app's shortcut as if the page had left it in Compose (here ⌘R / Ctrl+R reloads).
      */
     @OptIn(androidx.compose.ui.InternalComposeUiApi::class)
-    @Test fun aKeyThePageLeftUnusedRunsTheAppsShortcut() = runComposeUiTest {
+    @Test fun aKeyThePageLeftUnusedRunsTheAppsShortcut() = keyedPaneTest { scope ->
         val rig = Rig()
-        showWithKeys(rig, mutableStateOf(view("https://vitejs.dev/")))
+        showWithKeys(rig, mutableStateOf(view("https://vitejs.dev/")), scope)
         val engine = rig.live()!!
         // The focus in the pane, as the page holds it on Android (here its address: the same scope).
         onNodeWithTag("browser-address").performClick()
@@ -401,9 +400,9 @@ class BrowserPaneTest {
     }
 
     /** #122: F12 off Apple, ⌘⌥I on Apple, open the engine's inspector, as Chrome's DevTools keys do. */
-    @Test fun theDevToolsKeyOpensTheInspector() = runComposeUiTest {
+    @Test fun theDevToolsKeyOpensTheInspector() = keyedPaneTest { scope ->
         val rig = Rig()
-        showWithKeys(rig, mutableStateOf(view("https://vitejs.dev/")))
+        showWithKeys(rig, mutableStateOf(view("https://vitejs.dev/")), scope)
         onNodeWithTag("browser-address").performClick()
         onNodeWithTag("browser-address").performKeyInput {
             if (isApplePlatform) withKeyDown(Key.MetaLeft) { withKeyDown(Key.AltLeft) { pressKey(Key.I) } } else pressKey(Key.F12)
@@ -412,9 +411,9 @@ class BrowserPaneTest {
     }
 
     /** #122: Esc stops a page only while it loads; on a loaded page the key is left alone (it's the page's). */
-    @Test fun escapeOnALoadedPageDoesNotStop() = runComposeUiTest {
+    @Test fun escapeOnALoadedPageDoesNotStop() = keyedPaneTest { scope ->
         val rig = Rig()
-        showWithKeys(rig, mutableStateOf(view("https://vitejs.dev/")))
+        showWithKeys(rig, mutableStateOf(view("https://vitejs.dev/")), scope)
         onNodeWithTag("browser-address").performClick()
         onNodeWithTag("browser-address").performKeyInput { pressKey(Key.Escape) }
         waitForIdle()
@@ -497,9 +496,9 @@ class BrowserPaneTest {
      * page isn't told about loses every click to the page (Ahmet's hot run, 2026-11-11): the open menu must be one of
      * the page's overlays.
      */
-    @Test fun theOpenMenuIsAnOverlayOfThePage() = runComposeUiTest {
+    @Test fun theOpenMenuIsAnOverlayOfThePage() = keyedPaneTest { scope ->
         val rig = Rig()
-        showWithKeys(rig, mutableStateOf(view("https://vitejs.dev/")))
+        showWithKeys(rig, mutableStateOf(view("https://vitejs.dev/")), scope)
         waitForIdle()
         fun holes() = rig.calls.filter { it.startsWith("overlays:") }.lastOrNull()?.substringAfter(':')?.toInt() ?: 0
         assertEquals(0, holes())
@@ -604,9 +603,9 @@ class BrowserPaneTest {
     }
 
     /** #122: a zoom other than 100 % shows inside the address; the menu is the app's own (Find with its key). */
-    @Test fun theZoomShowsInTheAddressAndTheMenuIsTheApps() = runComposeUiTest {
+    @Test fun theZoomShowsInTheAddressAndTheMenuIsTheApps() = keyedPaneTest { scope ->
         val rig = Rig()
-        showWithKeys(rig, mutableStateOf(view("https://vitejs.dev/")))
+        showWithKeys(rig, mutableStateOf(view("https://vitejs.dev/")), scope)
         onNodeWithTag("browser-zoom", useUnmergedTree = true).assertDoesNotExist()
         onNodeWithTag("browser-address").performClick()
         onNodeWithTag("browser-address").performKeyInput { withKeyDown(mod) { pressKey(Key.Equals) } }
@@ -643,9 +642,9 @@ class BrowserPaneTest {
     }
 
     /** #122 phase 2: ⌘⇧M / Ctrl+Shift+M is DevTools' device toolbar: the page at an iPhone 16's size, then back. */
-    @Test fun theDeviceKeyShowsThePageAtAPhonesSize() = runComposeUiTest {
+    @Test fun theDeviceKeyShowsThePageAtAPhonesSize() = keyedPaneTest { scope ->
         val rig = Rig()
-        showWithKeys(rig, mutableStateOf(view("https://vitejs.dev/")))
+        showWithKeys(rig, mutableStateOf(view("https://vitejs.dev/")), scope)
         onNodeWithTag("browser-device-bar").assertDoesNotExist()
         onNodeWithTag("browser-viewport").assertWidthIsEqualTo(800.dp)
         onNodeWithTag("browser-address").performClick()
@@ -662,9 +661,9 @@ class BrowserPaneTest {
     }
 
     /** The bar's button and the menu turn it on; a preset sizes the page and rotate turns it; ✕ closes the bar. */
-    @Test fun aPresetSizesThePageAndRotateTurnsIt() = runComposeUiTest {
+    @Test fun aPresetSizesThePageAndRotateTurnsIt() = keyedPaneTest { scope ->
         val rig = Rig()
-        showWithKeys(rig, mutableStateOf(view("https://vitejs.dev/")))
+        showWithKeys(rig, mutableStateOf(view("https://vitejs.dev/")), scope)
         onNodeWithTag("browser-device").performClick()
         onNodeWithTag("browser-device-preset").performClick()
         onNodeWithTag("browser-device-ipad-mini").performClick()
@@ -680,9 +679,9 @@ class BrowserPaneTest {
     }
 
     /** A typed size is Responsive: the page takes it on Enter. */
-    @Test fun aTypedSizeIsResponsive() = runComposeUiTest {
+    @Test fun aTypedSizeIsResponsive() = keyedPaneTest { scope ->
         val rig = Rig()
-        showWithKeys(rig, mutableStateOf(view("https://vitejs.dev/")))
+        showWithKeys(rig, mutableStateOf(view("https://vitejs.dev/")), scope)
         onNodeWithTag("browser-device").performClick()
         onNodeWithTag("browser-device-width").performTextReplacement("500")
         onNodeWithTag("browser-device-width").performKeyInput { pressKey(Key.Enter) }
@@ -696,9 +695,9 @@ class BrowserPaneTest {
     private fun Rig.live() = engines.created.toList().lastOrNull { it.lastSetup != null }
 
     /** #122 2a2: device mode gives the page its device's browser agent; Desktop gives it the engine's own again. */
-    @Test fun deviceModeGivesThePageItsDevicesAgent() = runComposeUiTest {
+    @Test fun deviceModeGivesThePageItsDevicesAgent() = keyedPaneTest { scope ->
         val rig = Rig()
-        showWithKeys(rig, mutableStateOf(view("https://vitejs.dev/")))
+        showWithKeys(rig, mutableStateOf(view("https://vitejs.dev/")), scope)
         assertEquals(null, rig.live()?.lastSetup?.userAgent)
         onNodeWithTag("browser-device").performClick()
         waitUntil(timeoutMillis = 5_000) { rig.live()?.lastSetup?.userAgent?.contains("iPhone") == true }
@@ -715,9 +714,9 @@ class BrowserPaneTest {
     }
 
     /** ◐ in the device bar: the page told light or dark whatever the system is (prefers-color-scheme). */
-    @Test fun theDeviceBarSetsThePagesAppearance() = runComposeUiTest {
+    @Test fun theDeviceBarSetsThePagesAppearance() = keyedPaneTest { scope ->
         val rig = Rig()
-        showWithKeys(rig, mutableStateOf(view("https://vitejs.dev/")))
+        showWithKeys(rig, mutableStateOf(view("https://vitejs.dev/")), scope)
         onNodeWithTag("browser-device").performClick()
         onNodeWithTag("browser-device-appearance").performClick()
         onNodeWithTag("browser-device-appearance-dark").performClick()
@@ -832,9 +831,9 @@ class BrowserPaneTest {
      * #122 3a: ⌘⇧C is pick mode. Hovering names the element; a click pins it ① with a comment field there; Return keeps
      * the comment; Esc closes the field, then pick mode; the pin stays.
      */
-    @Test fun pickModePinsAnElementWithAComment() = runComposeUiTest {
+    @Test fun pickModePinsAnElementWithAComment() = keyedPaneTest { scope ->
         val rig = Rig()
-        showWithKeys(rig, mutableStateOf(view("https://vitejs.dev/")))
+        showWithKeys(rig, mutableStateOf(view("https://vitejs.dev/")), scope)
         rig.answerPicks()
         onNodeWithTag("browser-pick-layer").assertDoesNotExist()
         onNodeWithTag("browser-address").performClick()
@@ -858,10 +857,10 @@ class BrowserPaneTest {
     }
 
     /** A pin follows its element; one whose element is gone greys out ("element changed") and stays. */
-    @Test fun aPinWhoseElementIsGoneGreysOut() = runComposeUiTest {
+    @Test fun aPinWhoseElementIsGoneGreysOut() = keyedPaneTest { scope ->
         val rig = Rig()
         var gone = false
-        showWithKeys(rig, mutableStateOf(view("https://vitejs.dev/")))
+        showWithKeys(rig, mutableStateOf(view("https://vitejs.dev/")), scope)
         rig.answerPicks { gone }
         onNodeWithTag("browser-pick").performClick()
         onNodeWithTag("browser-pick-layer").performMouseInput { click(center) }
@@ -1083,9 +1082,9 @@ class BrowserPaneTest {
     }
 
     /** A pin on an element at the page's edge stays whole on the page (seen on the Fold, half off its left edge). */
-    @Test fun aPinAtThePagesEdgeStaysOnThePage() = runComposeUiTest {
+    @Test fun aPinAtThePagesEdgeStaysOnThePage() = keyedPaneTest { scope ->
         val rig = Rig()
-        showWithKeys(rig, mutableStateOf(view("https://vitejs.dev/")))
+        showWithKeys(rig, mutableStateOf(view("https://vitejs.dev/")), scope)
         val nav = """{"selector":"div.nav","tag":"div","text":"","label":"div.nav · 800×52","box":{"x":0,"y":0,"w":1,"h":0.1}}"""
         rig.engines.created.toList().forEach { engine ->
             engine.evaluateAnswer = { script ->
@@ -1162,9 +1161,9 @@ class BrowserPaneTest {
     }
 
     /** A desktop is a desktop already: no "Desktop site" in its menu. */
-    @Test fun aDesktopHasNoDesktopSiteRow() = runComposeUiTest {
+    @Test fun aDesktopHasNoDesktopSiteRow() = keyedPaneTest { scope ->
         val rig = Rig()
-        showWithKeys(rig, mutableStateOf(view("https://vitejs.dev/")))
+        showWithKeys(rig, mutableStateOf(view("https://vitejs.dev/")), scope)
         onNodeWithTag("browser-menu").performClick()
         onNodeWithTag("browser-menu-find").assertExists()
         onNodeWithTag("browser-menu-desktop-site").assertDoesNotExist()

@@ -13,7 +13,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
-import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.dp
 import dev.supermux.webview.runtime.ProvideWebViewRuntime
 import dev.supermux.webview.testing.FakeWebEngine
@@ -73,7 +72,7 @@ class KeepRunningWhileHiddenTest {
     }
 
     /** Hidden far longer than hiddenReleaseMillis, it keeps its engine and its document: nothing saved, reset or loaded. */
-    @Test fun aKeepRunningViewKeepsItsEngineAndDocumentPastHiddenReleaseMillis() = runComposeUiTest {
+    @Test fun aKeepRunningViewKeepsItsEngineAndDocumentPastHiddenReleaseMillis() = runWebViewTest {
         val factory = FakeWebEngineFactory()
         val runtime = testRuntime(factory, hiddenReleaseMillis = 50)
         val tab = Tab(WebViewState(url), keepRunning = true)
@@ -98,7 +97,7 @@ class KeepRunningWhileHiddenTest {
     }
 
     /** Its engine is never told it is hidden: on macOS and iOS that suspends the page's media. */
-    @Test fun aKeepRunningViewsEngineIsNeverToldItIsHidden() = runComposeUiTest {
+    @Test fun aKeepRunningViewsEngineIsNeverToldItIsHidden() = runWebViewTest {
         val factory = FakeWebEngineFactory()
         val runtime = testRuntime(factory)
         val tab = Tab(WebViewState(url), keepRunning = true)
@@ -122,7 +121,7 @@ class KeepRunningWhileHiddenTest {
      * Shown again with its engine holding the painted page, it shows the live page at once: no cover is drawn, nor even
      * read back from the snapshot cache, and it stays Live throughout.
      */
-    @Test fun aKeepRunningViewShownAgainHasNoCover() = runComposeUiTest {
+    @Test fun aKeepRunningViewShownAgainHasNoCover() = runWebViewTest {
         val factory = FakeWebEngineFactory()
         val runtime = testRuntime(factory)
         val tab = Tab(WebViewState(url), keepRunning = true)
@@ -147,7 +146,7 @@ class KeepRunningWhileHiddenTest {
      * Over budget, a visible view takes a plain hidden view's engine before a keep-running one's, even when the
      * keep-running one was used longer ago: it ranks with visible views, not hidden ones.
      */
-    @Test fun aVisibleViewTakesAPlainHiddenViewsEngineBeforeAKeepRunningOnes() = runComposeUiTest {
+    @Test fun aVisibleViewTakesAPlainHiddenViewsEngineBeforeAKeepRunningOnes() = runWebViewTest {
         val factory = FakeWebEngineFactory()
         val runtime = testRuntime(factory, maxLive = 2)
         val running = Tab(WebViewState(WebContent.Url("https://running.test/")), keepRunning = true)
