@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import { existsSync, mkdtempSync, mkdirSync, writeFileSync, readdirSync, readFileSync, rmSync } from "fs"
+import { mkdtempSync, mkdirSync, writeFileSync, readdirSync, readFileSync, rmSync } from "fs"
 import { Database } from "bun:sqlite"
 import { tmpdir } from "os"
 import { join } from "path"
@@ -7,7 +7,7 @@ import { openDb, runMigrations } from "../storage/db"
 import { MIGRATIONS } from "../storage/migrations"
 import { MessageStore } from "../session-manager/messages"
 import { claudeProjectDirName } from "../agents/claude/project-dir"
-import { historyMessages, inSupermuxHome, isMuxHomeFolder, isSameOrInside, originOf, sessionName, SessionImporter, type ImporterDeps } from "./service"
+import { historyMessages, isProgramRun, sessionName, SessionImporter, type ImporterDeps } from "./service"
 
 const A = "11111111-1111-4111-8111-111111111111"
 const B = "22222222-2222-4222-8222-222222222222"
@@ -33,9 +33,7 @@ function world() {
     db,
     claudeRoots: () => [root],
     claudeLiveDirs: () => [live],
-    isOwnFolder: (cwd) => cwd.startsWith("/own"),
     folderExists: () => true,
-    scratchFolders: () => ["/scratch"],
     normalizeWorkdir: (cwd) => { if (!cwd.startsWith(work)) throw new Error("gone"); return cwd },
     createAsleep: async (a) => {
       const id = `s-${++n}`
@@ -58,9 +56,9 @@ function world() {
 }
 
 describe("SessionImporter", () => {
-  test("lists without paths, hides supermux's own conversations and its own folders, flags one a terminal has open", () => {
+  test("lists without paths, hides a conversation supermux knows, flags one a terminal has open", () => {
     const w = world()
-    w.write(A); w.write(B); w.write("33333333-3333-4333-8333-333333333333", "/own/x")
+    w.write(A); w.write(B)
     w.db.run("INSERT INTO sessions (id, name, status, agent, workdir, agent_session_id, created_at) VALUES ('mine', 'Mine', 'active', 'claude', '/w', ?, '2026-11-28T00:00:00Z')", [B])
     mkdirSync(join(w.live, "sessions"))
     writeFileSync(join(w.live, "sessions", `${process.pid}.json`), JSON.stringify({ pid: process.pid, sessionId: A }))
@@ -187,80 +185,62 @@ test("SessionImporter: OpenCode makes its own copy (export → new ids → impor
   expect(w.messages.get("s-1").map((m) => m.text)).toEqual(["fix the nav"])
 })
 
-describe("what the list leaves out (#169 e2e findings)", () => {
-  test("another supermux home's folders, conversations supermux started, and folders that are gone", () => {
-    const w = world()
-    const ids = ["31111111-1111-4111-8111-111111111111", "32222222-2222-4222-8222-222222222222", "33333333-3333-4333-8333-333333333333"]
-    w.write(ids[0]!) // a person's, in the work folder
-    const other = join(w.root, "projects", "-home-demo--mux-workspace-TPM")
-    mkdirSync(other, { recursive: true })
-    writeFileSync(join(other, `${ids[1]}.jsonl`), JSON.stringify({ type: "user", cwd: "/home/demo/.mux/workspace/TPM", sessionId: ids[1], message: { role: "user", content: "hi" } }) + "\n")
-    writeFileSync(join(w.dir, `${ids[2]}.jsonl`), JSON.stringify({ type: "user", cwd: w.work, sessionId: ids[2], message: { role: "user", content: "[supermux] You were just created as a new Agent" } }) + "\n")
-    expect(w.importer.list("claude").map((s) => s.id)).toEqual([ids[0]!])
-    w.deps.folderExists = () => false
-    expect(new SessionImporter(w.deps).list("claude")).toEqual([])
-  })
-
-  test("sessionName: one line, at most 60 characters, cut at a word", () => {
-    expect(sessionName("Fix the flaky upload test")).toBe("Fix the flaky upload test")
-    const long = "This is an import test. Remember the code word GANNET-34 and reply only: noted."
-    const name = sessionName(long)
-    expect(name.length).toBeLessThanOrEqual(61)
-    expect(name).toBe("This is an import test. Remember the code word GANNET-34…")
-    expect(isMuxHomeFolder("/home/demo/.mux/workspace/DevOps")).toBe(true)
-    expect(isMuxHomeFolder("/home/u/projects/muxer")).toBe(false)
-  })
+test("sessionName: one line, at most 60 characters, cut at a word", () => {
+  expect(sessionName("Fix the flaky upload test")).toBe("Fix the flaky upload test")
+  const long = "This is an import test. Remember the code word GANNET-34 and reply only: noted."
+  const name = sessionName(long)
+  expect(name.length).toBeLessThanOrEqual(61)
+  expect(name).toBe("This is an import test. Remember the code word GANNET-34…")
 })
 
-describe("never a conversation supermux runs or ran (Ahmet, 2026-11-29)", () => {
+describe("the list's three hiding rules, and nothing else (Ahmet, 2026-11-30)", () => {
   const line = (o: object) => JSON.stringify(o)
-  function claudeAt(w: ReturnType<typeof world>, id: string, entrypoint: string | undefined, prompt = "hello") {
-    writeFileSync(join(w.dir, `${id}.jsonl`), line({ type: "user", cwd: w.work, ...(entrypoint ? { entrypoint } : {}), sessionId: id, message: { role: "user", content: prompt } }) + "\n")
+  function claudeAt(w: ReturnType<typeof world>, id: string, entrypoint: string | undefined, opts: { cwd?: string; prompt?: string } = {}) {
+    writeFileSync(join(w.dir, `${id}.jsonl`), line({ type: "user", cwd: opts.cwd ?? w.work, ...(entrypoint ? { entrypoint } : {}), sessionId: id, message: { role: "user", content: opts.prompt ?? "hello" } }) + "\n")
   }
-  const P = "41111111-1111-4111-8111-111111111111", S = "42222222-2222-4222-8222-222222222222", U = "43333333-3333-4333-8333-333333333333"
+  const P = "41111111-1111-4111-8111-111111111111", S = "42222222-2222-4222-8222-222222222222", U = "43333333-3333-4333-8333-333333333333", O = "44444444-4444-4444-8444-444444444444"
 
-  test("a program's (entrypoint sdk-…) is never offered; a person's terminal one is", () => {
+  test("1. an id this supermux knows (any agent, any state, an imported original or its copy) is never offered", () => {
     const w = world()
-    claudeAt(w, P, "cli"); claudeAt(w, S, "sdk-cli"); claudeAt(w, U, "sdk-ts")
+    claudeAt(w, P, "cli"); claudeAt(w, S, "cli"); claudeAt(w, U, "cli"); claudeAt(w, O, "cli")
+    w.db.run("INSERT INTO sessions (id, name, status, agent, workdir, agent_session_id, created_at) VALUES ('arch', 'A', 'archived', 'codex', '/x', ?, '2026-11-01T00:00:00Z')", [S])
+    w.db.run("INSERT INTO sessions (id, name, status, agent, workdir, agent_session_id, created_at) VALUES ('imp', 'I', 'suspended', 'claude', '/x', ?, '2026-11-01T00:00:00Z')", [U])
+    w.db.run("INSERT INTO session_imports (session_id, agent, source_id, source_path, imported_at) VALUES ('imp', 'claude', ?, '/p', '2026-11-01T00:00:00Z')", [O])
     expect(w.importer.list("claude").map((s) => s.id)).toEqual([P])
   })
 
-  test("one that doesn't say who had it is not offered in a supermux session's folder (archived too); a person's still is", () => {
+  test("2. a conversation whose folder no longer exists is not offered", () => {
     const w = world()
-    claudeAt(w, P, "cli"); claudeAt(w, U, undefined)
-    expect(w.importer.list("claude").map((s) => s.id).sort()).toEqual([P, U].sort())
-    w.db.run("INSERT INTO sessions (id, name, status, agent, workdir, created_at) VALUES ('old', 'Old', 'archived', 'claude', ?, '2026-11-01T00:00:00Z')", [w.work])
+    claudeAt(w, P, "cli"); claudeAt(w, S, "cli", { cwd: "/gone/away" })
+    w.deps.folderExists = (cwd) => cwd !== "/gone/away"
     expect(new SessionImporter(w.deps).list("claude").map((s) => s.id)).toEqual([P])
   })
 
-  test("an id any supermux session has or had (any agent, any state) is never offered, a copy included", () => {
+  test("3. a program's run is not offered: Claude sdk-* (claude -p), codex exec and sub-agent threads, Grok headless and sub-agents", () => {
     const w = world()
-    claudeAt(w, P, "cli"); claudeAt(w, S, "cli")
-    w.db.run("INSERT INTO sessions (id, name, status, agent, workdir, agent_session_id, created_at) VALUES ('arch', 'A', 'archived', 'codex', '/x', ?, '2026-11-01T00:00:00Z')", [S])
+    claudeAt(w, P, "cli"); claudeAt(w, S, "sdk-cli"); claudeAt(w, U, "sdk-ts")
     expect(w.importer.list("claude").map((s) => s.id)).toEqual([P])
+    expect(isProgramRun({ agent: "claude", entrypoint: "sdk-py" })).toBe(true)
+    expect(isProgramRun({ agent: "codex", entrypoint: "exec" })).toBe(true)
+    expect(isProgramRun({ agent: "codex", entrypoint: '{"subagent":{}}' })).toBe(true)
+    expect(isProgramRun({ agent: "grok", entrypoint: "headless" })).toBe(true)
+    expect(isProgramRun({ agent: "grok", entrypoint: "subagent" })).toBe(true)
   })
 
-  test("a folder inside any supermux home (one with state/db.sqlite3, a demo broker's) is never offered", () => {
-    const home = mkdtempSync(join(tmpdir(), "imp-muxhome-"))
-    mkdirSync(join(home, "state"), { recursive: true })
-    writeFileSync(join(home, "state", "db.sqlite3"), "")
-    expect(inSupermuxHome(join(home, "worktrees", "app", "x"), existsSync)).toBe(true)
-    expect(inSupermuxHome(join(tmpdir(), "no-mux-here", "x"), existsSync)).toBe(false)
-  })
-
-  test("originOf per agent", () => {
-    expect(originOf({ agent: "claude", entrypoint: "cli" })).toBe("person")
-    expect(originOf({ agent: "claude", entrypoint: "claude-desktop" })).toBe("person")
-    expect(originOf({ agent: "claude", entrypoint: "sdk-cli" })).toBe("program")
-    expect(originOf({ agent: "claude" })).toBe("unknown")
-    expect(originOf({ agent: "codex", entrypoint: "cli" })).toBe("person")
-    expect(originOf({ agent: "codex", entrypoint: "exec" })).toBe("program")
-    expect(originOf({ agent: "codex", entrypoint: "vscode" })).toBe("unknown")
-    expect(originOf({ agent: "grok", entrypoint: "headless" })).toBe("program")
-    expect(originOf({ agent: "grok", entrypoint: "interactive" })).toBe("person")
-    expect(originOf({ agent: "grok" })).toBe("unknown")
-    expect(originOf({ agent: "opencode" })).toBe("unknown")
-    expect(isSameOrInside("/a/b/c", "/a/b")).toBe(true)
-    expect(isSameOrInside("/a/bc", "/a/b")).toBe(false)
+  test("everything else is offered: no entrypoint, a supermux folder, a scratch folder, a [supermux] prompt, OpenCode, Antigravity, Codex app-server", () => {
+    const w = world()
+    claudeAt(w, P, undefined)
+    claudeAt(w, S, undefined, { cwd: "/home/demo/.mux/workspace/TPM" })
+    claudeAt(w, U, "cli", { cwd: join(tmpdir(), "scratch") })
+    claudeAt(w, O, undefined, { prompt: "[supermux] You were just created as a new Agent" })
+    w.db.run("INSERT INTO sessions (id, name, status, agent, workdir, created_at) VALUES ('old', 'Old', 'archived', 'claude', ?, '2026-11-01T00:00:00Z')", [w.work])
+    expect(w.importer.list("claude").map((s) => s.id).sort()).toEqual([P, S, U, O].sort())
+    expect(isProgramRun({ agent: "claude", entrypoint: "claude-desktop" })).toBe(false)
+    expect(isProgramRun({ agent: "codex", entrypoint: "vscode" })).toBe(false)
+    expect(isProgramRun({ agent: "codex", entrypoint: "cli" })).toBe(false)
+    expect(isProgramRun({ agent: "grok", entrypoint: "interactive" })).toBe(false)
+    expect(isProgramRun({ agent: "grok" })).toBe(false)
+    expect(isProgramRun({ agent: "opencode" })).toBe(false)
+    expect(isProgramRun({ agent: "antigravity" })).toBe(false)
   })
 })
