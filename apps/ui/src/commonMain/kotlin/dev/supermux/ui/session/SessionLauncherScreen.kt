@@ -518,7 +518,9 @@ fun SessionLauncherScreen(
         val levels = cached?.levels ?: resp?.levels ?: emptyList()
         reasoningLevels = levels
         reasoningVisible = (cached?.visible ?: (resp != null && resp.visible)) && showReasoningPicker(levels)
-        reasoningLevel = if (reasoningVisible) resolveReasoningLevel(levels, launcherReasoning[agent]) else null
+        // #161: the user's last pick, synced through the broker (any device), else this device's; none = Default.
+        val lastPick = agentModels?.agent(agent)?.lastEffort ?: launcherReasoning[agent]
+        reasoningLevel = if (reasoningVisible) resolveReasoningLevel(levels, lastPick) else null
     }
 
     LaunchedEffect(agent, permissionCatalog, launcherRestoring, launcherPermissionModes) {

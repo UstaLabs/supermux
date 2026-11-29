@@ -456,6 +456,8 @@ export interface WebChannelOpts {
   reviewSession?: (id: string) => { workdir: string; repoRoot?: string; baseCommits?: Record<string, string> } | undefined
   /** #152 B4: the user's own choices (the launcher's Local / Worktree per project, the branch prefix). */
   userPrefs?: UserPrefs
+  /** #161: a person picked [level] for [agent] (launcher, session picker, an Agent's settings): their new default. */
+  effortPicked?: (agent: AgentKind, level: string) => void
   /** #163: whether a reply from this session may alert the person (decidePush), sent as message_append's `alert`. */
   replyAlerts?: (sessionId: string) => boolean
   /** #163: the person's notification settings (GET / PATCH /notifications); [by] is the actor's JSON. */
@@ -4737,6 +4739,8 @@ export class WebChannel implements Channel {
       if (!this.opts.switchReasoningLevel) return this.json({ error: "not configured" }, 503)
       const result = await this.opts.switchReasoningLevel(id, reasoningLevel, applyNow)
       if (!result.ok) return this.json({ error: result.error }, 400)
+      const picked = this.opts.getSessionAgent?.(id)
+      if (picked) this.opts.effortPicked?.(picked.agent, reasoningLevel)
       return this.json({ ok: true, status: result.status }, result.status === "queued" ? 202 : 200)
     }
     if (method === "POST" && path.match(/^\/sessions\/[^/]+\/compact$/)) {
@@ -4844,6 +4848,7 @@ export class WebChannel implements Channel {
         const agent = requestedAgent == null ? undefined : requestedAgent
         const parsedSource = parseSessionSource(body.source)
         if ("error" in parsedSource) return this.json({ error: parsedSource.error }, 400)
+        if (typeof body.reasoningLevel === "string" && body.reasoningLevel) this.opts.effortPicked?.(agent ?? ("claude" as AgentKind), body.reasoningLevel)
         const userStatus = body.userStatus as string | undefined
         if (userStatus === "draft") {
           if (!this.opts.createDraft) return this.json({ error: "not configured" }, 503)
@@ -5601,6 +5606,7 @@ export class WebChannel implements Channel {
           model: body.model as string | undefined,
           reasoningLevel: body.reasoningLevel as string | undefined,
         })
+        if (typeof body.reasoningLevel === "string" && body.reasoningLevel) this.opts.effortPicked?.(r.provider, body.reasoningLevel)
         // The avatar picked in the create dialog's gallery (FORMAT.md). Invalid → the Agent keeps
         // the generated default; creating it never fails over its look.
         if (body.avatar != null) {
@@ -5630,6 +5636,8 @@ export class WebChannel implements Channel {
       try {
         const result = await this.opts.updatePA(key, patch)
         if (!result.ok) return this.json({ ...(result.code ? { code: result.code } : {}), error: result.error ?? "update failed" }, result.status ?? 400)
+        const pa = patch.reasoningLevel ? this.opts.getSessionAgent?.(key) : undefined
+        if (pa && patch.reasoningLevel) this.opts.effortPicked?.(pa.agent, patch.reasoningLevel)
         return this.json({ ok: true })
       } catch (err: any) {
         return this.json({ error: err?.message ?? String(err) }, 500)

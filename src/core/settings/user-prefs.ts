@@ -82,3 +82,21 @@ export async function setBranchPrefixSetting(prefs: UserPrefs, user: string, hom
   if (prefix === null) return prefs.delete(user, "", "branchPrefix")
   await setLauncherPrefs(prefs, user, homeDir, { branchPrefix: prefix })
 }
+
+/**
+ * #161: the effort the user last picked for [agent] (Claude, Codex, …), kept per user like the branch prefix, so every
+ * device and every new session, spawn and delegate that names no effort starts there. undefined = never picked: the
+ * agent then runs at its own default (no --effort), never at the highest level.
+ */
+export function lastEffort(prefs: UserPrefs, user: string, agent: string): string | undefined {
+  return prefs.get(user, "", `effort.${agent}`) || undefined
+}
+
+/** Remembers [level] as the user's pick for [agent]. Answers whether it changed. */
+export function rememberEffort(prefs: UserPrefs, user: string, agent: string, level: string | undefined): boolean {
+  const value = level?.trim()
+  if (!value || !/^[a-z0-9_-]{1,32}$/i.test(value)) return false
+  if (lastEffort(prefs, user, agent) === value) return false
+  prefs.set(user, "", `effort.${agent}`, value)
+  return true
+}

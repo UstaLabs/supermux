@@ -56,7 +56,7 @@ import { ensureWindowId } from "./core/session-manager/window-id"
 import { resumedSessionPid } from "./core/session-manager/resume-pid"
 import { captureBaseCommits, spawnSession as spawnSessionHelper, spawnPA } from "./core/session-manager/spawn-helper"
 import { createAsleep, type CreateAsleepDeps, type SessionSource } from "./core/session-manager/born-asleep"
-import { OWNER, UserPrefs } from "./core/settings/user-prefs"
+import { lastEffort, OWNER, rememberEffort, UserPrefs } from "./core/settings/user-prefs"
 import { NotificationPrefsStore, decidePush, type NotificationPrefs, type PushSource, type PushTrigger } from "./core/push/notification-prefs"
 import { sessionSourceFields } from "./core/session-manager/source-fields"
 import { folderReady } from "./core/session-manager/folder-ready"
@@ -222,7 +222,7 @@ import { onOpenCodeFreeLimit } from "./core/usage/opencode-free"
 import { openCodeDataDir } from "./core/agents/opencode/auth"
 import { resolveSessionEffort } from "./core/models/session-agent-settings"
 import { resolveSessionFast, supportsFastMode } from "./core/models/fast-mode"
-import { supportedReasoningLevels, shouldShowReasoningControl } from "./core/models/reasoning-levels"
+import { clampReasoningLevel, supportedReasoningLevels, shouldShowReasoningControl } from "./core/models/reasoning-levels"
 import { DeviceStore } from "./channels/web/device-store"
 import { TerminalManager } from "./core/terminal/manager"
 import { DisplayManager } from "./core/display/manager"
@@ -1186,6 +1186,26 @@ function lookupModels(agent: AgentKind) {
 
 function sessionEffort(session: { agent: AgentKind; model?: string; reasoningLevel?: string }): string | undefined {
   return resolveSessionEffort(session, lookupModels)
+}
+
+let userPrefsStore: UserPrefs | undefined
+/** The users' own choices (user_prefs), opened on first use: db is assigned at boot. */
+function userPrefs(): UserPrefs {
+  return userPrefsStore ??= new UserPrefs(db)
+}
+
+/**
+ * #161: the effort a new session gets when its door names none: the user's last pick for the agent, fitted to the
+ * model; undefined when they never picked one (no --effort, the agent's own default; never the highest level).
+ */
+function defaultEffort(agent: AgentKind, model: string | undefined): string | undefined {
+  const last = lastEffort(userPrefs(), OWNER, agent)
+  return last ? clampReasoningLevel(agent, lookupModels(agent), model, last) : undefined
+}
+
+/** #161: a person picked [level] for [agent]: it becomes their default, and every client's catalog shows it. */
+function effortPicked(agent: AgentKind, level: string): void {
+  if (rememberEffort(userPrefs(), OWNER, agent, level)) announceAgentModelsChanged([agent])
 }
 
 function sessionFast(session: { agent: AgentKind; model?: string; fastMode?: boolean }): boolean {
@@ -3274,7 +3294,8 @@ if (MUX_WEB_PORT && MUX_WEB_PUBLIC_URL) {
     },
     onSendFromWeb: () => {},                                // wired below via webChannel.on('inbound')
     fileStore,
-    userPrefs: new UserPrefs(db),
+    userPrefs: userPrefs(),
+    effortPicked,
     replyAlerts: (id) => pushVerdict(sessionPushSource(id), "reply").send,
     notificationPrefs: {
       get: () => notificationPrefs.get(OWNER),
@@ -3362,7 +3383,7 @@ if (MUX_WEB_PORT && MUX_WEB_PUBLIC_URL) {
       // An installed agent with nothing cached yet (boot discovery failed): retry in the
       // background; a non-empty result announces agent_models_changed and clients refetch.
       for (const kind of installed) if (lookupModels(kind).length === 0) void refreshAgentModels(kind)
-      return buildAgentModels(installed, lookupModels)
+      return buildAgentModels(installed, lookupModels, (agent) => lastEffort(userPrefs(), OWNER, agent))
     },
     getReasoningLevels: (agent, model) => {
       const models = lookupModels(agent)
@@ -4586,6 +4607,9 @@ async function spawnSession(args: SpawnSessionArgs): Promise<{ name: string; ses
   startTraces.mark(trace, "account", { ms: msSince(t), auto, account: account ?? "system" })
   const inheritSrc = args.inheritFromSessionId ? registry.sessions.getById(args.inheritFromSessionId) : undefined
   const workdir = normalizeExistingWorkdir(args.workdir)
+  // #161: an explicit effort is kept; none = the user's last pick for this agent, or none at all (never max). An
+  // imported conversation keeps running the way it ran before.
+  const reasoningLevel = args.reasoningLevel || (args.source?.kind === "imported" ? undefined : defaultEffort(agent, args.model))
   t = performance.now()
   const row = await createAsleep(bornAsleepDeps(), {
     workdir,
@@ -4593,7 +4617,7 @@ async function spawnSession(args: SpawnSessionArgs): Promise<{ name: string; ses
     requestedName: args.requestedName?.trim() || inheritSrc?.name || undefined,
     agent,
     model: args.model,
-    reasoningLevel: args.reasoningLevel,
+    reasoningLevel,
     permissionMode: args.permissionMode,
     account,
     worktree: args.worktree,
@@ -4829,7 +4853,13 @@ ch.on("inbound", async (msg: InboundMessage) => {
       refreshMenu: refreshTelegramMenu,
       listModels: (agent: AgentKind) => modelCache.get(agent).map((m) => ({ id: m.id, displayName: m.displayName })),
       switchModel: switchSessionModel,
-      switchReasoningLevel: switchSessionReasoningLevel,
+      // #161: /effort from a person's chat is their pick, the default for what they start next.
+      switchReasoningLevel: async (id: string, level: string, opts?: { applyNow?: boolean }) => {
+        const r = await switchSessionReasoningLevel(id, level, opts)
+        const s = registry.get(id)
+        if (r.ok && s) effortPicked(s.agent, level)
+        return r
+      },
       switchPermissionMode: (id: string, mode: string) => sessionManager.switchPermissionMode(id, mode),
       listReasoningLevels: (agent: AgentKind, model?: string) =>
         supportedReasoningLevels(agent, lookupModels(agent), model),

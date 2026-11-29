@@ -116,3 +116,42 @@ test("GET /reasoning-levels falls back to empty when no provider is wired", asyn
   expect(res.status).toBe(200)
   expect(await res.json()).toEqual({ agent: "claude", levels: [], visible: false })
 })
+
+// #161: what a person picks becomes their default effort for that agent.
+test("switching a session's effort reports the pick for that session's agent", async () => {
+  const picks: Array<[string, string]> = []
+  const made = makeChannel({
+    switchReasoningLevel: async () => ({ ok: true, status: "applied" }),
+    getSessionAgent: () => ({ agent: "codex" }),
+    effortPicked: (agent, level) => picks.push([agent, level]),
+  })
+  channel = made.channel
+  await channel.start()
+  const token = mintToken(made.devicesFile)
+  const res = await fetch(`${base()}/sessions/s1/reasoning-level`, {
+    method: "POST",
+    headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+    body: JSON.stringify({ reasoningLevel: "low" }),
+  })
+  expect(res.status).toBe(200)
+  expect(picks).toEqual([["codex", "low"]])
+})
+
+test("a failed effort switch is not remembered", async () => {
+  const picks: Array<[string, string]> = []
+  const made = makeChannel({
+    switchReasoningLevel: async () => ({ ok: false, error: "nope" }),
+    getSessionAgent: () => ({ agent: "claude" }),
+    effortPicked: (agent, level) => picks.push([agent, level]),
+  })
+  channel = made.channel
+  await channel.start()
+  const token = mintToken(made.devicesFile)
+  const res = await fetch(`${base()}/sessions/s1/reasoning-level`, {
+    method: "POST",
+    headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+    body: JSON.stringify({ reasoningLevel: "low" }),
+  })
+  expect(res.status).toBe(400)
+  expect(picks).toEqual([])
+})
