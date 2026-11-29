@@ -72,6 +72,10 @@ export type ImporterDeps = {
 }
 
 const DAY = 24 * 60 * 60 * 1000
+/** How close an OpenCode conversation's start must be to its supermux session's to be that session's. */
+const CLAIM_WINDOW_MS = 5000
+/** OpenCode's title for a conversation nobody named. */
+const OPENCODE_PLACEHOLDER = /^New session - \d{4}-\d\d-\d\dT/
 
 export class SessionImporter {
   private readonly claudeCache = new Map<string, any>()
@@ -80,20 +84,52 @@ export class SessionImporter {
 
   constructor(private readonly deps: ImporterDeps) {}
 
-  /** Conversation ids supermux already has, whatever the agent or the session's state (live, asleep, archived): every
-   *  session's own (an imported session's copy included), and every original it imported. */
+  /** Conversation ids supermux already has, whatever the agent or the session's state (live, asleep, archived,
+   *  deleted): every id any session ever had (session_agent_ids keeps the ones a new conversation replaced; an
+   *  imported session's copy included), and every original it imported. */
   private known(): Set<string> {
     const ids = new Set<string>()
     for (const r of this.deps.db.query("SELECT agent_session_id AS id FROM sessions WHERE agent_session_id IS NOT NULL").all() as { id: string }[]) ids.add(r.id)
+    for (const r of this.deps.db.query("SELECT agent_session_id AS id FROM session_agent_ids").all() as { id: string }[]) ids.add(r.id)
     for (const r of this.deps.db.query("SELECT source_id AS id FROM session_imports").all() as { id: string }[]) ids.add(r.id)
     return ids
+  }
+
+  /** OpenCode conversations supermux made before it kept every id (migration 057): in a supermux OpenCode session's
+   *  folder, one made within a few seconds of that session's start, one titled with its name (supermux once named
+   *  them so), or one still untitled (OpenCode's placeholder: made through its API, not typed into) made while that
+   *  session was alive (a council member or a resume made a new one each time). Only conversations from before ids
+   *  were kept: anything newer that supermux made is recorded already. Each match is recorded as that session's. */
+  private claimOpencode(found: ImportableOpencodeSession[]): Set<string> {
+    const claimed = new Set<string>()
+    const kept = this.deps.db.query("SELECT applied_at FROM schema_version WHERE version = 57").get() as { applied_at: string } | null
+    const before = kept ? Date.parse(kept.applied_at) : Infinity
+    const byFolder = new Map<string, { id: string; name: string; created: number; ended: number }[]>()
+    for (const r of this.deps.db.query("SELECT id, name, workdir, created_at, killed_at FROM sessions WHERE agent = 'opencode'").all() as { id: string; name: string; workdir: string; created_at: string; killed_at: string | null }[]) {
+      const list = byFolder.get(r.workdir) ?? []
+      list.push({ id: r.id, name: r.name, created: Date.parse(r.created_at), ended: r.killed_at ? Date.parse(r.killed_at) : Infinity })
+      byFolder.set(r.workdir, list)
+    }
+    const record = this.deps.db.prepare("INSERT OR IGNORE INTO session_agent_ids (agent_session_id, session_id, agent, recorded_at, how) VALUES (?, ?, 'opencode', ?, 'backfill')")
+    for (const c of found) {
+      const sessions = byFolder.get(c.cwd)
+      if (!sessions || !(c.createdAt < before)) continue
+      const owner = sessions.find((s) => Math.abs(s.created - c.createdAt) <= CLAIM_WINDOW_MS)
+        ?? sessions.find((s) => s.name === c.rawTitle)
+        ?? (OPENCODE_PLACEHOLDER.test(c.rawTitle) ? sessions.find((s) => c.createdAt >= s.created && c.createdAt <= s.ended) : undefined)
+      if (!owner) continue
+      record.run(c.id, owner.id, this.deps.now().toISOString())
+      claimed.add(c.id)
+    }
+    return claimed
   }
 
   /** The importable conversations, newest first; `days` = only those used in that many days (0 = all).
    *
    *  Ahmet (2026-11-30): the hiding rules are these three and nothing else.
-   *  1. An id this supermux knows is never offered: any session's (any agent, any state, archived too), an imported
-   *     session's copy, and every original it imported.
+   *  1. An id this supermux knows is never offered: any id any session ever had (any agent, any state, archived or
+   *     deleted, the ones a newer conversation replaced too), an imported session's copy, and every original it
+   *     imported; plus OpenCode conversations matched to a session from before it kept them (claimOpencode).
    *  2. A conversation whose folder no longer exists is not offered (its import could only fail).
    *  3. A program's run is not offered: Claude's entrypoint "sdk-…" (`claude -p`, the SDK), `codex exec` (and Codex's
    *     sub-agent threads), Grok's headless `grok -p` and its sub-agents.
@@ -123,7 +159,8 @@ export class SessionImporter {
             ? scanAntigravitySessions({ roots: this.deps.antigravityRoots(), ...filter })
             : scanGrokSessions({ roots: this.deps.grokRoots(), ...filter })
     const live = agent === "claude" ? liveClaudeSessionIds(this.deps.claudeLiveDirs()) : new Set<string>()
-    const theirs = found.filter((s) => !isProgramRun(s))
+    const claimed = agent === "opencode" ? this.claimOpencode(found as ImportableOpencodeSession[]) : new Set<string>()
+    const theirs = found.filter((s) => !claimed.has(s.id) && !isProgramRun(s))
     for (const s of theirs) this.offered.set(`${agent}:${s.id}`, s)
     return theirs.map((s) => ({
       agent, id: s.id, cwd: s.cwd, title: s.title, firstPrompt: s.firstPrompt,

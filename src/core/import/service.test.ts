@@ -162,10 +162,10 @@ test("SessionImporter: OpenCode makes its own copy (export → new ids → impor
   const dbFile = join(mkdtempSync(join(tmpdir(), "imp-svc-oc-")), "opencode.db")
   const S = "ses_ddc72c0afffeoV4vVOQlxPFNEi"
   const idx = new Database(dbFile)
-  idx.run("CREATE TABLE session (id TEXT, directory TEXT, title TEXT, parent_id TEXT, time_updated INTEGER, time_archived INTEGER)")
+  idx.run("CREATE TABLE session (id TEXT, directory TEXT, title TEXT, parent_id TEXT, time_updated INTEGER, time_archived INTEGER, time_created INTEGER DEFAULT 1)")
   idx.run("CREATE TABLE message (id TEXT, session_id TEXT, data TEXT)")
   idx.run("CREATE TABLE part (id TEXT, message_id TEXT, session_id TEXT, time_created INTEGER, data TEXT)")
-  idx.run("INSERT INTO session VALUES (?, ?, 'Nav', NULL, ?, NULL)", [S, w.work, Date.now()])
+  idx.run("INSERT INTO session (id, directory, title, parent_id, time_updated, time_archived) VALUES (?, ?, 'Nav', NULL, ?, NULL)", [S, w.work, Date.now()])
   idx.close()
   const ran: string[] = []
   w.deps.opencodeDbs = () => [dbFile]
@@ -207,6 +207,39 @@ describe("the list's three hiding rules, and nothing else (Ahmet, 2026-11-30)", 
     w.db.run("INSERT INTO sessions (id, name, status, agent, workdir, agent_session_id, created_at) VALUES ('imp', 'I', 'suspended', 'claude', '/x', ?, '2026-11-01T00:00:00Z')", [U])
     w.db.run("INSERT INTO session_imports (session_id, agent, source_id, source_path, imported_at) VALUES ('imp', 'claude', ?, '/p', '2026-11-01T00:00:00Z')", [O])
     expect(w.importer.list("claude").map((s) => s.id)).toEqual([P])
+  })
+
+  test("1. an id a session HAD (replaced by a newer conversation, or its session deleted since) is still known", () => {
+    const w = world()
+    claudeAt(w, P, "cli"); claudeAt(w, S, "cli"); claudeAt(w, U, "cli"); claudeAt(w, O, "cli")
+    w.db.run("INSERT INTO sessions (id, name, status, agent, workdir, agent_session_id, created_at) VALUES ('re', 'R', 'active', 'claude', '/x', ?, '2026-11-01T00:00:00Z')", [S])
+    w.db.run("UPDATE sessions SET agent_session_id = ? WHERE id = 're'", [U])
+    w.db.run("INSERT INTO sessions (id, name, status, agent, workdir, agent_session_id, created_at) VALUES ('del', 'D', 'archived', 'claude', '/x', ?, '2026-11-01T00:00:00Z')", [O])
+    w.db.run("DELETE FROM sessions WHERE id = 'del'")
+    expect(w.importer.list("claude").map((s) => s.id)).toEqual([P])
+  })
+
+  test("1. an OpenCode conversation from before ids were kept is matched to its session (made with it, or named after it), and recorded", () => {
+    const w = world()
+    const dbFile = join(mkdtempSync(join(tmpdir(), "imp-svc-oc-")), "opencode.db")
+    const idx = new Database(dbFile)
+    idx.run("CREATE TABLE session (id TEXT, directory TEXT, title TEXT, parent_id TEXT, time_created INTEGER, time_updated INTEGER, time_archived INTEGER)")
+    idx.run("CREATE TABLE message (id TEXT, session_id TEXT, data TEXT)")
+    idx.run("CREATE TABLE part (id TEXT, message_id TEXT, session_id TEXT, time_created INTEGER, data TEXT)")
+    const start = Date.parse("2026-06-06T09:41:03.442Z")
+    const ids: [string, string, string, string, string, string] = ["ses_aaaaaaaaaaaaaaaaaaaaaaaaaa", "ses_bbbbbbbbbbbbbbbbbbbbbbbbbb", "ses_cccccccccccccccccccccccccc", "ses_dddddddddddddddddddddddddd", "ses_eeeeeeeeeeeeeeeeeeeeeeeeee", "ses_ffffffffffffffffffffffffff"]
+    idx.run("INSERT INTO session VALUES (?, ?, 'whatever', NULL, ?, ?, NULL)", [ids[0], w.work, start + 800, start + 900]) // made with the session
+    idx.run("INSERT INTO session VALUES (?, ?, 'kahya', NULL, ?, ?, NULL)", [ids[1], w.work, start + 3_600_000, start + 3_600_000]) // named after it
+    idx.run("INSERT INTO session VALUES (?, ?, 'Fix the nav', NULL, ?, ?, NULL)", [ids[2], w.work, start + 7_200_000, start + 7_200_000]) // a person's, later
+    idx.run("INSERT INTO session VALUES (?, '/elsewhere', 'kahya', NULL, ?, ?, NULL)", [ids[3], start, start]) // another folder
+    idx.run("INSERT INTO session VALUES (?, ?, 'New session - 2026-06-06T10:00:00.000Z', NULL, ?, ?, NULL)", [ids[4], w.work, start + 1_000_000, start + 1_000_000]) // untitled, while it was alive
+    idx.run("INSERT INTO session VALUES (?, ?, 'New session - 2030-01-01T00:00:00.000Z', NULL, ?, ?, NULL)", [ids[5], w.work, Date.parse("2030-01-01T00:00:00Z"), Date.parse("2030-01-01T00:00:00Z")]) // made after ids were kept
+    idx.close()
+    w.db.run("INSERT INTO sessions (id, name, status, agent, workdir, created_at) VALUES ('k', 'kahya', 'archived', 'opencode', ?, '2026-06-06T09:41:03.442Z')", [w.work])
+    w.deps.opencodeDbs = () => [dbFile]
+    expect(new SessionImporter(w.deps).list("opencode").map((s) => s.id).sort()).toEqual([ids[2], ids[3], ids[5]].sort())
+    expect(w.db.query("SELECT agent_session_id AS id, session_id, how FROM session_agent_ids WHERE how = 'backfill' ORDER BY id").all())
+      .toEqual([ids[0], ids[1], ids[4]].map((id) => ({ id, session_id: "k", how: "backfill" })))
   })
 
   test("2. a conversation whose folder no longer exists is not offered", () => {
