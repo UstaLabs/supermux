@@ -224,9 +224,13 @@ export type ImportedTurn = { role: "user" | "assistant"; text: string; ts: strin
 /**
  * The conversation's readable turns (what the user typed, and Claude's text replies, one per answer), for the chat:
  * the first turn and the last `keep`, oldest first. Streams the file, so a very large transcript costs time, not
- * memory. Tool calls and thinking are left out; the agent itself still has all of it.
+ * memory. Tool calls and thinking are left out; the agent itself still has all of it. Also the model it last answered
+ * with (the last main-thread reply's `message.model`) and the effort that model was asked at (Claude Code's
+ * `api-request` records, `params.output_config.effort`), when the file says.
  */
-export async function readClaudeHistory(path: string, keep = 200): Promise<{ turns: ImportedTurn[]; total: number }> {
+export async function readClaudeHistory(path: string, keep = 200): Promise<{ turns: ImportedTurn[]; total: number; model?: string; effort?: string }> {
+  let model: string | undefined
+  const effortOf = new Map<string, string>()
   let first: ImportedTurn | undefined
   const ring: ImportedTurn[] = []
   let total = 0
@@ -240,9 +244,18 @@ export async function readClaudeHistory(path: string, keep = 200): Promise<{ tur
   const flush = () => { if (open) { push(open.turn); open = undefined } }
   const lines = createInterface({ input: createReadStream(path), crlfDelay: Infinity })
   for await (const line of lines) {
+    if (line.includes('"type":"api-request"')) {
+      try {
+        const p = JSON.parse(line)?.params
+        const effort = p?.output_config?.effort ?? p?.effort
+        if (typeof p?.model === "string" && typeof effort === "string" && effort) effortOf.set(p.model, effort)
+      } catch { /* a record it can't read */ }
+      continue
+    }
     if (!line.includes('"type":"user"') && !line.includes('"type":"assistant"')) continue
     let rec: any
     try { rec = JSON.parse(line) } catch { continue }
+    if (rec?.type === "assistant" && !rec.isSidechain && typeof rec.message?.model === "string" && /^claude-/.test(rec.message.model)) model = rec.message.model
     const ts = typeof rec.timestamp === "string" ? rec.timestamp : new Date(0).toISOString()
     const u = userText(rec)
     if (u !== undefined) { flush(); push({ role: "user", text: u, ts }); continue }
@@ -254,7 +267,8 @@ export async function readClaudeHistory(path: string, keep = 200): Promise<{ tur
     else open = { turn: { role: "assistant", text: a, ts } }
   }
   flush()
-  return { turns: first ? [first, ...ring] : [], total }
+  const effort = model ? effortOf.get(model) : undefined
+  return { turns: first ? [first, ...ring] : [], total, ...(model ? { model } : {}), ...(effort ? { effort } : {}) }
 }
 
 /** Running Claude processes' conversations, from each config folder's `sessions/<pid>.json`. */

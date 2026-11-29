@@ -26,6 +26,9 @@ export type ImportableCodexSession = {
   bytes: number
   /** cli / exec / vscode… (Codex's own `source`). */
   entrypoint?: string
+  /** The model and effort it ran on, as the agent recorded them (its own ids; absent = not recorded). */
+  model?: string
+  effort?: string
   path: string
 }
 
@@ -53,7 +56,7 @@ function stateDb(root: string): string | undefined {
   return dbs[0] ? join(root, dbs[0][0]) : undefined
 }
 
-type ThreadRow = { id: string; rollout_path: string; cwd: string; title: string | null; first_user_message: string | null; git_branch: string | null; updated_at_ms: number | null; updated_at: number | null; source: string | null; originator: string | null }
+type ThreadRow = { id: string; rollout_path: string; cwd: string; title: string | null; first_user_message: string | null; git_branch: string | null; updated_at_ms: number | null; updated_at: number | null; source: string | null; originator: string | null; model: string | null; reasoning_effort: string | null }
 
 /** The importable threads of each Codex home, newest first, from its index (the rollouts it names must exist). */
 export function scanCodexSessions(opts: {
@@ -73,7 +76,7 @@ export function scanCodexSessions(opts: {
       db = new Database(file, { readonly: true })
       const cols = new Set((db.query("PRAGMA table_info(threads)").all() as { name: string }[]).map((c) => c.name))
       const pick = (c: string) => (cols.has(c) ? c : `NULL AS ${c}`)
-      rows = db.query(`SELECT id, rollout_path, cwd, ${pick("title")}, ${pick("first_user_message")}, ${pick("git_branch")}, ${pick("updated_at_ms")}, ${pick("updated_at")}, ${pick("source")}, ${pick("originator")} FROM threads WHERE ${cols.has("archived") ? "archived = 0" : "1"}`).all() as ThreadRow[]
+      rows = db.query(`SELECT id, rollout_path, cwd, ${pick("title")}, ${pick("first_user_message")}, ${pick("git_branch")}, ${pick("updated_at_ms")}, ${pick("updated_at")}, ${pick("source")}, ${pick("originator")}, ${pick("model")}, ${pick("reasoning_effort")} FROM threads WHERE ${cols.has("archived") ? "archived = 0" : "1"}`).all() as ThreadRow[]
     } catch {
       continue
     } finally {
@@ -91,6 +94,7 @@ export function scanCodexSessions(opts: {
       out.push({
         agent: "codex", id: r.id, cwd: r.cwd, title: shorten(r.title?.trim() || first || "Untitled conversation"), firstPrompt: first,
         ...(r.git_branch ? { gitBranch: r.git_branch } : {}), updatedAt, bytes, ...(r.source ? { entrypoint: r.source } : {}), path: r.rollout_path,
+        ...(r.model ? { model: r.model } : {}), ...(r.reasoning_effort ? { effort: r.reasoning_effort } : {}),
       })
     }
   }

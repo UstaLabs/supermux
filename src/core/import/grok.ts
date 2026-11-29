@@ -21,6 +21,9 @@ export type ImportableGrokSession = {
   /** interactive / headless (Grok's session_kind). */
   entrypoint?: string
   /** The session's folder (never sent to a client). */
+  /** The model and effort it ran on, as the agent recorded them (its own ids; absent = not recorded). */
+  model?: string
+  effort?: string
   path: string
 }
 
@@ -89,6 +92,8 @@ export function scanGrokSessions(opts: { roots: string[]; skip?: (id: string) =>
         out.push({
           agent: "grok", id, cwd, title: shorten(named || first || "Untitled conversation"), firstPrompt: first, updatedAt,
           bytes: folderBytes(dir), ...(typeof s.session_kind === "string" ? { entrypoint: s.session_kind } : {}), path: dir,
+          ...(typeof s.current_model_id === "string" && s.current_model_id ? { model: s.current_model_id } : {}),
+          ...(typeof s.reasoning_effort === "string" && s.reasoning_effort ? { effort: s.reasoning_effort } : {}),
         })
       }
     }
