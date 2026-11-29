@@ -62,7 +62,7 @@ import { sessionSourceFields } from "./core/session-manager/source-fields"
 import { folderReady } from "./core/session-manager/folder-ready"
 import { SessionChain, deliverOnChain, ensureLiveWith, isLiveWith, type ChainDelivery, type LivenessDeps } from "./core/session-manager/session-chain"
 import { SessionManager } from "./core/session-manager/manager"
-import { SessionImporter } from "./core/import/service"
+import { catalogModelId, SessionImporter } from "./core/import/service"
 import { claudeRoot, codexRoot } from "../packages/supermux-core/src/accounts/homes.js"
 import { uuidv7 } from "./core/import/codex"
 import { opencodeDbPath } from "./core/import/opencode"
@@ -2662,8 +2662,13 @@ function sessionImporter(): SessionImporter {
     },
     folderExists: (cwd) => existsSync(cwd),
     normalizeWorkdir: (cwd) => normalizeExistingWorkdir(cwd),
-    createAsleep: async ({ workdir, name, agent, agentSessionId, createdBy }) => {
-      const r = await spawnSession({ workdir, requestedName: name, agent: agent as AgentKind, worktree: false, asleep: true, source: { kind: "imported", agentSessionId }, createdBy })
+    createAsleep: async ({ workdir, name, agent, agentSessionId, model: recordedModel, effort, createdBy }) => {
+      // The model and effort the conversation ran on, as supermux names them; an effort it didn't record is the
+      // user's last pick (#161, in spawnSession), else none.
+      const kind = agent as AgentKind
+      const model = catalogModelId(agent, recordedModel, lookupModels(kind))
+      const reasoningLevel = clampReasoningLevel(kind, lookupModels(kind), model, effort)
+      const r = await spawnSession({ workdir, requestedName: name, agent: kind, model, reasoningLevel, worktree: false, asleep: true, source: { kind: "imported", agentSessionId }, createdBy })
       const agentHome = registry.get(r.session_id)?.agent_home
       if (!agentHome) throw new Error("the imported session has no agent home")
       return { id: r.session_id, name: r.name, agentHome }
@@ -4605,9 +4610,9 @@ async function spawnSession(args: SpawnSessionArgs): Promise<{ name: string; ses
   startTraces.mark(trace, "account", { ms: msSince(t), auto, account: account ?? "system" })
   const inheritSrc = args.inheritFromSessionId ? registry.sessions.getById(args.inheritFromSessionId) : undefined
   const workdir = normalizeExistingWorkdir(args.workdir)
-  // #161: an explicit effort is kept; none = the user's last pick for this agent, or none at all (never max). An
-  // imported conversation keeps running the way it ran before.
-  const reasoningLevel = args.reasoningLevel || (args.source?.kind === "imported" ? undefined : defaultEffort(agent, args.model))
+  // #161: an explicit effort is kept (an imported conversation's own, when it recorded one); none = the user's last
+  // pick for this agent, or none at all (never max).
+  const reasoningLevel = args.reasoningLevel || defaultEffort(agent, args.model)
   t = performance.now()
   const row = await createAsleep(bornAsleepDeps(), {
     workdir,

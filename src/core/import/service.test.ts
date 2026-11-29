@@ -7,7 +7,8 @@ import { openDb, runMigrations } from "../storage/db"
 import { MIGRATIONS } from "../storage/migrations"
 import { MessageStore } from "../session-manager/messages"
 import { claudeProjectDirName } from "../agents/claude/project-dir"
-import { historyMessages, isProgramRun, sessionName, SessionImporter, type ImporterDeps } from "./service"
+import { opencodeModel } from "./opencode"
+import { catalogModelId, historyMessages, isProgramRun, sessionName, SessionImporter, type ImporterDeps } from "./service"
 
 const A = "11111111-1111-4111-8111-111111111111"
 const B = "22222222-2222-4222-8222-222222222222"
@@ -275,5 +276,71 @@ describe("the list's three hiding rules, and nothing else (Ahmet, 2026-11-30)", 
     expect(isProgramRun({ agent: "grok" })).toBe(false)
     expect(isProgramRun({ agent: "opencode" })).toBe(false)
     expect(isProgramRun({ agent: "antigravity" })).toBe(false)
+  })
+})
+
+describe("an imported session runs on the model and effort the conversation used (#169)", () => {
+  test("Claude: the last main-thread reply's model, and the effort that model was asked at", async () => {
+    const w = world()
+    const line = (o: object) => JSON.stringify(o)
+    writeFileSync(join(w.dir, `${A}.jsonl`), [
+      line({ type: "user", cwd: w.work, entrypoint: "cli", sessionId: A, timestamp: "2026-11-01T10:00:00Z", message: { role: "user", content: "hello" } }),
+      line({ type: "api-request", sessionId: A, params: { model: "claude-haiku-5-5", output_config: { effort: "low" } } }),
+      line({ type: "api-request", sessionId: A, params: { model: "claude-opus-5-5", output_config: { effort: "high" } } }),
+      line({ type: "assistant", isSidechain: true, cwd: w.work, sessionId: A, message: { id: "s", model: "claude-haiku-5-5", content: [{ type: "text", text: "side" }] } }),
+      line({ type: "assistant", cwd: w.work, sessionId: A, timestamp: "2026-11-01T10:00:01Z", message: { id: "m", model: "claude-opus-5-5", content: [{ type: "text", text: "hi!" }] } }),
+    ].join("\n") + "\n")
+    w.importer.list("claude")
+    await w.importer.import("claude", [A])
+    expect(w.created[0]).toMatchObject({ model: "claude-opus-5-5", effort: "high" })
+  })
+
+  test("Codex: the thread's model and reasoning effort from its index", async () => {
+    const w = world()
+    const T = "01a2237e-1334-7220-ab69-647ca8e056d7"
+    const root = mkdtempSync(join(tmpdir(), "imp-svc-codex-m-"))
+    const path = join(root, `rollout-${T}.jsonl`)
+    writeFileSync(path, JSON.stringify({ type: "session_meta", payload: { id: T, cwd: w.work } }) + "\n")
+    const idx = new Database(join(root, "state_5.sqlite"))
+    idx.run("CREATE TABLE threads (id TEXT, rollout_path TEXT, cwd TEXT, title TEXT, first_user_message TEXT, git_branch TEXT, updated_at_ms INTEGER, archived INTEGER, source TEXT, originator TEXT, model TEXT, reasoning_effort TEXT)")
+    idx.run("INSERT INTO threads VALUES (?, ?, ?, 'Speed', 'speed it up', 'main', 1, 0, 'cli', '', 'gpt-6-luna', 'xhigh')", [T, path, w.work])
+    idx.close()
+    w.deps.codexRoots = () => [root]
+    const importer = new SessionImporter(w.deps)
+    importer.list("codex")
+    await importer.import("codex", [T])
+    expect(w.created[0]).toMatchObject({ agent: "codex", model: "gpt-6-luna", effort: "xhigh" })
+  })
+
+  test("Grok: summary.json's current model and reasoning effort", async () => {
+    const w = world()
+    const G = "01a08fb3-1d52-7ab2-91be-3dc663b938d1"
+    const home = mkdtempSync(join(tmpdir(), "imp-svc-grok-m-"))
+    const dir = join(home, "sessions", encodeURIComponent(w.work), G)
+    mkdirSync(dir, { recursive: true })
+    writeFileSync(join(dir, "summary.json"), JSON.stringify({ info: { id: G, cwd: w.work }, session_kind: "interactive", generated_title: "Docs", updated_at: "2026-11-01T10:00:00Z", current_model_id: "grok-4.7", reasoning_effort: "low" }))
+    writeFileSync(join(dir, "chat_history.jsonl"), "")
+    w.deps.grokRoots = () => [home]
+    const [s] = new SessionImporter(w.deps).list("grok")
+    expect(s).toBeDefined()
+    const { scanGrokSessions } = await import("./grok")
+    expect(scanGrokSessions({ roots: [home] })[0]).toMatchObject({ model: "grok-4.7", effort: "low" })
+  })
+
+  test("OpenCode: session.model as provider/model (OpenCode has no effort)", () => {
+    expect(opencodeModel('{"id":"grok-4.7","providerID":"opencode-go","variant":"low"}')).toEqual({ model: "opencode-go/grok-4.7" })
+    expect(opencodeModel(null)).toEqual({})
+    expect(opencodeModel("not json")).toEqual({})
+  })
+
+  test("catalogModelId: the same id, Claude's alias by name, else as recorded", () => {
+    const claude = [{ id: "opus", displayName: "Opus 5.5" }, { id: "fable", displayName: "Fable 5.2" }, { id: "claude-opus-5", displayName: "Opus 5" }, { id: "claude-haiku-4-5-20251001", displayName: "Haiku 4.5" }]
+    expect(catalogModelId("claude", "claude-opus-5-5", claude)).toBe("opus")
+    expect(catalogModelId("claude", "claude-fable-5-2", claude)).toBe("fable")
+    expect(catalogModelId("claude", "claude-opus-5", claude)).toBe("claude-opus-5")
+    expect(catalogModelId("claude", "claude-haiku-4-5-20251001", claude)).toBe("claude-haiku-4-5-20251001")
+    expect(catalogModelId("claude", "claude-sonnet-9-1", claude)).toBe("claude-sonnet-9-1")
+    expect(catalogModelId("codex", "gpt-6-luna", [{ id: "gpt-6-luna" }])).toBe("gpt-6-luna")
+    expect(catalogModelId("claude", undefined, claude)).toBeUndefined()
   })
 })

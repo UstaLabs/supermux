@@ -60,7 +60,8 @@ export type ImporterDeps = {
   /** The folder as a session's workdir (real path); throws when it no longer exists. */
   normalizeWorkdir(cwd: string): string
   /** Creates the session asleep, NOT yet announced to clients; [agentHome] is its agent's own home. */
-  createAsleep(args: { workdir: string; name: string; agent: ImportableAgent; agentSessionId: string; createdBy?: string }): Promise<{ id: string; name: string; agentHome: string }>
+  /** [model] / [effort]: what the conversation ran on, as the agent recorded it (mapped to supermux's ids there). */
+  createAsleep(args: { workdir: string; name: string; agent: ImportableAgent; agentSessionId: string; model?: string; effort?: string; createdBy?: string }): Promise<{ id: string; name: string; agentHome: string }>
   /** Removes a session created for an import that then failed (never announced). */
   discard(sessionId: string): void
   /** Tells the clients about it (workspace + session_added), once its history is in. */
@@ -201,13 +202,14 @@ export class SessionImporter {
       if (!root) throw new Error("no Claude config folder")
       const copyId = this.deps.newId("claude")
       const copy = await forkClaudeTranscript(item.path, item.id, join(root, "projects", claudeProjectDirName(workdir)), copyId)
-      history = await readClaudeHistory(copy)
-      created = await this.deps.createAsleep({ workdir, name: item.title, agent: "claude", agentSessionId: copyId, createdBy })
+      const read = await readClaudeHistory(copy)
+      history = read
+      created = await this.deps.createAsleep({ workdir, name: item.title, agent: "claude", agentSessionId: copyId, ...ranOn(read), createdBy })
     } else if (item.agent === "opencode") {
       // OpenCode's store is the user's own database, shared with supermux's sessions: OpenCode makes the copy itself.
       const fork = await forkOpencodeSession(this.deps.runOpencode, item.id, workdir)
       history = fork.history
-      created = await this.deps.createAsleep({ workdir, name: item.title, agent: "opencode", agentSessionId: fork.sessionId, createdBy })
+      created = await this.deps.createAsleep({ workdir, name: item.title, agent: "opencode", agentSessionId: fork.sessionId, ...ranOn(item), createdBy })
     } else if (item.agent === "antigravity") {
       // supermux's agy sessions read this same folder: the copy goes beside the original. Its steps are protobuf and
       // agy exports nothing, so the chat says the agent has the conversation instead of showing it.
@@ -220,7 +222,7 @@ export class SessionImporter {
     } else if (item.agent === "grok") {
       // Grok runs each session with a HOME of its own: the copy goes into that home's .grok.
       const copyId = this.deps.newId("grok")
-      created = await this.deps.createAsleep({ workdir, name: item.title, agent: "grok", agentSessionId: copyId, createdBy })
+      created = await this.deps.createAsleep({ workdir, name: item.title, agent: "grok", agentSessionId: copyId, ...ranOn(item), createdBy })
       try {
         const copy = forkGrokSession(item.path, item.id, join(created.agentHome, ".grok"), workdir, copyId)
         history = readGrokHistory(copy)
@@ -231,7 +233,7 @@ export class SessionImporter {
     } else {
       // Codex runs each session with a CODEX_HOME of its own: the copy goes there, so its app-server finds it.
       const copyId = this.deps.newId("codex")
-      created = await this.deps.createAsleep({ workdir, name: item.title, agent: "codex", agentSessionId: copyId, createdBy })
+      created = await this.deps.createAsleep({ workdir, name: item.title, agent: "codex", agentSessionId: copyId, ...ranOn(item), createdBy })
       try {
         const copy = await forkCodexRollout(item.path, item.id, created.agentHome, copyId, this.deps.now())
         history = await readCodexHistory(copy)
@@ -248,6 +250,33 @@ export class SessionImporter {
     this.deps.announce(created.id)
     return { sessionId: created.id, name: created.name }
   }
+}
+
+/** The model and effort a conversation recorded, only the ones it has. */
+function ranOn(r: { model?: string; effort?: string }): { model?: string; effort?: string } {
+  return { ...(r.model ? { model: r.model } : {}), ...(r.effort ? { effort: r.effort } : {}) }
+}
+
+/**
+ * A model id an agent recorded, as supermux's catalog names it: the same id; for Claude, the alias whose name is
+ * that model ("claude-opus-5-5" is "Opus 5.5", listed as `opus`); else the id as recorded (the agent still knows it).
+ */
+export function catalogModelId(agent: ImportableAgent, recorded: string | undefined, catalog: readonly { id: string; displayName?: string }[]): string | undefined {
+  const raw = recorded?.trim()
+  if (!raw) return undefined
+  const norm = (id: string) => id.replace(/\[[^\]]*\]$/, "").trim().toLowerCase()
+  const same = catalog.find((m) => norm(m.id) === norm(raw))
+  if (same) return same.id
+  if (agent === "claude") {
+    // claude-<family>-<major>[-<minor>][-<yyyymmdd>] → "<Family> <major>[.<minor>]"
+    const m = /^claude-([a-z]+)-(\d+)(?:-(\d{1,2}))?(?:-\d{8})?$/i.exec(norm(raw))
+    if (m) {
+      const name = `${m[1]} ${m[2]}${m[3] ? `.${m[3]}` : ""}`
+      const byName = catalog.find((c) => c.displayName?.trim().toLowerCase() === name)
+      if (byName) return byName.id
+    }
+  }
+  return raw
 }
 
 /** The chat rows of an imported history: what the user typed in, the agent's replies out, and a line where turns
