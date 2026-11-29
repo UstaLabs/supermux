@@ -41,3 +41,9 @@ test("the catalog marks fast models per model and for the default", () => {
   expect(codex!.models[0]!.supportsFast).toBe(true)
   expect(codex!.fast).toBe(false)
 })
+
+test("#161: the catalog carries the user's last effort per agent, and nothing when never picked", () => {
+  const out = buildAgentModels(["claude", "codex"], () => [], (k) => (k === "claude" ? "medium" : undefined))
+  expect(out.agents.find((a) => a.kind === "claude")?.lastEffort).toBe("medium")
+  expect("lastEffort" in out.agents.find((a) => a.kind === "codex")!).toBe(false)
+})

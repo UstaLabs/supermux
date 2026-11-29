@@ -380,6 +380,8 @@ data class AgentModels(
     val fast: Boolean = false,
     val reasoning: ReasoningOptions = ReasoningOptions(),
     val modelReasoning: Map<String, ReasoningOptions> = emptyMap(),
+    /** #161: the effort this user last picked for the agent, on any device (null = never: the agent's own default). */
+    val lastEffort: String? = null,
 ) {
     /** The reasoning for [model] (null = Default), as GET /reasoning-levels would answer it. */
     fun reasoningFor(model: String?): ReasoningOptions = model?.let { modelReasoning[it] } ?: reasoning
