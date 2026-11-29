@@ -25,6 +25,9 @@ export type ImportableOpencodeSession = {
   entrypoint?: string
   /** The database it is in (never sent to a client). */
   path: string
+  /** When OpenCode made it, and the title it gave it (placeholder included): what matches it to a supermux session. */
+  createdAt: number
+  rawTitle: string
 }
 
 /** Runs the opencode CLI; stdout is what it printed. */
@@ -55,8 +58,8 @@ export function scanOpencodeSessions(opts: { dbs: string[]; skip?: (id: string) 
     let db: Database | undefined
     try {
       db = new Database(file, { readonly: true })
-      const rows = db.query(`SELECT id, directory, title, time_updated FROM session WHERE parent_id IS NULL AND time_archived IS NULL ${opts.since ? "AND time_updated >= ?" : ""} ORDER BY time_updated DESC`)
-        .all(...(opts.since ? [opts.since] : [])) as { id: string; directory: string; title: string | null; time_updated: number }[]
+      const rows = db.query(`SELECT id, directory, title, time_created, time_updated FROM session WHERE parent_id IS NULL AND time_archived IS NULL ${opts.since ? "AND time_updated >= ?" : ""} ORDER BY time_updated DESC`)
+        .all(...(opts.since ? [opts.since] : [])) as { id: string; directory: string; title: string | null; time_created: number; time_updated: number }[]
       // The first thing typed, for sessions OpenCode left with its placeholder title: one query for them all.
       const firstText = db.query(`SELECT p.data AS data FROM part p JOIN message m ON m.id = p.message_id
         WHERE p.session_id = ? AND json_extract(m.data, '$.role') = 'user' AND json_extract(p.data, '$.type') = 'text'
@@ -71,7 +74,7 @@ export function scanOpencodeSessions(opts: { dbs: string[]; skip?: (id: string) 
           if (typeof text === "string") first = shorten(text)
         } catch { /* a part it can't read */ }
         const named = r.title && !DEFAULT_TITLE.test(r.title) ? r.title : ""
-        out.push({ agent: "opencode", id: r.id, cwd: r.directory, title: shorten(named || first || "Untitled conversation"), firstPrompt: first, updatedAt: r.time_updated, bytes: 0, path: file })
+        out.push({ agent: "opencode", id: r.id, cwd: r.directory, title: shorten(named || first || "Untitled conversation"), firstPrompt: first, updatedAt: r.time_updated, bytes: 0, path: file, createdAt: r.time_created, rawTitle: r.title ?? "" })
       }
     } catch {
       continue

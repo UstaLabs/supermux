@@ -49,13 +49,15 @@ describe("scanCodexSessions", () => {
     expect(list[0]).toMatchObject({ agent: "codex", cwd: "/work/ml", gitBranch: "main", entrypoint: "cli" })
   })
 
-  test("leaves out archived, supermux's own, sub-agents', a missing file, skipped ids, hidden folders and old ones", () => {
+  test("leaves out archived, a missing file, skipped ids, hidden folders and old ones; the origin is the list's call", () => {
     const h = home()
     h.add(A, { archived: 1 })
-    h.add(B, { originator: "supermux-core" })
-    h.add(C, { source: '{"subagent":{}}' })
     h.add("01a2237e-4444-7220-ab69-647ca8e05600", { file: false })
     expect(scanCodexSessions({ roots: [h.root] })).toEqual([])
+    const o = home()
+    o.add(B, { originator: "supermux-core", source: "vscode" })
+    o.add(C, { source: '{"subagent":{}}' })
+    expect(scanCodexSessions({ roots: [o.root] }).map((s) => [s.id, s.entrypoint]).sort()).toEqual([[B, "vscode"], [C, '{"subagent":{}}']].sort())
     const k = home()
     k.add(A, { updated: 5 }); k.add(B, { cwd: "/own/x" }); k.add(C, { updated: 1 })
     expect(scanCodexSessions({ roots: [k.root], skip: (id) => id === A, hide: (c) => c.startsWith("/own"), since: 2 }).map((s) => s.id)).toEqual([])

@@ -55,12 +55,6 @@ function stateDb(root: string): string | undefined {
 
 type ThreadRow = { id: string; rollout_path: string; cwd: string; title: string | null; first_user_message: string | null; git_branch: string | null; updated_at_ms: number | null; updated_at: number | null; source: string | null; originator: string | null }
 
-/** A thread a person had: not supermux's own (originator supermux-core), not a sub-agent's (a JSON source). */
-function isPersons(row: Pick<ThreadRow, "source" | "originator">): boolean {
-  if (row.originator === "supermux-core") return false
-  return !(row.source ?? "").trimStart().startsWith("{")
-}
-
 /** The importable threads of each Codex home, newest first, from its index (the rollouts it names must exist). */
 export function scanCodexSessions(opts: {
   roots: string[]
@@ -86,7 +80,7 @@ export function scanCodexSessions(opts: {
       db?.close()
     }
     for (const r of rows) {
-      if (!ID.test(r.id) || seen.has(r.id) || opts.skip?.(r.id) || !r.cwd || !r.rollout_path || !isPersons(r)) continue
+      if (!ID.test(r.id) || seen.has(r.id) || opts.skip?.(r.id) || !r.cwd || !r.rollout_path) continue
       if (opts.hide?.(r.cwd)) continue
       const updatedAt = r.updated_at_ms ?? (r.updated_at ? r.updated_at * 1000 : 0)
       if (opts.since && updatedAt < opts.since) continue
