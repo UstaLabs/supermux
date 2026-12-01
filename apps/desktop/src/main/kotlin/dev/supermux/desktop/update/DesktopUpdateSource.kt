@@ -127,6 +127,33 @@ object DesktopUpdateSource {
             "if (\$app -and (Test-Path -LiteralPath \$app)) { Start-Process -FilePath ${d("$root\\explorer.exe")} -ArgumentList ([string][char]34 + \$app + [char]34) }"
     }
 
+    /** The name of our signed elevated updater (#172 B), in the app's resources and copied next to the MSI. */
+    internal const val UPDATER_EXE = "supermux-update.exe"
+
+    /**
+     * `supermux-update.exe`'s command line (windows-update-helper/SupermuxUpdate.cs): msi, sha256, msiexec's arguments
+     * (#113's `/passive INSTALLDIR`), app, the app's pid, the result file, each the base64 of its UTF-8 text (`-` for an
+     * empty one), so the line holds no quote or space to get wrong on its way through ShellExecute.
+     */
+    internal fun updaterArguments(msi: File, installDir: String?, app: String?, appPid: Long, sha256: String, result: File): String {
+        require(sha256.matches(Regex("[0-9A-Fa-f]{64}"))) { "not a sha256: $sha256" }
+        val log = File(msi.absoluteFile.parentFile, msi.nameWithoutExtension + ".log")
+        return listOf(msi.absolutePath, sha256.uppercase(), msiexecArguments(msi, installDir, log), app ?: "", appPid.toString(), result.absolutePath)
+            // An empty argument vanishes on a Windows command line: "-" (not in base64's alphabet) stands for one.
+            .joinToString(" ") { if (it.isEmpty()) "-" else base64(it) }
+    }
+
+    /**
+     * Our updater, copied next to [msi] from the app's resources: it can't run from the install folder, whose files the
+     * install replaces. Null when this app has none (a dev run) or the copy fails: the PowerShell helper then stands in.
+     */
+    private fun stageUpdater(msi: File): File? = runCatching {
+        val dir = System.getProperty(dev.supermux.desktop.host.HostBinaries.RESOURCES_PROP)?.takeIf { it.isNotBlank() } ?: return null
+        val source = File(dir, UPDATER_EXE).takeIf { it.isFile } ?: return null
+        val target = File(msi.absoluteFile.parentFile, UPDATER_EXE)
+        source.copyTo(target, overwrite = true)
+    }.getOrNull()
+
     /** PowerShell's `-EncodedCommand`: the script as base64 of its UTF-16LE bytes. No quote of it reaches a command line. */
     internal fun encodedCommand(script: String): String = java.util.Base64.getEncoder().encodeToString(script.toByteArray(Charsets.UTF_16LE))
 
@@ -136,6 +163,11 @@ object DesktopUpdateSource {
      * `jpackage.app-path`), [appPid] this process, [sha256] the MSI's. Tools are named by their System32 paths
      * ([systemRoot], `%SystemRoot%`): a bare name is looked up in the app's folder and the PATH first. Null elsewhere:
      * the OS opens the installer.
+     *
+     * [updater] is our signed `supermux-update.exe`, copied next to the MSI (#172 B): the prompt then names "supermux
+     * updater" and our publisher. Its six arguments are base64 tokens ([updaterArguments]). Without it (a dev build),
+     * the elevated helper is Windows PowerShell running [windowsElevatedHelper]: the same steps, a prompt that names
+     * Windows PowerShell.
      */
     internal fun windowsUpdateCommand(
         os: DesktopOs,
@@ -144,20 +176,26 @@ object DesktopUpdateSource {
         appPid: Long,
         sha256: String = "0".repeat(64),
         systemRoot: String? = System.getenv("SystemRoot"),
+        updater: File? = null,
     ): OsCommand? {
         if (os != DesktopOs.WINDOWS || !msi.name.endsWith(".msi", ignoreCase = true)) return null
         val root = systemRoot?.takeIf { it.isNotBlank() }?.trimEnd('\\', '/') ?: "C:\\Windows"
         val installDir = app?.takeIf { it.isNotBlank() }?.let(::hostParent)
-        val helper = windowsElevatedHelper(msi, installDir, app?.takeIf { it.isNotBlank() }, appPid, sha256, resultFile(msi), root)
+        val (exe, args) = if (updater != null) {
+            updater.absolutePath to updaterArguments(msi, installDir, app?.takeIf { it.isNotBlank() }, appPid, sha256, resultFile(msi))
+        } else {
+            val helper = windowsElevatedHelper(msi, installDir, app?.takeIf { it.isNotBlank() }, appPid, sha256, resultFile(msi), root)
+            windowsPowerShell(root) to "-NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden " +
+                "-EncodedCommand ${encodedCommand(helper)}"
+        }
         return OsCommand(
             listOf(
                 "$root\\System32\\conhost.exe", "--headless", windowsPowerShell(root),
                 "-NoLogo", "-NoProfile", "-NonInteractive", "-Command", WINDOWS_ELEVATE_SCRIPT,
             ),
             mapOf(
-                UPDATE_ELEVATE_EXE to windowsPowerShell(root),
-                UPDATE_ELEVATE_ARGS to "-NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden " +
-                    "-EncodedCommand ${encodedCommand(helper)}",
+                UPDATE_ELEVATE_EXE to exe,
+                UPDATE_ELEVATE_ARGS to args,
                 UPDATE_LAUNCH_STATUS to launchStatusFile(msi).absolutePath,
             ),
         )
@@ -199,7 +237,7 @@ object DesktopUpdateSource {
      */
     fun openInstaller(file: File): Boolean {
         if (DesktopOs.current == DesktopOs.WINDOWS && file.name.endsWith(".msi", ignoreCase = true)) {
-            val cmd = windowsUpdateCommand(DesktopOs.current, file, System.getProperty("jpackage.app-path"), ProcessHandle.current().pid(), sha256(file))!!
+            val cmd = windowsUpdateCommand(DesktopOs.current, file, System.getProperty("jpackage.app-path"), ProcessHandle.current().pid(), sha256(file), updater = stageUpdater(file))!!
             expectResult(file)
             val status = launchStatusFile(file)
             return askAndHandOff(cmd) { c ->

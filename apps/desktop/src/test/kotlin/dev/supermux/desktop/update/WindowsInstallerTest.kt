@@ -96,6 +96,33 @@ class WindowsInstallerTest {
         assertFalse(script.substring(relaunch).contains("-Verb"))
     }
 
+    // #172 B: with our signed updater the prompt names "supermux updater" and our publisher; same steps, same data.
+    @Test fun withOurUpdaterThePromptIsOursAndItsArgumentsAreBase64Tokens() {
+        val updater = File(msi.parentFile, "supermux-update.exe")
+        val cmd = DesktopUpdateSource.windowsUpdateCommand(
+            DesktopOs.of("Windows 11"), msi, app, appPid = 4242, sha256 = hash, systemRoot = "C:\\Windows", updater = updater,
+        )!!
+        assertEquals(DesktopUpdateSource.WINDOWS_ELEVATE_SCRIPT, cmd.argv.last(), "the same launcher asks")
+        assertEquals(updater.absolutePath, cmd.env["SUPERMUX_UPDATE_ELEVATE_EXE"])
+        val tokens = cmd.env.getValue("SUPERMUX_UPDATE_ELEVATE_ARGS").split(" ")
+        assertEquals(6, tokens.size)
+        assertTrue(tokens.all { it.matches(Regex("[A-Za-z0-9+/=]+")) }, "no quote or space to escape: $tokens")
+        val values = tokens.map { String(Base64.getDecoder().decode(it), Charsets.UTF_8) }
+        assertEquals(
+            listOf(
+                msi.absolutePath, hash,
+                "/i \"${msi.absolutePath}\" /passive /norestart INSTALLDIR=\"C:\\Program Files\\supermux\" " +
+                    "/l*v \"${File(msi.parentFile, "supermux-windows.log").absolutePath}\"",
+                app, "4242", File(msi.parentFile, "install-result.txt").absolutePath,
+            ),
+            values,
+        )
+        // An empty argument would vanish on a Windows command line: "-" stands for it, six tokens stay six.
+        val noApp = DesktopUpdateSource.updaterArguments(msi, null, null, 1, hash, File("r")).split(" ")
+        assertEquals(6, noApp.size)
+        assertEquals("-", noApp[3])
+    }
+
     @Test fun aDeclinedPromptLeavesTheAppOpenAndSaysWhy() {
         val e = assertFailsWith<IllegalStateException> { DesktopUpdateSource.askAndHandOff(update()) { DesktopUpdateSource.LAUNCH_DECLINED } }
         assertTrue(!e.message.isNullOrBlank())
