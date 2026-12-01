@@ -109,8 +109,6 @@ On a [server install](/getting-started/server), `supermux` is already on your PA
 
 With the desktop app, the command lives in supermux's own folder: `~/.mux/state/bin/supermux` (on Windows, `supermux.cmd` in `%USERPROFILE%\.mux\state\bin`). Run it from there, or add that folder to your PATH.
 
-<Check>The desktop app doesn't seem to put `supermux` on the user's PATH; the launcher the broker writes at start is `<mux home>/state/bin/supermux` (src/main.ts installSupermuxLauncher, STATE_DIR). Confirm this path works from a normal terminal on Mac, Windows and Linux desktop installs.</Check>
-
 ### Who it lets in
 
 supermux asks your operating system which program is calling, every time, and only answers:
@@ -120,14 +118,15 @@ supermux asks your operating system which program is calling, every time, and on
 
 So an agent can never act as you by calling it the other way, and nobody else on the computer can act as you at all. It only works on the computer that runs supermux: from another machine, sign in to that computer first (for example over SSH).
 
-### Scripts that borrowed a session's identity
+A session's **Terminal** tab isn't part of the agent, so `supermux` typed there acts as you, not as the session.
 
-Since v0.18.5, a session's own channel to supermux only answers that session's programs. A script or timer outside the session that sets `MUX_SESSION_ID` to pose as a session gets exit code `4` and:
+### Scripts that borrow a session's identity
+
+A session's own channel to supermux is meant for that session's programs. supermux checks every caller on it. By default it only notes a caller from outside the session in its log and lets it through. To refuse such callers, start supermux with `MUX_PEER_AUTH=enforce` in its environment. A script or timer outside the session that sets `MUX_SESSION_ID` to pose as a session then gets exit code `4` and:
 
 > not allowed: … From inside a session, run supermux from that session's own shell; from outside any session (a timer, a script), run it WITHOUT MUX_SESSION_ID: it then acts as you.
 
-Drop `MUX_SESSION_ID` from the script. It then acts as you, and the session sees the message as **You (from a script)**.
+Either way, drop `MUX_SESSION_ID` from the script. It then acts as you, and the session sees the message as **You (from a script)**.
 
-<Check>The session-socket check is on in "log" mode by default in the code (src/main.ts: MUX_PEER_AUTH defaults to "log"; "enforce" only when set). The v0.18.5 release notes say "Local socket peer authentication is enforced". Confirm whether a stock v0.18.5 install refuses (enforce) or only logs. The outside-of-sessions check described under "Who it lets in" is always enforced.</Check>
 
-<Check>Does the **Terminal** tab in a session's chat get the session's identity (MUX_SESSION_ID), or does `supermux` run there act as you? Only the agents' own processes get it in code (sessionCliEnv in each agent's core-host).</Check>
+

@@ -67,8 +67,6 @@ A widget can have buttons and switches that do something real, like marking an i
 | Android | Right away when the applet says its widget changed, and at least every 30 minutes. |
 | iPhone, iPad | When supermux is open and sees a change, and right after you tap one of its buttons. A widget that hasn't updated in over an hour says when it last did. |
 
-<Check>The broker sends iOS a silent "widget changed" push (widget-push.ts, via the relay's /push/silent) and the v0.18.5 notes say "silent refresh pushes", but the iOS app's background handler (PushManager.didReceiveRemoteNotification) only handles bootstrap payloads, and the iOS widget's timeline only reads the snapshot the app wrote. Confirm whether an iPhone widget refreshes without opening the app.</Check>
-
 When your computer is off or out of reach, a widget keeps showing what it last knew.
 
 ## Control Center and Spotlight

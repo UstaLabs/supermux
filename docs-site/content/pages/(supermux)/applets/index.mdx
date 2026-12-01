@@ -49,8 +49,6 @@ An applet opens on its own, with nothing from supermux around it, so it feels li
 
 The web app in a browser doesn't show applets. Use the desktop or phone app.
 
-<Check>The web build has no applet opener (AppletActions.kt: "null where applets can't open (the web build, until #114 …)"), so the Applets block is hidden in the browser. Confirm before release whether that's still the case.</Check>
-
 ### Always fresh
 
 Every time you open an applet, it loads from your computer again, the way a page loads in a browser. A change an agent just made, or new data, shows the next time you open it.
@@ -112,8 +110,6 @@ Choose **Applet info** from an applet's menu to see everything about it, in five
 - **Delete**: it disappears from every device. Its files and backups are kept for 30 days, then removed for good.
 
 Only you can stop or delete an applet. Agents can't.
-
-<Check>The delete dialog says "so an agent can bring it back", but the only undelete in code is the device API `POST /applets/.deleted/<id>/undelete` (applet-api.ts); no `supermux applet` command or UI item restores one. Confirm how a person actually gets a deleted applet back.</Check>
 
 ## Notifications
 

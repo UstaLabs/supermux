@@ -42,8 +42,6 @@ Applets live on the computer that runs your agents, each in its own folder under
 
 The folder's name is the applet's link name: lowercase letters, digits and dashes, like `job-tracker`. **Applet info ▸ Settings** shows where the files are.
 
-<Check>Confirm the Windows path: appletsDir is join(MUX_HOME, "applets") in src/main.ts. Is MUX_HOME `%USERPROFILE%\.mux` on Windows desktop installs?</Check>
-
 ## Backups
 
 Every night after 3:30, supermux copies each applet's data to a read-only backup. It keeps about two weeks of them, in `~/.mux/backups/applets/`. Agents also make an extra backup before a risky change, like moving data to a new format.
@@ -95,6 +93,5 @@ You won't need these, but you'll see them in your agents' chats:
 
 ## Unpairing a device
 
-Unpairing a computer from a device removes what that device kept of the computer's applets: their pages, cookies and stored data, and the computer's applets from the grid and widgets. The applets themselves, their files and their data stay on the computer.
+Unpairing a computer from a device removes what that device kept of the computer's applets: their pages, cookies and stored data. The applets themselves, their files and their data stay on the computer.
 
-<Check>Confirm the applet grid and widgets of an unpaired host disappear from the device (ForgetUnpairedSites clears web data; the host snapshot / widget snapshot cleanup on unpair wasn't traced).</Check>
