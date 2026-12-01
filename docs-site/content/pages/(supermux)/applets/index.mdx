@@ -1,0 +1,132 @@
+---
+title: Applets
+description: Small apps your agents build for you, like a board, a tracker or a dashboard. They run on your computer and open on every device you've paired.
+---
+
+An **applet** is a small web app an agent builds and keeps running for you: an issue board, a job tracker, a habit list, a dashboard for something you check every day. Ask any session to "make this an applet" and it does.
+
+Applets aren't tied to a chat. They live on the computer that runs your agents, keep running when every session is closed, and show up on all your paired devices. Any session can change one later.
+
+<Cards>
+  <Card title="Widgets" href="/applets/widgets">
+    Put an applet on your phone's Home Screen or Lock Screen.
+  </Card>
+  <Card title="Build an applet" href="/applets/build">
+    Ask an agent for one, and how it keeps its data safe.
+  </Card>
+</Cards>
+
+## The Applets grid
+
+Applets sit in the sidebar, in the **Applets** block between **Agents** and **Workspaces**. The block shows your pinned applets as a grid of icons: three across on a computer, four across on a phone. The block only appears once you have an applet.
+
+{/* SCREENSHOT: desktop sidebar with the Applets block (3×3 grid of applet icons) between Agents and Workspaces, one icon with the red "needs you" dot */}
+
+- **Click or tap an icon** to open the applet.
+- **For more**, right-click it or click the **⋯** that shows when you hover over it. On a phone, long-press it.
+- **All applets**, at the right of the header, shows every applet as one big grid.
+
+A **red dot** on an icon means the applet needs you: a key or sign-in it uses is missing or has expired, or it's broken. Its menu says what, for example "Gmail sign-in needed". Click that line to fix it.
+
+The grid shows the applets of the computer picked in the host switcher, one computer at a time. If you use [several computers](/devices/several-computers), switch hosts to see the others' applets.
+
+### Pin an applet
+
+Choose **Pin to sidebar** or **Unpin** from an applet's menu. The grid holds up to nine applets, and a phone shows the first eight. Until you pin anything, it shows the nine you changed most recently.
+
+Pins belong to the computer, not to the device: pin an applet on your laptop and it's pinned on your phone too.
+
+## Open an applet
+
+An applet opens on its own, with nothing from supermux around it, so it feels like an app of its own.
+
+| Device | Where it opens |
+|---|---|
+| Mac, Windows, Linux | Its own window, titled with the applet's name. Open it again and the same window comes to the front. |
+| Android | Its own app screen, with its own card in Recents. |
+| iPhone | Full screen inside supermux. Swipe from the left edge to go back. |
+| iPad | Full screen inside supermux, or in a window of its own: choose **Open in new window** from its menu. It then works in Split View and Stage Manager. |
+
+The web app in a browser doesn't show applets. Use the desktop or phone app.
+
+<Check>The web build has no applet opener (AppletActions.kt: "null where applets can't open (the web build, until #114 …)"), so the Applets block is hidden in the browser. Confirm before release whether that's still the case.</Check>
+
+### Always fresh
+
+Every time you open an applet, it loads from your computer again, the way a page loads in a browser. A change an agent just made, or new data, shows the next time you open it.
+
+To reload an applet that's already open on a computer, press <Kbd>⌘</Kbd> <Kbd>R</Kbd> on a Mac or <Kbd>Ctrl</Kbd> <Kbd>R</Kbd> on Windows and Linux, or choose **View ▸ Reload**.
+
+### Windows remember their place
+
+On a computer, each applet's window opens where you left it last time: same position, same size, maximized or full screen. If that screen isn't connected any more, it opens on one that is.
+
+Links in an applet that open a new window go to your normal web browser.
+
+### When it can't open
+
+The applet tells you why, in a sentence. The most common ones:
+
+- **"This applet couldn't load: … Check that its machine can be reached from this device, then open the applet again."** Your computer is off or out of reach.
+- **"This applet isn't running"**: its server stopped. Ask an agent to look at it.
+- **"This applet is stopped"**: you stopped it. Start it again from **Applet info**.
+- **"This applet's machine isn't paired with this device any more."** Pair the computer again, then open the applet from supermux.
+
+## Put it on your launcher
+
+You can put an applet next to your other apps, so it opens with one tap or click. Choose this from its menu:
+
+| Device | Menu item | What you get |
+|---|---|---|
+| Mac | **Install on this Mac** | An app in the **Applications** folder of your home folder, under **Supermux Applets**. Spotlight and Launchpad find it. |
+| Windows | **Install on this PC** | A shortcut in the Start menu, under **Supermux Applets**. |
+| Linux | **Install on this computer** | An entry in your app menu. |
+| Android | **Add to Home screen** | A Home screen icon. It's also in the list you get when you long-press supermux's own icon. |
+
+Once it's there, the menu says **Installed** or **On Home screen**.
+
+The shortcut opens the applet in its own window. If supermux isn't running yet, it starts first. The shortcut holds no password or key: it only works on a device that's paired with that computer.
+
+On iPhone and iPad, add a [widget](/applets/widgets) instead, or open the applet from Control Center or Spotlight.
+
+{/* SCREENSHOT: an applet's menu on a Mac (popup next to the icon) showing Open, Install on this Mac, Pin to sidebar / Unpin, Notifications…, Applet info */}
+
+## Applet info
+
+Choose **Applet info** from an applet's menu to see everything about it, in five tabs:
+
+- **Overview**: whether it's running, what needs you, **On your devices** (where you've installed it), who changed it last, and **Change it in a chat**.
+- **Data**: its tables and how many rows each has, its files, and its [backups](/applets/build#backups).
+- **Jobs**: what it does on a schedule, when each job last ran, and **Run now**.
+- **Secrets**: the keys and sign-ins it uses. Fill one in with **Set value**. See [Secrets](/applets/build#secrets).
+- **Settings**: the applet's own options, its **Name** and **Link**, and the **Danger zone**.
+
+**Change it in a chat** opens the applet's own chat, a session named after the applet that works in its folder. Tell it what you'd like changed.
+
+{/* SCREENSHOT: Applet info, Overview tab, for a sample applet with a server: status Running, On your devices list, About, Change it in a chat */}
+
+### Rename, stop or delete
+
+- **Rename**: change **Name** in the **Settings** tab. Its link stays the same.
+- **Stop the applet**: its server stops, its jobs pause, and its page says it's stopped. **Start the applet** brings it back.
+- **Delete**: it disappears from every device. Its files and backups are kept for 30 days, then removed for good.
+
+Only you can stop or delete an applet. Agents can't.
+
+<Check>The delete dialog says "so an agent can bring it back", but the only undelete in code is the device API `POST /applets/.deleted/<id>/undelete` (applet-api.ts); no `supermux applet` command or UI item restores one. Confirm how a person actually gets a deleted applet back.</Check>
+
+## Notifications
+
+Applets can notify you, for example when a card on your board needs an answer. To change that, choose **Notifications…** from an applet's menu, or set it for all applets in **Settings ▸ Notifications ▸ Applets**. See [Notifications](/devices/notifications).
+
+## Offline
+
+supermux keeps the list of applets on each device. The grid, **All applets** and your widgets show right away when you open the app, before your computer answers, and stay there while you're offline.
+
+An applet's page itself needs your computer: it doesn't open offline.
+
+## Who can open an applet
+
+Only your paired devices, and the agents on that computer. There's no public link to an applet.
+
+When you unpair a computer from a device, supermux removes everything that device kept of that computer's applets: their pages, their cookies and their stored data. Logins to other sites in your Browser tabs stay.

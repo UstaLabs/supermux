@@ -21,10 +21,16 @@ If you're offline, your message waits and goes out when you're back online.
 
 The pill in the toolbar holds the session's agent settings: the model, effort, fast mode, account and access level. See [Models](/providers/models), [Access levels](/providers/access-levels) and [Accounts](/providers/accounts).
 
-Under the composer you'll also find:
+Under the composer you'll also find a quiet line:
 
-- **Detail**: how much of the agent's work the chat shows. **Low** shows messages only, **Medium** adds short tool lines, **High** shows every command and edit.
-- **The branch**: the session's git branch, with **Fetch**, **Pull** and **Push** (or **Publish** for a new branch).
+- **Detail: Medium**: how much of the agent's work the chat shows. **Low** shows messages only, **Medium** adds short tool lines, **High** shows every command and edit.
+- In a git project, **the branch** the session is on, how far it is from its server copy (**2↓ 1↑**) or **Publish**, its pull request (**#12 ✓**), and **N changed**. Click the arrows to sync, anything else to open [Source Control](/sessions/source-control).
+
+## Watch replies as they're written
+
+Replies appear word by word while the agent writes them. Claude and Codex also show a short summary of what they're thinking. If you'd rather see a reply only once it's finished, turn off **Show replies as they're written** in **Settings ▸ General**.
+
+If the agent stops to ask you something or wants permission, a card appears above the composer and the session rises to **Needs you** in the sidebar. See [Projects and sessions](/sessions#needs-you).
 
 ## / commands
 
@@ -38,6 +44,8 @@ Type `/` at the start of a line, or after a space, to open the command menu. It 
 An empty `/` shows your recent commands first. Keep typing to filter; the menu understands abbreviations and also searches descriptions. Use <Kbd>↑</Kbd> <Kbd>↓</Kbd> to move, <Kbd>Enter</Kbd> or <Kbd>Tab</Kbd> to pick, <Kbd>Esc</Kbd> to close.
 
 On a wide screen, the side of the menu shows the highlighted command in full: what it does, where it comes from and how to use it. supermux's own commands run right away. The agent's commands are put into the composer so you can add to them before you send.
+
+In a Claude session, `/clear`, `/reset` and `/new` start a fresh conversation without leaving the session. The chat keeps what came before and marks where the agent's memory starts again.
 
 ## Mention files with @
 
@@ -60,6 +68,14 @@ Claude Code and Codex see images directly. The other agents get the file's locat
 
 ## Files back from the agent
 
-Agents can send you files too: screenshots, recordings, documents. Pictures and videos show right in the chat, and a tap opens them full screen. Other files show as a card you can download or open.
+Agents can send you files too: screenshots, recordings, documents. Pictures and videos show right in the chat. Several of them in one message show as a collage. Other files show as a card you can download or open.
+
+Tap a picture or video to open the viewer, full screen:
+
+- Swipe, or use <Kbd>←</Kbd> <Kbd>→</Kbd>, to go from one picture or video to the next. With a mouse, a strip of thumbnails runs along the bottom.
+- Click the picture to hide the bars, and again to bring them back.
+- Zoom and **Save** from the top bar. <Kbd>Esc</Kbd>, or a swipe down, closes the viewer.
+
+{/* SCREENSHOT: an agent message with four screenshots shown as a collage, next to the full-screen viewer open on one of them */}
 
 They can also draw diagrams. Mermaid diagrams appear as pictures you can zoom, with a **Show source** button.

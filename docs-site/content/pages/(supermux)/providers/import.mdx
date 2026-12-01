@@ -1,0 +1,54 @@
+---
+title: Import your sessions
+description: Bring conversations you had with Claude Code, Codex and others in your terminal into supermux, and carry on there.
+---
+
+Already talking to an agent in a terminal? You don't have to start over. supermux can bring those conversations in, so you continue them from the app, on any device.
+
+## Open Import sessions
+
+Any of these opens the same page:
+
+- **Settings ▸ Providers & accounts ▸ Import sessions**.
+- The launcher: **Continue a conversation from your terminal…**.
+- The last step of the setup that runs on a new install: **Bring in sessions you already have**.
+
+## Pick and import
+
+<Steps>
+<Step>
+### Choose the agent
+
+Pick **Claude Code**, **Codex**, **OpenCode**, **Antigravity** or **Grok** at the top. The page lists that agent's conversations on the computer you picked in Settings, grouped by folder, newest first.
+</Step>
+<Step>
+### Tick the ones you want
+
+Each row shows when it was last used. **Select all** picks a whole folder. The list starts with the last 30 days; **Show older ones too** shows the rest.
+</Step>
+<Step>
+### Import
+
+Click **Import N sessions**. They appear in your session list, ready to continue.
+</Step>
+</Steps>
+
+![Import sessions with Claude Code picked: conversations grouped by folder, one ticked, and the Import 1 session button](/images/app/settings-import.png)
+
+## What you get
+
+- **A copy.** Each conversation is copied into supermux and runs in its own folder, not in a worktree. The original stays as it is, so you can keep using it in the terminal. A conversation that's **open in a terminal now** is copied all the same.
+- **Asleep, with its history.** Nothing starts when you import. The chat already shows the conversation; your first message wakes the agent, and it picks up from there.
+- **The same model and effort**, as the conversation last used them, where the agent recorded them.
+
+Long conversations show their first message and the most recent ones, with a line saying how many earlier messages aren't shown. The agent still has the whole conversation.
+
+Antigravity doesn't let supermux read its messages, so an imported Antigravity chat shows one line saying so instead of the history. The agent has the whole conversation all the same.
+
+## What's never offered
+
+- **Conversations supermux already has**: its own sessions, archived ones too, and anything you imported before.
+- **Program runs**, not conversations a person had: `claude -p` and Claude Code conversations another tool started through its SDK, `codex exec`, Grok's `grok -p`, and sub-agents' threads.
+- **Conversations whose folder is gone.**
+
+Cursor conversations can't be imported.

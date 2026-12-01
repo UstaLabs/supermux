@@ -20,6 +20,9 @@ In supermux an agent isn't alone. Any session can start other sessions, hand the
   <Card title="Start sessions" href="/orchestration/mixing">
     Open a new session in a project for you, with any agent.
   </Card>
+  <Card title="The supermux command" href="/orchestration/cli">
+    What agents run to do all this, and how you can run it from your own terminal or a script.
+  </Card>
 </Cards>
 
 ## How to ask
@@ -30,6 +33,8 @@ There's nothing to set up. Tell an agent what you want, for example:
 - "Ask Codex and Grok whether we should keep refresh tokens in the database, then give me a verdict."
 - "Start a session in `~/code/billing-api` to fix the failing webhook test."
 - "Tell the billing-api session to pull before it pushes."
+
+Behind the scenes, agents do this with the [`supermux` command](/orchestration/cli) in their shell.
 
 [Agents](/agents-that-stay) are the natural place for this, because they stay around to follow up. Ordinary sessions can do it too.
 

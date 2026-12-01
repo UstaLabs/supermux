@@ -11,6 +11,8 @@ Your sessions run on the computer that hosts them, not in the app you're looking
 
 If that computer restarts, your sessions come back stopped, with their history. Each one picks up where it was on your next message. [Agents](/agents-that-stay) start again by themselves.
 
+A session that hit its usage limit waits for the reset and carries on by itself. See [Accounts and usage limits](/providers/accounts#resume-after-a-limit-reset).
+
 ## Start with the computer
 
 - **Desktop app**: **Keep running in the background** (on by default) starts supermux when you log in.
@@ -23,7 +25,7 @@ A sleeping computer can't run agents. In the desktop app, **Keep this computer a
 
 ## Restart supermux
 
-**Settings ▸ System ▸ Restart broker** restarts supermux on the computer you've picked. Your apps reconnect when it's back. It works when supermux runs as a service, which is the default.
+Open **Settings**, click the computer's card, and press **Restart** at the top of its page. Nothing asks first: your sessions survive a restart, and your apps reconnect when it's back. It works when supermux runs as a service, which is the default.
 
 ## Where your data lives
 
@@ -41,9 +43,9 @@ Each agent's own sign-in stays in that agent's usual folder, like `~/.claude` or
 
 ## Disk space
 
-supermux doesn't delete work behind your back. Worktrees stay until you remove them: tick **Also delete worktree** when you archive a workspace, or clean up in **Settings ▸ Worktrees**.
+supermux doesn't delete work behind your back. Worktrees stay until you remove them: tick **Also delete worktree** when you archive a workspace, or clean up on the computer's page in Settings, under **Disk**, which opens **Chat worktrees**.
 
-**Settings ▸ Storage** is about the app on your device: the pictures, videos and files it has cached. **Clear** frees that space; it doesn't touch anything on your computer.
+**Cached images and files** in **Settings ▸ General** is about the app on your device: the pictures, videos and files it keeps so they open instantly and offline. **Clear** frees that space; it doesn't touch anything on your computer.
 
 ## Docker notes
 

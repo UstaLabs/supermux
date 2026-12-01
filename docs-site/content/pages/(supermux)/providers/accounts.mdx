@@ -1,13 +1,13 @@
 ---
 title: Accounts and usage limits
-description: Add more than one account per agent, pick one per session, and keep working when one hits its limit.
+description: Add more than one login per agent, pick one per session, and keep working when one hits its limit.
 ---
 
-Each agent starts with the account you signed in with on this computer, the **System login**. You can add more: a work and a personal subscription, a teammate's spare seat, or an API key.
+Each agent starts with the account you signed in with on this computer, shown as **Your login** (and as **System login** in the account pickers). You can add more: a work and a personal subscription, a teammate's spare seat, or an API key.
 
-## Add an account
+## Add a login
 
-Open **Settings ▸ Accounts**. Each agent has its own group with an **Add account** button.
+Open **Settings ▸ Providers & accounts** and click the agent. Its page lists **Your login**, the logins you added, and **Add a login**.
 
 | Agent | Ways to add one |
 |---|---|
@@ -17,17 +17,17 @@ Open **Settings ▸ Accounts**. Each agent has its own group with an **Add accou
 | Grok | **Sign in with Grok**, or **API key** |
 | Antigravity | **Sign in with Google**, or **API key** (Gemini) |
 
-Signing in works like the first sign-in: open the sign-in page, approve, and enter or paste the code if asked. The account is named after its email. When you paste a token or key, you can give it a name yourself, like "Work".
+Signing in works like the first sign-in: open the sign-in page, approve, and enter or paste the code if asked. The login is named after its email. When you paste a token or key, you can give it a name yourself under **Name (optional)**, like "Work".
 
-Every account shows its usage right in the list, for example **5h 62% · resets in 1h 24m**.
+Every login shows its usage right in the list, for example **5h 62% · resets in 1h 24m**. When a sign-in expires, the login says **Sign-in expired**; **Sign in again** keeps the login and its chats.
 
 <Callout title="One agent, one history">
-For Claude Code and Codex, extra accounts share the agent's history and setup on this computer, so a session can move between accounts and keep its conversation. Only the sign-in is separate.
+For Claude Code and Codex, extra logins share the agent's history and setup on this computer, so a session can move between them and keep its conversation. Only the sign-in is separate.
 </Callout>
 
 ## Pick the account for a session
 
-When an agent has more than one account, the run settings show an **Account** row. For a new session it's titled **Start this chat on**, with these choices:
+When an agent has more than one login, the run settings show an **Account** row. For a new session it's titled **Start this chat on**, with these choices:
 
 - **Auto** (the default): the account with the most room left right now.
 - Any account by name.
@@ -36,15 +36,33 @@ When an agent has more than one account, the run settings show an **Account** ro
 
 In a running session the row is **Run this chat on**. Pick another account to move the session there. It happens between turns, and the conversation carries on.
 
-## Keep going at a usage limit
+## When you hit a usage limit
 
-Turn on **Switch accounts automatically** in **Settings ▸ Accounts**. It's off by default.
+Three switches in **Settings ▸ Providers & accounts** decide what happens.
 
-When an account hits its usage limit, or stops working, the session moves to the best other account of the same agent once the current turn has ended. Then supermux tells the agent to continue from where it stopped. You'll see a line in the chat like **Switched to Work — usage limit reached**.
+![The three limit switches in Settings ▸ Providers & accounts](/images/app/settings-limits.png)
 
-This works for Claude Code and Codex at their usage limits, for Grok when its credits run out, and for Claude Code, Grok and Antigravity when an account's sign-in is refused. Cursor accounts never switch automatically.
+### Switch accounts at a limit
 
-If no other account has room, the chat says so, for example **Usage limit reached on Work — no other claude account is available**.
+Off by default. With two logins for an agent, a chat moves to the other one when the first runs out, once the current turn has ended. Then supermux tells the agent to continue from where it stopped. You'll see a line in the chat like **Switched to Work — usage limit reached**. A Claude Code chat prefers another seat of the same team when there is one.
+
+This works for Claude Code and Codex at their usage limits, for Grok when its credits run out, and for Claude Code, Grok and Antigravity when a login's sign-in is refused. Cursor logins, and logins marked **Doesn't switch automatically**, never switch.
+
+### Resume after a limit reset
+
+On by default. When every login of that agent has run out, the chat waits for the first reset and then carries on by itself. You don't have to come back and type "continue".
+
+While it waits, the chat says **Usage limit reached. Resumes automatically at …**, and its row in the sidebar says **Waiting · resumes …**. Choose **Resume now** to try straight away, or **Cancel** to stop waiting. If the agent didn't say when its limit resets, supermux checks again later instead.
+
+{/* SCREENSHOT: a chat waiting on a usage limit, with the "Usage limit reached. Resumes automatically at 14:05" strip and its Resume now / Cancel buttons */}
+
+### Compact before waiting for a reset
+
+Off by default, Claude Code only. Right before a chat hits its usage limit, it compacts first. After the reset it then starts small and cheap, instead of re-reading the whole conversation from your fresh limit.
+
+Even with this off, supermux warns you when it's a good moment to compact: the composer says **5-hour limit …% used · compact now so the restart after the reset is cheap**, and the chat's row in the sidebar gets an amber dot. It looks at the whole account's usage, not just this chat's, so you're warned in time even when other chats on the same account use most of it.
+
+If no other account has room and the chat isn't waiting, it says so, for example **Usage limit reached on Work — no other claude account is available**.
 
 ## See your usage
 
@@ -57,10 +75,12 @@ Click **Usage** in the sidebar's footer, or choose **Usage** from the sidebar's 
 - **OpenCode**: tokens and sessions used on this computer.
 - **Antigravity**: the 5-hour and weekly limits of each model group, such as Gemini or Claude and GPT, for the Google account `agy` itself is signed in with.
 
-Antigravity accounts you add show **Usage shows for the system login only.** Accounts on API keys show **Billed per token, so there is no usage limit to show.**
+Antigravity logins you add show **Usage shows for the system login only.** Accounts on API keys show **Billed per token, so there is no usage limit to show.**
 
 Bars turn amber at 60% and red at 85%. The numbers refresh every few minutes, or when you press **Refresh**.
 
-## Remove an account
+Your computer's page in Settings has a short **Limits** summary too, with **Open full usage**.
 
-Click the bin icon on the account. Sessions that use it need another account to continue. The **System login** can't be removed: it's this computer's own sign-in.
+## Remove a login
+
+Click the login, then **Remove**. supermux asks first and says which account its chats move to. Tick **Also delete its sign-in folder** to remove its files as well. **Your login** can't be removed: it's this computer's own sign-in.

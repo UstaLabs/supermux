@@ -1,0 +1,128 @@
+---
+title: Start a session
+description: The new session page in detail. Pick a project, work in the folder or in a worktree, and choose the branch, an existing branch or a pull request.
+---
+
+Every session starts on the same page. Open it with **Start a new session** at the top of the sidebar, with <Kbd>Ctrl</Kbd> <Kbd>N</Kbd> (<Kbd>⌘</Kbd> <Kbd>N</Kbd> on a Mac), or with **+** next to a project in the sidebar, which starts on that project.
+
+New here? [Your first session](/getting-started/first-session) walks through it step by step.
+
+![The new session page: the project, the composer, and the Worktree and branch pills with a summary under them](/images/app/new-session.png)
+
+## The page
+
+From top to bottom:
+
+1. **Let's build**, and under it the project's name. Click the name to pick another project.
+2. The composer: what the agent should do, with the agent, model and access level in its toolbar. It works like the [chat composer](/sessions/composer): attach files, dictate, use `/` and `@`.
+3. In a git project, a row of two pills: where the session works (**Local** or **Worktree**), and on which branch.
+4. Under them, a line or two that say, before you start, where the work lands and where pushes go.
+
+Press **Start session** (or <Kbd>Enter</Kbd>) to start. **Save draft** keeps the message for later without starting an agent.
+
+## Pick a project
+
+The project picker searches as you type: your projects, your GitHub and GitLab repositories, and folder paths.
+
+- Projects you used recently come first.
+- A repository you don't have yet says **Clone**. It's cloned on the computer that runs your agents, and the session starts there.
+- **Create new** makes a new repository with the name you typed, on that computer or on GitHub or GitLab.
+- **Choose a folder** opens a folder picker, or type a path.
+
+Cloning and creating need a GitHub or GitLab account connected in **Settings ▸ Coding**, under **GitHub & GitLab**.
+
+## Local or Worktree
+
+Click the first pill to choose where the session works:
+
+- **Local**: works in the project folder. You and the agent share the same files and the same branch.
+- **Worktree**: its own copy of the files on its own branch. Your folder stays untouched, and so do other sessions' changes. Several agents can work on the same project at once.
+
+Worktree is the default. Your pick is remembered for each project, on every device you use. New projects start on Worktree.
+
+The pills are only offered when the folder is the top of a single git repository. In a folder that isn't a repository, a subfolder of one, or a folder with several repositories inside, the agent works right in that folder.
+
+## In a worktree: pick the branch
+
+The branch pill has three tabs.
+
+### New branch
+
+![The branch pill open on New branch: the base, the branch name with its prefix, and Use new branch](/images/app/new-session-branch.png)
+
+The usual choice: a fresh branch for this session.
+
+- **Base**: the branch to start from. It's fetched from the server first, so the new branch starts from the latest version.
+- **Branch name**: leave it empty and it's named from your first message, like `ahmet/fix-the-login-bug`. Or type your own.
+
+The prefix (`ahmet/` here) comes from **Settings ▸ Machine ▸ Chat worktrees**, under **New branches**. Left empty, it's the login of the GitHub or GitLab account connected for the project, or else your first name. Type your own prefix, or turn on **No prefix**.
+
+### Existing branch
+
+Work on a branch that already exists, local or on the server. The worktree checks out the branch itself, and new commits go on it. One that's only on the server gets a local branch that follows it.
+
+Tags tell you about each branch: **default**, **in your folder**, **in a session**, **in a worktree**, **remote**, and **↑2** for commits not pushed yet.
+
+### Pull request
+
+Work on someone's pull request (a merge request on GitLab). See [Start from a pull request](#start-from-a-pull-request).
+
+## When a branch is already in use
+
+Git keeps a branch in one place at a time. If you pick a branch that's checked out somewhere else, the page tells you where and offers ways out. **Start session** waits until you choose one.
+
+- **In your folder**: **Use Local** runs the session in your folder, which is already on that branch. **Move the folder to main, then use it here** switches your folder back first, so the worktree can have the branch. It's only offered when your folder has no uncommitted changes, and the switch happens when the session starts.
+- **In another session**: **Open** that session instead.
+- In any case, **New branch from it instead** starts a new branch from that one.
+
+{/* SCREENSHOT: the inline card for a branch that's checked out in your folder, with "Use Local", "Move the folder to main, then use it here" and "New branch from … instead" */}
+
+## Local: switch the folder's branch
+
+With **Local**, the branch pill lists your folder's branches. Pick one to switch your folder to it when the session starts.
+
+- Switching only works when the folder has no uncommitted changes. If it has some, the page says how many, and you can commit or stash them first.
+- A branch that already has a session's worktree is worked on there instead, shared with that session. Your folder stays where it is.
+
+## Start from a pull request
+
+The **Pull request** tab shows when the project's `origin` is on GitHub or GitLab (there it's **Merge request**). It lists the open pull requests. Search them, or paste a number (`#123`) or a link.
+
+Each row shows its branch, where it goes and who opened it, with tags like **Draft**, **fork**, **in your folder**, **local differs** and its checks (**✓ checks**, **✕ checks**).
+
+The session works on the pull request's own branch, and the line under the pills says where pushes go:
+
+- For a pull request from this repository, pushes go to its branch and update the pull request.
+- For one from a fork, pushes go to the fork, if its author allows edits from maintainers.
+- Otherwise it's **Review only**: you can run and review it, and pushing opens a new pull request.
+
+If your local copy of that branch has commits the pull request doesn't, it asks first: **Use the pull request as it is** (your commits move to a backup branch, so nothing is lost) or **Keep my local branch**.
+
+Once started, the chat's header shows the number, like **#123 · pushes update it** or **#123 · review only**.
+
+Reading pull requests uses the GitHub CLI (`gh`) or GitLab CLI (`glab`) on the computer that runs your agents. If it's missing or not signed in, the tab says so.
+
+## Where the work lands
+
+The lines under the pills are the page's promise of what will happen. For example:
+
+- **A worktree on a new branch `ahmet/fix-login`, started from `main`.**
+- **Works in supermux on `main`. You and the agent share the same files.**
+- **First push creates `origin/ahmet/fix-login`. Open a pull request when you're ready.**
+- **No remote: commits stay on this machine.**
+
+## After you start
+
+- A new chat in an existing workspace (**New chat here**, or **Chat** on the [New tab](/sessions/tabs)) shares that workspace's folder and branch.
+- The sidebar row shows the branch the session is really on, for Local sessions too.
+- Commit, push and open a pull request from [Source Control](/sessions/source-control).
+
+## Clean up worktrees
+
+Worktrees stay on disk after a session ends, so no work is lost. Clean them up in **Settings ▸ Machine ▸ Chat worktrees**: it lists every worktree with its size, whether it has changes, and which chat uses it. **Select the 4 without changes** picks the ones that are safe to delete.
+
+When you archive a workspace, the archive dialog can delete its worktree too. See [Archive and restore](/sessions#archive-and-restore).
+
+<Callout title="Older computers">
+If the computer running your agents has a supermux older than v0.18.4, the page only offers a base for a new worktree: no existing branches, no pull requests and no branch name. Update supermux there to get the rest.
+</Callout>

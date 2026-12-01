@@ -1,0 +1,142 @@
+---
+title: Source Control
+description: Commit, sync and publish a session's branch, get the latest from its base, settle conflicts and open a pull request, the way VS Code does it.
+---
+
+Every session in a git repository has a **Source Control** view, right beside the chat. If you know VS Code's Source Control, you already know it: the same groups, the same buttons, the same questions.
+
+It works the same for a session in its own worktree and for one working in your project folder. See [Start a session](/sessions/new-session).
+
+## Open it
+
+- Click the branch or **N changed** under the composer.
+- Or click **+** in the tab bar and choose **Changes**.
+
+The line under the composer only shows what matters: the branch, how far it is from its remote (**2↓ 1↑**), **Publish** for a branch that isn't on a server yet, the branch's pull request (**#12 ✓**), and how many files changed. Click the **↓↑** to sync, and anything else to open Source Control.
+
+![The line under the composer: the session's branch and Publish](/images/app/composer-footer.png)
+
+**Fetch**, **Pull** and **Push** (or **Publish**) are also in the chat's **⋮** menu.
+
+## Where you are
+
+The top of the view says where this session is, in two lines:
+
+- **on `my-branch` · 2↓ 1↑ vs origin/my-branch**: the branch and its own upstream. ↓ is what's on the server and not here, ↑ is what's here and not on the server. Click the counts to sync. It says **in sync with …** when there's nothing to do, **not published** or **local only · Publish…** when the branch isn't on a server yet.
+- **from `main` · 3 ahead · main has 5 new · Get latest**: the base, the branch the session started from. **3 ahead** is what this session added. When the base has moved on, **Get latest** brings its new commits in.
+
+Click the branch name to switch to another branch, or to make a new one by typing its name. Branches that are already open somewhere say where (**open in your folder**, **open in chat "…"**), with **Open that chat**: git keeps a branch in one place at a time.
+
+![Source Control: the branch line, the base line, the commit message box, Publish Branch and the graph](/images/app/source-control.png)
+
+## Commit
+
+The changed files sit in three groups:
+
+- **Merge Changes**: files with a conflict. See [Settle conflicts](#settle-conflicts).
+- **Staged Changes**: what goes into the next commit.
+- **Changes**: everything else.
+
+Each file has **+** to stage it or **−** to unstage it. Hover a row (on a phone they're always shown) for **Open File** and **Discard Changes**. Discarding asks first, right under the row. Each group has **Stage All** or **Unstage All**.
+
+Click a file to see its diff in a tab next to the chat. A double click keeps the tab open.
+
+Then write a message in the box, or click ✨ **Generate Commit Message**, and press **Commit** (<Kbd>Ctrl</Kbd> <Kbd>Enter</Kbd>, <Kbd>⌘</Kbd> <Kbd>Enter</Kbd> on a Mac).
+
+- The **▾** next to **Commit** offers **Commit & Push** and **Commit & Sync**. The one you pick becomes the button.
+- **Amend last commit** folds your staged files and message into the last commit instead. It's off for a commit that's already pushed.
+- With nothing staged, it asks **Would you like to stage all your changes and commit them directly?** Answer **Always** and it won't ask again.
+- **Undo Last Commit** (in the **⋯** menu, under **Commit**) takes the last commit back out. Nothing is lost: its changes are staged again and the message is back in the box.
+
+When there's nothing to commit, the button turns into what's next: **Sync Changes 1↓ 2↑** or **Publish Branch**.
+
+## Pull, push and sync
+
+- **Sync Changes** pulls what's new on the branch's upstream, then pushes yours.
+- **Pull**, **Push** and **Fetch** are in the **⋯** menu at the top of the view.
+
+These always work against the branch's own upstream, never the base. If a push is refused because the server has commits you don't, pull first.
+
+## Publish a branch
+
+A new branch isn't on any server until you publish it. Click **Publish** under the composer, or **Publish Branch** in Source Control.
+
+- **One remote**: the branch goes straight there.
+- **Several remotes**: it asks which one.
+- **No remote yet**: pick **Publish to GitHub private repository**, **Publish to GitHub public repository**, or the GitLab ones, and type a name for the new repository. Or choose **Add Remote…** and paste the address of a repository you already have.
+
+Publishing to a new GitHub or GitLab repository uses the GitHub CLI (`gh`) or the GitLab CLI (`glab`) on the computer that runs your agents. Install it there and sign in with `gh auth login` or `glab auth login` first.
+
+![Publishing a branch from a project with no remote: GitHub or GitLab, private or public, or Add Remote…](/images/app/publish-branch.png)
+
+## Get the latest from the base
+
+While a session works, other people (or other sessions) keep changing the base. **Get latest** in the base line, or **Get latest from main** in the **⋯** menu, merges the base's new commits into this session's branch. The base itself doesn't change.
+
+It uses the base as last fetched from the server, so a teammate's push shows up. Changed your mind? **Undo Get latest** puts the branch back where it was.
+
+The **GRAPH** at the bottom shows the same thing as a picture: **Incoming Changes from main** with **Merge**, **Incoming Changes** from the upstream with **Pull**, then this branch's commits. Right-click a commit to copy its hash or message.
+
+## Merge into the base
+
+To put this session's commits into the base in your own folder, choose **Merge into main…** in the **⋯** menu. It asks first, and the chat stays open. GitHub and GitLab don't change: push the base yourself when you're ready, or open a pull request instead.
+
+If the base moved on since the session started, it asks you to get the latest first. If your folder has uncommitted edits to the same files, it tells you which.
+
+## Settle conflicts
+
+When a pull or **Get latest** runs into a conflict, a banner says **There are merge conflicts. Resolve them, then Continue.** The files with conflicts sit under **Merge Changes**, and each row has three choices:
+
+- **Accept Current**: keep this session's version where the two sides clash.
+- **Accept Incoming**: keep the incoming version.
+- **Accept Both**: keep both, one after the other. Check that the result reads right.
+
+You can also open the file and fix it by hand, or ask the agent to. When every file is settled, press **Continue**. **Abort Merge** puts everything back as it was.
+
+{/* SCREENSHOT: a conflicted file under "Merge Changes" with its Accept Current / Accept Incoming / Accept Both links, and the merge banner above */}
+
+## Pull requests
+
+Under the files, the **PULL REQUEST** section (**MERGE REQUEST** on GitLab) shows the branch's pull request, or offers to make one.
+
+### Create one
+
+Click **Create Pull Request**. The form has:
+
+- **Merge `my-branch` into `main`**: the target is the base the session started from. Click it to pick another branch.
+- **Title** and **Description**, written by the agent from the branch's changes. Edit them freely, or click ✨ **Write it again**.
+- **Create as draft**.
+
+Before it creates anything, it checks what GitHub would refuse: no target picked, a target that isn't on the server, or no commits between the two branches. Then it asks the same questions as GitHub's VS Code extension:
+
+- A branch that isn't published: **Publish Branch** first, or **Always Publish Branch**.
+- Commits that aren't pushed: **Push Commits**, **Always Push**, or **Continue Without Pushing**.
+
+The pull request is opened as you, with the GitHub CLI (`gh`) or GitLab CLI (`glab`) signed in on the computer that runs your agents.
+
+{/* SCREENSHOT: the Create Pull Request form with the agent-written title and description, the target chip and "Create as draft" */}
+
+### Follow it
+
+Once it's open, the section shows:
+
+- its state: **Open**, **Draft**, **Merged** or **Closed**, with **Open on GitHub**,
+- **Checks**: all passing, running, or how many are failing. A failing check has **Ask the agent to fix**, which sends its log to the chat, and **Log**.
+- reviews, like **Approved by …** or **Changes requested by …**,
+- **Review comments**, each with **Send to the agent**, which sends the comment with its file and line,
+- **Ready for Review** for a draft, and **Merge on GitHub ↗**.
+
+The pull request's number also shows under the composer, with ✓ or ✗ for its checks.
+
+You can also start a session from an existing pull request. See [Start from a pull request](/sessions/new-session#start-from-a-pull-request).
+
+## GitHub and GitLab accounts
+
+Two separate things use GitHub and GitLab:
+
+- **Pull requests, checks and publishing** go through the `gh` or `glab` command on the computer that runs your agents. If it isn't installed or signed in, Source Control says so.
+- **Cloning and creating repositories** from the launcher's project picker uses the account you connect in **Settings ▸ Coding**, under **GitHub & GitLab**. You can use the sign-in `gh` or `glab` already has on that computer, or paste a personal access token. Your own GitHub Enterprise or GitLab server works too.
+
+## When something fails
+
+Failures are said in plain words, right in the view. The git or `gh` output behind it is one click away under **Details**, so you can copy it or hand it to the agent.

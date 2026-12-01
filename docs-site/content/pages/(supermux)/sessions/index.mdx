@@ -3,39 +3,55 @@ title: Projects and sessions
 description: How sessions, workspaces and projects fit together, and how to find your way around the sidebar.
 ---
 
+![A workspace: the sidebar with a project and its session, the chat with the agent's reply, and the line under the composer](/images/app/workspace.png)
+
 ## The building blocks
 
 - **Session**: one conversation with one agent. Each chat you have is a session.
-- **Workspace**: where a session lives. It holds the session's chat and any other views you open next to it, like files, changes or a terminal. A workspace can hold more than one chat.
+- **Workspace**: where a session lives. It holds the session's chat and any other tabs you open next to it, like files, changes or a terminal. A workspace can hold more than one chat. See [Tabs, splits and windows](/sessions/tabs).
 - **Project**: a folder you work in. The sidebar groups workspaces by project.
 - **Worktree**: a separate copy of a git repository on its own branch, so several agents can work on the same project without getting in each other's way.
 
-## Worktrees
+## Local or worktree
 
-When you start a session in a git repository, supermux can give it its own worktree: a fresh branch cut from a base branch, in a folder of its own. Your working copy stays untouched, and so do other sessions' changes.
+When you start a session in a git repository, you choose where it works:
 
-- It's on by default, and remembered per folder. Turn it off with **Run in isolated worktree** in the launcher.
-- It's offered when the folder you pick is the top of a git repository. A subfolder of a repository, or a folder with several repositories inside, runs in place.
-- The branch is named after the session, starting with `mux/`.
-- A new chat added to an existing workspace shares that workspace's worktree.
+- **Worktree** (the default): its own copy of the files, on its own branch. Your folder stays untouched, and so do other sessions' changes. The branch is new, cut from a base you pick, or an existing branch, or a pull request's.
+- **Local**: right in your project folder. You and the agent share the same files and the same branch.
 
-Worktrees stay on disk after a session ends, so no work is lost. Clean them up in **Settings ▸ Worktrees**: it lists every worktree with its size, its changes and which session uses it. **Select all without changes** picks the safe ones to delete.
+Your pick is remembered for each project. A new chat added to an existing workspace shares that workspace's folder and branch. Everything about choosing, including what happens when a branch is already in use, is in [Start a session](/sessions/new-session).
+
+Worktrees stay on disk after a session ends, so no work is lost. Clean them up in **Settings ▸ Machine ▸ Chat worktrees**.
 
 ## The sidebar
 
 From top to bottom:
 
-1. **Start a new session**: the card that opens the launcher.
-2. **Agents**: your [Agents](/agents-that-stay), if you have any.
-3. **Workspaces**: your work, grouped by project.
+1. **Start a new session**: opens the [new session page](/sessions/new-session).
+2. **Applets**: the small apps your agents built for you, if you have any.
+3. **Needs you**: sessions waiting for your answer. See below.
+4. **Agents**: your [Agents](/agents-that-stay), if you have any.
+5. **Workspaces**: your work, grouped by project. **+** next to a project starts a session there.
 
-Each workspace row shows its name, how long ago something happened, and its branch. The mark in front tells you what the agent is doing:
+Each workspace row shows its name, how long ago something happened, and the branch it's on. The mark in front tells you what the agent is doing:
 
 - a **spinner** while it works,
 - a **ring with a dot** when it has finished and you haven't looked yet,
 - a quiet **ring** when it's idle.
 
 The group button in the **Workspaces** header switches between grouping by project and grouping by status. By status, everything that's working or unread sits together under **Active**.
+
+### Needs you
+
+When an agent stops to ask you something, or to ask for permission, its session rises into **Needs you** at the very top of the sidebar. The row is amber, has a **Needs you** tag, and shows the question, like **Allow Bash? npm test**. Click it to answer. Once you have, the session goes back to its usual place.
+
+{/* SCREENSHOT: the sidebar with a "NEEDS YOU · 1" section on top, an amber row with its "Needs you" tag and the permission question under the name */}
+
+### Collapse the sidebar
+
+Press <Kbd>Ctrl</Kbd> <Kbd>B</Kbd> (<Kbd>⌘</Kbd> <Kbd>B</Kbd> on a Mac), or use the sidebar button, to fold the sidebar into a narrow rail. The rail shows your Agents' faces and a tile for each project you're using. Hover a project tile (or tap it) to see its workspaces and open one. **All projects** lists the rest. On a tablet, the **≡** button opens the full sidebar.
+
+![The collapsed sidebar: a quiet rail with a project tile](/images/app/sidebar-rail.png)
 
 ## Find a session
 
@@ -48,11 +64,13 @@ To search inside one chat, press <Kbd>Ctrl</Kbd> <Kbd>F</Kbd> (<Kbd>⌘</Kbd> <K
 Right-click a workspace (or tap its **⋮** on a phone or tablet):
 
 - **Rename**
-- **New chat here** (from the **⋮** menu): a second chat in the same workspace.
-- **Mute** / **Unmute**: no notifications from it.
+- **Notifications…**: choose whether this workspace notifies you. See [Notifications](/devices/notifications).
 - **Mark as read**
 - **Select**: pick several workspaces to mark as read or archive together.
+- **Show in Finder** (**Show in Explorer** on Windows, **Open folder** on Linux): when the folder is on the computer you're using.
 - **Archive**: stops its sessions and moves it to the archive.
+
+**New chat here**, in the row's **⋮** menu, adds a second chat to the same workspace.
 
 Drag rows to reorder them within a project. On a touch screen, press and hold first.
 
@@ -62,6 +80,9 @@ Archiving stops a workspace's sessions and keeps their history. The archive dial
 
 Archived workspaces sit in an **Archived** fold under each project, and in **Archived** in the sidebar's **⋮** menu. Click **Restore** to bring one back.
 
-## Continue in a new conversation
+A chat you closed in a workspace also comes back from that workspace's [New tab](/sessions/tabs#recently-closed).
 
-To start fresh without losing the thread, open the chat's **⋮** menu and choose **Continue in new conversation**. You can switch to another agent or model. The new session works in the same folder, and its agent is told to read the old conversation first.
+## Start over in the same session
+
+- **`/clear`** (or `/reset`, `/new`) in a Claude session starts a fresh conversation in the same session. The chat keeps everything above and says where the agent's memory now starts.
+- **Continue in new conversation**, in the chat's **⋮** menu, starts a new session that carries the thread on. You can switch to another agent or model, and edit the starting message. The new session works in the same folder, and its agent is told to read the old conversation first.

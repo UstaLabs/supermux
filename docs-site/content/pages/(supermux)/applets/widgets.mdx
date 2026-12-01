@@ -1,0 +1,120 @@
+---
+title: Widgets
+description: Keep an applet on your phone's Home Screen or Lock Screen, in any size, with buttons that act right there.
+---
+
+A widget shows the one thing you glance at in an applet, like how many issues wait for you or today's progress, without opening anything. Widgets work on iPhone, iPad and Android.
+
+{/* SCREENSHOT: iPhone Home Screen with a medium "Applet" widget (a number plus two rows, one row with a button) next to the "Applets" grid widget */}
+
+## Two widgets
+
+| Widget | What it shows |
+|---|---|
+| **Applets** | Your pinned applets as icons. Tap one to open it. A red dot means it needs you. |
+| **Applet** | One applet at a glance, drawn by the applet itself: numbers, lists, a chart, buttons and switches. |
+
+The **Applet** widget looks like whatever the applet's author (usually an agent) designed for it. See [Give an applet a widget](#give-an-applet-a-widget).
+
+## Add one
+
+<Tabs items={["iPhone and iPad", "Android"]}>
+<Tab value="iPhone and iPad">
+iOS only lets you add widgets yourself. Choosing **Add widget** from an applet's menu shows you how:
+
+1. Touch and hold an empty spot on your Home Screen.
+2. Tap **Edit**, then **Add Widget**.
+3. Find supermux and pick **Applets**, or **Applet** for one.
+
+A new **Applet** widget shows your first pinned applet. To show another one, touch and hold the widget, choose **Edit Widget**, and pick the **Applet**. The list holds every applet of every computer you've paired.
+
+Widgets need iOS 18 or later.
+</Tab>
+<Tab value="Android">
+Choose **Add widget** from an applet's menu. Android asks where to put it, and the widget already shows that applet.
+
+You can also add one from your launcher's widget list, under supermux. A new **Applet** widget says **Choose an applet**: tap it and pick one. To change it later, open the widget's settings (touch and hold it).
+
+If your launcher can't take widgets from apps, supermux says "This Home screen doesn't take widgets from apps."
+</Tab>
+</Tabs>
+
+## Sizes
+
+Bigger sizes add detail: a small widget shows one number, a medium one adds the items behind it, a large one adds a chart.
+
+| Device | Sizes |
+|---|---|
+| iPhone | Small, medium and large on the Home Screen. Circular, rectangular and inline on the Lock Screen. |
+| iPad | The same, plus extra large. |
+| Android | Resize it freely, from 2×1 up to 4×4. It picks the best layout for the shape: wide, tall or square. |
+
+The **Applets** grid widget comes in medium and large on iPhone and iPad, and is resizable on Android.
+
+## Buttons and switches
+
+A widget can have buttons and switches that do something real, like marking an issue tested, without opening the applet. Tap one and the widget updates with the result.
+
+- Rows open the applet at that item.
+- Something that's hard to undo opens the applet instead, so it can ask you first.
+- If it can't be done, the widget says why, for example "Couldn't do that: The host didn't answer."
+- Lock Screen widgets on iPhone can have a button too. It works once the phone is unlocked. Lock Screen widgets always use the system's look, in one colour.
+
+## How fresh it is
+
+| Device | When it updates |
+|---|---|
+| Android | Right away when the applet says its widget changed, and at least every 30 minutes. |
+| iPhone, iPad | When supermux is open and sees a change, and right after you tap one of its buttons. A widget that hasn't updated in over an hour says when it last did. |
+
+<Check>The broker sends iOS a silent "widget changed" push (widget-push.ts, via the relay's /push/silent) and the v0.18.5 notes say "silent refresh pushes", but the iOS app's background handler (PushManager.didReceiveRemoteNotification) only handles bootstrap payloads, and the iOS widget's timeline only reads the snapshot the app wrote. Confirm whether an iPhone widget refreshes without opening the app.</Check>
+
+When your computer is off or out of reach, a widget keeps showing what it last knew.
+
+## Control Center and Spotlight
+
+On iPhone and iPad, supermux also adds:
+
+- **Open applet**, a control for Control Center and the Lock Screen. Add it the usual way and pick the applet.
+- **Open applet** in Spotlight and Shortcuts, and for Siri: "Open *Issues* in supermux", with your applet's name.
+
+An applet opened this way fills the screen. Swipe home to leave it: the next time you open supermux, you're back in the app.
+
+{/* SCREENSHOT: iPhone Control Center with the "Open applet" control set to an applet */}
+
+## Give an applet a widget
+
+Ask the agent: "add a phone widget to the board that shows what's waiting for me". It writes the widget into the applet, checks it, and makes a preview of every size, light and dark, that it can show you before you add it to your phone.
+
+Good widgets do one job. If you'd like a different look, say so like you would for any other change.
+
+### What the agent writes
+
+For the curious: the applet answers a small JSON document with a layout for each size, made of building blocks the phone draws itself, so text stays sharp, follows dark mode and works with VoiceOver and larger text.
+
+```json
+{
+  "v": 2,
+  "layouts": {
+    "small": [
+      { "type": "header" },
+      { "type": "stat", "value": "2", "label": "to test", "tone": "warn" }
+    ],
+    "rectangular": { "lines": ["Issues", "2 waiting"] },
+    "inline": "2 to test · 7 in progress"
+  }
+}
+```
+
+| Block | What it is |
+|---|---|
+| `header`, `text` | The applet's name, a line of text. |
+| `stat`, `stats` | A big number with a label and trend, or up to four side by side. |
+| `progress`, `ring` | A bar or a ring, for "how far along". |
+| `chart` | Bars or a line. |
+| `list` | Rows that each open their item, with an optional button. |
+| `toggles`, `buttons` | Switches and buttons that run the applet's actions. |
+| `image`, `html` | A picture. `html` draws part of the widget from a small page, for graphics the blocks can't draw, like a heat map. |
+| `columns`, `gap`, `grow` | Layout. |
+
+A size it leaves out borrows the nearest one. The whole format, with the rules agents follow, is in `supermux applet --help`.

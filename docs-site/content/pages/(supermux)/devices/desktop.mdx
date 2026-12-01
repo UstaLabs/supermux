@@ -7,18 +7,23 @@ The desktop app for macOS, Windows and Linux does two jobs. It's where you work 
 
 ## Hosting
 
-Hosting settings live in **Settings ▸ Hosting**, on the desktop only:
+Open **Settings** and click your computer's card at the top: it shows the computer's name, or **This computer**. Hosting is under **While you're away**, on the desktop only:
 
 - **Host on this computer**: your agents run here, and your phone and other devices connect to it. When it's off, the app only connects to other computers.
 - **Keep running in the background**: your agents stay reachable after you quit the app, sign out or restart. On Windows, turning it on asks for permission once.
-- **Remote access through relay**: lets your devices reach this computer from anywhere. See [Reach your computer from anywhere](/devices/remote-access).
-- **Address**: the **Local** and **Remote** addresses of this computer, with **Copy**.
-- **Pair a device…**: shows a QR code for a new phone or tablet.
-- **Restart** and **Show log**, for when something's wrong.
+- **Keep this computer awake**: see [below](#keep-this-computer-awake).
+- **Reach it from anywhere**: lets your devices reach this computer away from home too. Turning it on or off restarts supermux. See [Reach your computer from anywhere](/devices/remote-access).
+- **On this network** and **From anywhere**: this computer's addresses, with **Copy**.
+- **Recent log** with **Show log**, for when something's wrong.
+- **Stop hosting**.
 
-Turning hosting off asks **Stop hosting?** first, because it stops your running sessions. Your data stays in `~/.mux`.
+{/* SCREENSHOT: Settings on the desktop with this computer's page open: the header with Restart, then While you're away with its switches and addresses */}
 
-If supermux was already installed on this computer from the terminal, the app offers to manage it. Choose **Manage it** to let the app keep it updated, or **Leave it alone**.
+The top of the page shows whether supermux is running, with **Restart**. Further down are **Devices** (see [Pair your devices](/getting-started/pair-devices)), **Shared links**, **Limits** and **Disk**.
+
+**Stop hosting** asks **Stop hosting?** first and names the chats that are working, because it stops them mid-reply. Nothing is deleted: your data stays in `~/.mux`.
+
+If supermux was already installed on this computer from the terminal, the app offers to manage it. Choose **Manage it** to let the app keep it updated, or **Leave it alone**. If you left it alone, the page shows its switches without letting you change them; **Manage** hands it to the app later.
 
 ### Proxy and gateway settings on a Mac
 
@@ -28,7 +33,7 @@ Agents get the settings you give every program on your Mac with `launchctl seten
 launchctl setenv HTTPS_PROXY http://proxy.example.com:3128
 ```
 
-Run it in Terminal on the Mac itself, not over ssh: an ssh session keeps its own settings that the Mac's apps never see. A new setting reaches your agents after a restart. Quit and reopen the app, or, with **Keep running in the background** on, choose **Restart** in **Settings ▸ Hosting** or the menu bar, because quitting the app leaves your agents running.
+Run it in Terminal on the Mac itself, not over ssh: an ssh session keeps its own settings that the Mac's apps never see. A new setting reaches your agents after a restart. Quit and reopen the app, or, with **Keep running in the background** on, choose **Restart** on your computer's page in Settings or in the menu bar, because quitting the app leaves your agents running.
 
 ## Keep this computer awake
 
@@ -52,14 +57,39 @@ Closing the window keeps supermux in the menu bar or tray. Clicking the icon bri
 
 ## Windows and tabs
 
-Each workspace can show several views side by side: chats, files, changes and terminals. Drag a tab to the edge of a pane to split it.
+Each workspace can show several views side by side: chats, files, changes, terminals and [Browser tabs](/devices/browser-tab). Drag a tab to the edge of a pane to split it.
 
-To move work into its own window, right-click a tab and choose **Move to New Window**, or press <Kbd>Ctrl</Kbd> <Kbd>Shift</Kbd> <Kbd>N</Kbd> (<Kbd>⌘</Kbd> <Kbd>Shift</Kbd> <Kbd>N</Kbd> on a Mac). The **File** menu can also move a whole workspace or group to a new window.
+To move work into its own window, right-click a tab and choose **Move to New Window**, or press <Kbd>Ctrl</Kbd> <Kbd>Shift</Kbd> <Kbd>N</Kbd> (<Kbd>⌘</Kbd> <Kbd>Shift</Kbd> <Kbd>N</Kbd> on a Mac). You can also drag a tab out of the window to tear it off into a new one. The **File** menu can move a whole workspace or group to a new window.
+
+Double-click an empty part of the window's top bar to maximize it, as in any other app. On a Mac it does what you chose in **System Settings ▸ Desktop & Dock** under **Double-click a window's title bar to**: zoom, minimize or nothing. Double-clicking a tab or a button does what that tab or button does.
+
+## The floating assistant
+
+Your default Agent can float over your other apps as a small head, so you can ask it something without switching to supermux. It's experimental and off by default.
+
+Turn it on in **Settings ▸ Privacy & labs**, under **Labs**: **Assistant overlay**. It works on macOS, Windows, Linux and Android.
+
+- **Click it** to chat. Its replies show in a small bubble next to it, with **Open in chat** to continue in the app.
+- **Hold to talk from any app**: hold <Kbd>⌥</Kbd> <Kbd>Space</Kbd> on a Mac or <Kbd>Alt</Kbd> <Kbd>Space</Kbd> on Windows, say what you want, and let go to send. On Linux it's <Kbd>Ctrl</Kbd> <Kbd>Alt</Kbd> <Kbd>Space</Kbd>. You can pick another key under the switch; on a Mac, right <Kbd>⌥</Kbd> on its own is one choice, and macOS asks for Input Monitoring first.
+- **Drag it** anywhere. It remembers where you left it.
+- **Let it see your screen**: double-click the head to put its glasses on. While it wears them, your screen goes with what you say. macOS asks once for Screen Recording. The glasses come off after 5 quiet minutes.
+
+On Android, the head floats over every app: tap it to chat, hold it to talk. Android asks you to allow **Display over other apps** for supermux first.
+
+The head keeps working when the main window is closed to the menu bar or tray. Its bubble only shows replies that may notify you: see [Notifications](/devices/notifications). Change which Agent it is with **Make default** in that Agent's menu.
+
+{/* SCREENSHOT: the floating assistant over another app on a Mac, with a reply bubble next to the head */}
+
+## Language
+
+supermux follows your device's language. To pick one yourself, open **Settings ▸ General** and choose **Language**: **System**, **English** or **Türkçe**. This works in every app, not only on the desktop.
+
+![Settings ▸ General: Theme, Language, Text size, Show replies as they're written, Chat detail and Terminal colours](/images/app/settings-general.png)
 
 ## Notifications
 
-While the app is running, it shows a system notification when an agent replies, unless you're already looking at that chat or the session is muted. See [Notifications](/devices/notifications).
+While the app is running, it shows a system notification when an agent replies, unless you're already looking at that chat. Choose what may notify you in **Settings ▸ Notifications**. See [Notifications](/devices/notifications).
 
 ## Updates
 
-When a new version is out, a card appears at the foot of the sidebar with **What's new** and **Install**. You can also choose **File ▸ Check for Updates…**. Updating the app doesn't stop your agents. See [Updates](/running/updates).
+New versions download in the background. When one is ready, a card at the foot of the sidebar offers **Restart to update**: supermux closes, installs it and opens again. Your sessions carry on. See [Updates](/running/updates).

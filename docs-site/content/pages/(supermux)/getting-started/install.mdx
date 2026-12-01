@@ -26,9 +26,9 @@ Open the `.dmg` and drag **Supermux Desktop** into Applications, then open it.
 The Mac app needs Apple silicon. macOS asks for the microphone the first time you dictate, and may ask for local network access, which the app uses to reach your computers and devices.
 </Tab>
 <Tab value="Windows">
-Run the `.msi`. It adds a desktop shortcut and a **supermux** entry in the Start menu.
+Run the `.msi`. It adds a desktop shortcut and a **supermux** entry in the Start menu, and opens supermux when it finishes.
 
-The installer isn't signed yet, so Windows SmartScreen may warn about an unknown publisher. Choose **More info**, then **Run anyway**.
+The installer and the app are signed, so Windows shows who made them. If SmartScreen still warns, choose **More info**, then **Run anyway**.
 
 Agents run natively on Windows. You don't need WSL.
 </Tab>
@@ -65,6 +65,8 @@ When it's ready, the app says **This computer is ready to host your agents. Scan
 ### Click Done
 
 The sidebar opens with a **Start a new session** card. Next: [your first session](/getting-started/first-session).
+
+Already have conversations with Claude Code, Codex or another agent in a terminal? You can continue them in supermux: see [Import your sessions](/providers/import).
 </Step>
 </Steps>
 
@@ -88,4 +90,10 @@ Closing the window keeps supermux running in the menu bar or system tray, so you
 
 If **Keep running in the background** is off, quitting asks first, because it stops your running sessions.
 
-You can change all of this later in **Settings ▸ Hosting**. See [Desktop app](/devices/desktop).
+You can change all of this later: open **Settings** and click this computer's card. See [Desktop app](/devices/desktop).
+
+## Updates and language
+
+The app keeps itself up to date: new versions download in the background, and **Restart to update** installs one in a click. See [Updates](/running/updates).
+
+supermux follows your computer's language. To pick English or Turkish yourself, use **Language** in **Settings ▸ General**.

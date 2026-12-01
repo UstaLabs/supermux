@@ -1,0 +1,133 @@
+---
+title: The supermux command
+description: Everything your agents do to coordinate, as one command in their shell. You can run it too, from your own terminal, a script or a timer.
+---
+
+Every agent supermux starts has a `supermux` command in its shell. It's how agents start sessions, message each other, delegate, hold councils, search memory, show you cards and share links. It's already signed in as that agent's session, so there's nothing to set up.
+
+You rarely need to type it yourself: you ask in plain words and the agent runs it. But it's a normal command, so you can read what your agents are doing, and use it from your own terminal too.
+
+## The whole reference on one page
+
+```sh
+supermux help
+```
+
+prints every command, one line each, with all its options. `supermux <command> --help` shows that command again with an example, and `supermux applet --help` and `supermux card --help` add their rules.
+
+Agents learn the command from a short hint when they start. Agents that were already running when you updated get a one-time note with their next message, so they switch over without being restarted.
+
+## What it can do
+
+| Command | What it does |
+|---|---|
+| `supermux session ls` | Lists live sessions: id, name, agent, model, state and folder. `--all` adds archived ones. |
+| `supermux session show`, `find`, `read` | One session's details, sessions found by what was discussed, and a session's messages. Past sessions too. |
+| `supermux session spawn DIR` | Opens a new session in a folder, in your sidebar. See [Start a session for you](/orchestration/mixing#start-a-session-for-you). |
+| `supermux session rename NAME` | Renames the session it runs in. |
+| `supermux session kill` | Stops and archives a session, with everything it started. |
+| `supermux session models` | Which agents are ready here, with their models, efforts and access levels. |
+| `supermux msg` | Messages one or more sessions. See [Agents messaging each other](/orchestration/messages). |
+| `supermux delegate` | Starts a hidden helper. See [Delegate work](/orchestration/delegation). |
+| `supermux council` | Starts and runs a council. See [Councils](/orchestration/councils). |
+| `supermux memory search` | Searches the shared [memory](/agents-that-stay/memory). |
+| `supermux card show` | Shows you an HTML page as a card in the chat: a chart, a comparison, a small tool. |
+| `supermux attach` | Sends you files. |
+| `supermux port ls`, `expose` | Lists and makes links to local ports. See [Terminal and ports](/sessions/terminal-and-ports). |
+| `supermux applet …` | Builds and runs [applets](/applets/build). |
+| `supermux comments`, `display`, `device` | Your comments on browser pages, virtual displays, and Android devices. |
+
+A session is named by its name, its id, or the first few characters of its id. `supermux s` is short for `supermux session`.
+
+### A few examples
+
+```sh
+supermux session ls --state idle
+supermux session spawn ~/code/billing-api --name "Fix webhook test"
+supermux msg "billing-api" "Pull before you push, main moved."
+supermux delegate "review src/auth.ts" --agent codex --access read-only
+supermux council start "Is SQLite enough here?" --member claude:dont-ask --member codex:read-only
+supermux memory search "codex limit"
+supermux card show chart.html --title "Rides this week"
+supermux attach out/home.png -m "The new home screen"
+supermux port expose 5173 --name demo
+```
+
+`--access` takes an access level id, which `supermux session models` lists for each agent. Helpers can only use levels that never stop to ask, see [Staying in control](/orchestration/control).
+
+### For scripts
+
+- Add `--json` to any command for JSON. `--json id,name` keeps only those fields.
+- Put `-` where a text goes to read it from standard input, for example `git diff | supermux msg "Reviewer" -`.
+- Output is the full answer, even when it's piped into another program.
+
+## Answers come to the inbox
+
+`delegate`, `council` and `msg` return at once. The helper's report, the council's answers and the other session's reply arrive later in the agent's chat, as new messages. The agent doesn't wait or check for them: it carries on, and picks them up when they come.
+
+## Exit codes
+
+| Code | Meaning |
+|---|---|
+| `0` | It worked. |
+| `1` | supermux refused or something failed. The message says why. |
+| `2` | The command was wrong, for example a missing option. The usage line is printed. |
+| `3` | Not found: no such session, link or file. |
+| `4` | Not allowed. |
+| `5` | supermux isn't reachable. Is it running on this computer? |
+
+## Use it yourself
+
+Run `supermux` in your own terminal on the computer that runs your agents, or from a script or a timer there, and it acts as **you**: the person who owns that computer.
+
+```sh
+supermux session ls
+supermux session read "billing-api" --limit 20
+supermux msg "Hoot" "Morning! What's still open from yesterday?"
+```
+
+From outside a session you can:
+
+- list, show, find and read sessions,
+- message sessions,
+- search the memory,
+- list your links with `supermux port ls`.
+
+Everything that acts for a session (starting sessions, delegating, councils, cards, files, making links, applets) needs a session, so it's refused with exit code `4` and a sentence saying so. Ask an Agent to do those instead.
+
+A message you send this way shows up in the session's chat headed **You (from a script)**. The session answers in its own chat, as it would answer you.
+
+{/* SCREENSHOT: an Agent's chat showing an inbox card headed "You (from a script)" from a supermux msg run in a terminal */}
+
+<Callout title="Morning check-in on a timer">
+A cron job or systemd timer that runs `supermux msg "Hoot" "Summarize where every session is"` every morning wakes your Agent with that message, even when no app is open.
+</Callout>
+
+### Where to find the command
+
+On a [server install](/getting-started/server), `supermux` is already on your PATH.
+
+With the desktop app, the command lives in supermux's own folder: `~/.mux/state/bin/supermux` (on Windows, `supermux.cmd` in `%USERPROFILE%\.mux\state\bin`). Run it from there, or add that folder to your PATH.
+
+<Check>The desktop app doesn't seem to put `supermux` on the user's PATH; the launcher the broker writes at start is `<mux home>/state/bin/supermux` (src/main.ts installSupermuxLauncher, STATE_DIR). Confirm this path works from a normal terminal on Mac, Windows and Linux desktop installs.</Check>
+
+### Who it lets in
+
+supermux asks your operating system which program is calling, every time, and only answers:
+
+- **your own user account**: another user on the same computer is refused,
+- **a program outside every session**: a script that one of your agents started counts as that agent's session, not as you. It's refused with "part of session …, which acts as itself", and should run `supermux` from that session's shell instead.
+
+So an agent can never act as you by calling it the other way, and nobody else on the computer can act as you at all. It only works on the computer that runs supermux: from another machine, sign in to that computer first (for example over SSH).
+
+### Scripts that borrowed a session's identity
+
+Since v0.18.5, a session's own channel to supermux only answers that session's programs. A script or timer outside the session that sets `MUX_SESSION_ID` to pose as a session gets exit code `4` and:
+
+> not allowed: … From inside a session, run supermux from that session's own shell; from outside any session (a timer, a script), run it WITHOUT MUX_SESSION_ID: it then acts as you.
+
+Drop `MUX_SESSION_ID` from the script. It then acts as you, and the session sees the message as **You (from a script)**.
+
+<Check>The session-socket check is on in "log" mode by default in the code (src/main.ts: MUX_PEER_AUTH defaults to "log"; "enforce" only when set). The v0.18.5 release notes say "Local socket peer authentication is enforced". Confirm whether a stock v0.18.5 install refuses (enforce) or only logs. The outside-of-sessions check described under "Who it lets in" is always enforced.</Check>
+
+<Check>Does the **Terminal** tab in a session's chat get the session's identity (MUX_SESSION_ID), or does `supermux` run there act as you? Only the agents' own processes get it in code (sessionCliEnv in each agent's core-host).</Check>
