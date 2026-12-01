@@ -1,0 +1,54 @@
+---
+title: Tabs, splits and windows
+description: Open chats, files, changes and terminals side by side, split the workspace, bring back closed sessions, and tear tabs off into their own window.
+---
+
+A workspace holds tabs: its chats, and anything you open next to them. Tabs sit in panes, and you can have several panes side by side.
+
+## The New tab
+
+Click **+** at the end of a tab strip. A **New tab** opens, listing what it can become:
+
+| Row | What it opens |
+|---|---|
+| **Chat** | A new chat in this workspace, in the same folder and on the same branch. |
+| **Terminal** | A shell in the workspace's folder. See [Terminal and ports](/sessions/terminal-and-ports). |
+| **Files** | The file tree and editor. See [Files and the editor](/sessions/files). |
+| **Changes** | [Source Control](/sessions/source-control) and the [review](/sessions/changes). |
+| **Display** | An agent's screen. |
+| **Browser** | A web page, or an app running on a port. |
+
+Pick one with a click, or from the keyboard: press its number, or move with <Kbd>↑</Kbd> <Kbd>↓</Kbd> and press <Kbd>Enter</Kbd>. <Kbd>Esc</Kbd> closes the New tab. A workspace has one Files and one Changes: picking them again takes you to the one that's open.
+
+On a phone, the **+** in the tab grid opens the same page full screen.
+
+![The New tab page: Chat, Terminal, Files, Changes, Display and Browser, each with its number key](/images/app/new-tab.png)
+
+## Recently closed
+
+Closing a chat tab archives its session (supermux asks first). The New tab lists the sessions closed in this workspace under **Recently closed**, with how long ago. Click one to bring it back with its whole history.
+
+Helpers that your agents started, and supermux's own internal sessions, aren't listed.
+
+## Split the workspace
+
+The buttons at the top right of the workspace add a pane holding a New tab:
+
+- **Split right**: a new column, the full height (<Kbd>Ctrl</Kbd> <Kbd>\\</Kbd>, <Kbd>⌘</Kbd> <Kbd>\\</Kbd> on a Mac).
+- **Split down**: a new row, the full width (<Kbd>Ctrl</Kbd> <Kbd>Alt</Kbd> <Kbd>\\</Kbd>).
+
+You can also drag a tab to the edge of a pane to split it there. Drag the line between panes to resize them.
+
+## Manage tabs
+
+- Drag tabs to reorder them, or onto another pane to move them.
+- Right-click a tab for **Close to the Right**, **Close to the Left**, **Close All** and **Move to New Window**.
+- <Kbd>Ctrl</Kbd> <Kbd>W</Kbd> closes the tab, <Kbd>Ctrl</Kbd> <Kbd>1</Kbd> to <Kbd>8</Kbd> picks a tab, <Kbd>Ctrl</Kbd> <Kbd>9</Kbd> the last one. See [Keyboard shortcuts](/sessions/shortcuts).
+
+Your tabs and panes are kept on the computer that runs your agents, so another device opens the workspace the way you left it.
+
+## Tear a tab off into its own window
+
+In the desktop app, drag a tab out of the window, the way you would in a browser. It opens in a window of its own. **Move to New Window** in the tab's menu, or <Kbd>Ctrl</Kbd> <Kbd>Shift</Kbd> <Kbd>N</Kbd>, does the same for the tab you're on.
+
+If you close the main window, the other windows say so and offer **Open supermux**.

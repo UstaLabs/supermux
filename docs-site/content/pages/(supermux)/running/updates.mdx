@@ -7,23 +7,31 @@ Two things get updated: the **app** on each of your devices, and **supermux on t
 
 ## Desktop app
 
-When a new version is out, a card appears at the foot of the sidebar: **Update available**, with **What's new** and **Install**. **Install** downloads the new `.dmg`, `.msi` or `.deb` and opens it. On Windows the app installs it and closes itself so the files can be replaced.
+Updating is one click. A new version downloads quietly in the background. When it's ready, a card at the foot of the sidebar says **Update ready**, with **What's new** and **Restart to update**. Click it: supermux closes, installs the update and opens again. Your sessions carry on.
 
-To check yourself, choose **File ▸ Check for Updates…**, or open **Check for updates** in Settings.
+On Linux, installing asks for your password once.
 
-A hosting desktop app brings its own copy of supermux, so the agents' side is updated with the app. Updating the app doesn't stop your sessions.
+{/* SCREENSHOT: the sidebar's "Update ready" card with Restart to update, on the Mac app */}
+
+To check yourself, choose **File ▸ Check for Updates…**, or open **Settings ▸ General** and look at **App version**: it shows your version and **Check for updates**, or **Install and restart** when one is waiting.
+
+Rather choose when to download? Turn off **Download updates in the background** in **Settings ▸ General**. The card then says **Update available**, and nothing downloads until you click.
+
+After an update, a card tells you what's new on that device, with **Explore what's new**.
+
+A hosting desktop app brings its own copy of supermux, so the agents' side is updated with the app: its page in Settings says **Updated with the app**. Updating the app doesn't stop your sessions.
 
 ## Phones and browsers
 
 - **iPhone and iPad**: through the App Store.
-- **Android**: the same **Update available** card. **Install** downloads the new APK and installs it over the old one. The first time, Android asks you to allow installing apps from supermux.
+- **Android**: the same **Update available** card. **Install** downloads the new APK and installs it over the old one, with its progress in a notification. The first time, Android asks you to allow installing apps from supermux. **Settings ▸ General ▸ App version** shows the same.
 - **Browser**: the web app comes from your computer, so it's always the same version as supermux there.
 
 ## A server
 
 A server install checks for new versions every six hours, but never installs one by itself.
 
-- **From the app**: **Settings ▸ System** shows the version and whether an update is available. Press **Update broker**.
+- **From the app**: open **Settings** and click the server's card. The top of its page shows the version and whether an update is ready. Press **Update**, or **Check for updates** to look again.
 - **From the terminal**: run `supermux update`. It downloads the new version, checks it, swaps it in and restarts the service.
 - **Going back**: `supermux rollback` restores the version you had before.
 - **Docker**: run `docker compose pull && docker compose up -d` in the folder with your `docker-compose.yml`.
