@@ -176,3 +176,17 @@ export async function checkOperator(socket: Socket, sessionOf: (pid: number) => 
   }
   return { ok: true, peer }
 }
+
+/**
+ * The operator socket's check, given `roots()`: every live session's root pid (its keeper; a persistent-runtime
+ * session's own pid) → that session's name. Each check takes its OWN snapshot, once the kernel has named the peer, and
+ * walks every ancestor against it. Never a snapshot older than the connection: a keeper started after it is missing
+ * from it (a process inside that keeper would act as the owner: the v0.18.5 gate race, 1 in 6 tries), and a session
+ * that ended since is still in it (an outsider who now has that pid would be refused).
+ */
+export function operatorCheck(roots: () => Map<number, string>, opts: { platform?: NodeJS.Platform; uid?: number } = {}): (socket: Socket) => Promise<PeerCheck> {
+  return (socket) => {
+    let snap: Map<number, string> | undefined
+    return checkOperator(socket, (pid) => (snap ??= roots()).get(pid), opts)
+  }
+}
