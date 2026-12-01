@@ -14,6 +14,11 @@ import dev.supermux.ui.platform.LocalPlatform
 import dev.supermux.ui.settings.MachineSub
 import dev.supermux.ui.settings.SettingsPlace
 import dev.supermux.ui.settings.GLOSSARY_SUB
+import dev.supermux.ui.settings.IMPORT_SUB
+import dev.supermux.ui.settings.rememberImportSessionsActions
+import dev.supermux.ui.settings.pages.ImportSessionsPage
+import dev.supermux.ui.settings.pages.NotificationsPage
+import dev.supermux.ui.settings.pages.rememberNotificationSettingsActions
 import dev.supermux.ui.settings.pages.CodingPage
 import dev.supermux.ui.settings.pages.GeneralPage
 import dev.supermux.ui.settings.pages.GlossaryPage
@@ -60,6 +65,11 @@ fun DesktopSettingsSection(
             anchor = place.anchor,
             onAnchorShown = scope.onAnchorShown,
         )
+        SettingsSection.Notifications -> NotificationsPage(
+            actions = rememberNotificationSettingsActions(host),
+            anchor = place.anchor,
+            onAnchorShown = scope.onAnchorShown,
+        )
         SettingsSection.KeyboardShortcuts -> KeyboardShortcutsPage(
             anchor = place.anchor,
             onAnchorShown = scope.onAnchorShown,
@@ -76,7 +86,9 @@ fun DesktopSettingsSection(
                     onOpenProvider = { scope.onOpen(SettingsPlace(SettingsSection.Providers, it)) },
                     anchor = place.anchor,
                     onAnchorShown = scope.onAnchorShown,
+                    onOpenImport = { scope.onOpen(SettingsPlace(SettingsSection.Providers, IMPORT_SUB)) },
                 )
+                IMPORT_SUB -> ImportSessionsPage(rememberImportSessionsActions(host), onBack = scope.onClose)
                 else -> ProviderDetailPage(agent, providers, agents, accounts, onBack = scope.onClose)
             }
         }

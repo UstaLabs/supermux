@@ -1,7 +1,7 @@
-import { createServer, Server, Socket } from "net"
+import { connect, createServer, Server, Socket } from "net"
 import { mkdirSync, chmodSync, existsSync, unlinkSync } from "fs"
 import { host } from "@supermux/platform"
-import { isFileEndpoint, legacyPipeEndpoint, localEndpoint } from "../local-endpoint"
+import { isFileEndpoint, legacyPipeEndpoint, localEndpoint, OPERATOR_ENDPOINT_ID } from "../local-endpoint"
 import { encodeFrame, decodeFrames } from "../../shared/frame-codec"
 import { makeLogger } from "../../shared/log"
 import { TickGap } from "../power/wake"
@@ -9,6 +9,24 @@ import { parseSocketFrame, type OrchestrationFrame, type OutboundFrame, type Reg
 import { files } from "@supermux/platform"
 
 const log = makeLogger("socket-server")
+
+/** Is a broker already serving sockets dir `socketsDir`? Its operator socket answers there. */
+export async function socketsDirInUse(socketsDir: string): Promise<boolean> {
+  const endpoint = localEndpoint(OPERATOR_ENDPOINT_ID, { socketsDir })
+  // Probed by connecting, never by stat: Windows can't stat an AF_UNIX socket file.
+  return isFileEndpoint(endpoint) && await answers(endpoint)
+}
+
+/** Does a server answer at socket file `endpoint`? (A file left by a broker that exited refuses.) */
+export function answers(endpoint: string, timeoutMs = 1000): Promise<boolean> {
+  return new Promise((res) => {
+    const s = connect(endpoint)
+    const done = (ok: boolean) => { clearTimeout(t); s.destroy(); res(ok) }
+    const t = setTimeout(() => done(false), timeoutMs)
+    s.once("connect", () => done(true))
+    s.once("error", () => done(false))
+  })
+}
 
 export type RegisterReply = { name: string; session_id: string; council_member?: boolean; tools?: ShimTool[] }
 export type OpResult = { ok: boolean; value?: unknown; error?: string }
@@ -86,6 +104,16 @@ export async function startSocketServer(opts: {
   peerAuth?: PeerAuth
   /** Also serve each session's pre-#156 Windows named pipe (default: on Windows). */
   serveLegacyPipe?: boolean
+  /**
+   * #156: the operator socket, <sockets>/operator.sock: `supermux` from outside any session (a timer, a script) acts as
+   * the machine's owner. Every connection is checked (always enforced: nothing older uses it).
+   */
+  operator?: {
+    check: (socket: Socket) => Promise<{ ok: boolean; why?: string; peer?: { pid: number; uid: number | null } | null }>
+    handle: (op: OrchestrationFrame["op"], peer: { pid: number; uid: number | null }) => Promise<OpResult>
+  }
+  /** How often the broker checks that the operator socket file is still its own (tests make it short). */
+  operatorHealMs?: number
 }): Promise<SocketServer> {
   files.mkdirPrivate(opts.socketsDir)
   // #156: Windows moved from named pipes to AF_UNIX files. Agents (and their shims) started before keep reconnecting to
@@ -167,7 +195,7 @@ export async function startSocketServer(opts: {
         }
         if (!v.ok) {
           // Not this session's process: no liveness, no registration, every op refused with the reason.
-          if (m.kind === "outbound" || m.kind === "orchestration") socket.write(encodeFrame({ kind: "result", call_id: m.call_id, ok: false, error: `not allowed: ${"why" in v ? v.why : "not part of this session"}. Run supermux from your own session's shell.` }))
+          if (m.kind === "outbound" || m.kind === "orchestration") socket.write(encodeFrame({ kind: "result", call_id: m.call_id, ok: false, error: `not allowed: ${"why" in v ? v.why : "not part of this session"}. From inside a session, run supermux from that session's own shell; from outside any session (a timer, a script), run it WITHOUT MUX_SESSION_ID: it then acts as you.` }))
           else if (m.kind === "register") socket.end()
           continue
         }
@@ -235,6 +263,74 @@ export async function startSocketServer(opts: {
     socket.on("error", (e) => log.warn("socket_error", { session_id, err: e.message }))
   }
 
+  // #156: the operator socket (one, bound at start). A broker started inside a session inherits its MUX_SOCKETS_DIR, so
+  // it shares this file with the live broker: it must never take the file from a broker that answers there (seen
+  // 2026-11-22: a short-lived one unlinked and re-bound it, exited, and left the live broker listening on a path nobody
+  // could reach, so the timers' `supermux msg` failed). And the live broker binds again when its file is gone or
+  // replaced and nothing answers there.
+  let operatorServer: Server | undefined
+  let healTimer: ReturnType<typeof setInterval> | undefined
+  if (opts.operator) {
+    const operator = opts.operator
+    const endpoint = localEndpoint(OPERATOR_ENDPOINT_ID, { socketsDir: opts.socketsDir })
+    const file = isFileEndpoint(endpoint)
+    const serve = () => createServer((socket) => {
+      // Checked on the first frame, so a bare connect (the heal's own probe) costs nothing.
+      let verdict: ReturnType<typeof operator.check> | undefined
+      let buf: Buffer = Buffer.alloc(0)
+      socket.on("data", async (chunk: Buffer) => {
+        buf = Buffer.concat([buf, chunk])
+        const { messages, rest } = decodeFrames(buf)
+        buf = rest
+        verdict ??= operator.check(socket).catch((err: unknown) => ({ ok: false, why: `the check failed: ${err instanceof Error ? err.message : String(err)}`, peer: null }))
+        const v = await verdict
+        if (!v.ok) log.warn("operator_denied", { pid: v.peer?.pid, uid: v.peer?.uid, why: v.why })
+        for (const raw of messages) {
+          let m: SocketFrame
+          try { m = parseSocketFrame(raw) } catch { continue }
+          if (m.kind !== "outbound" && m.kind !== "orchestration") { if (m.kind === "register") socket.end(); continue }
+          const r: OpResult = v.ok && v.peer ? await operator.handle(m.op, v.peer) : { ok: false, error: `not allowed: ${v.why ?? "unknown caller"}` }
+          socket.write(encodeFrame({ kind: "result", call_id: m.call_id, ...r }))
+        }
+      })
+      socket.on("error", () => {})
+    })
+    const listen = async (): Promise<boolean> => {
+      if (file) {
+        if (await answers(endpoint)) { log.warn("operator_socket_in_use", { endpoint }); return false }
+        try { unlinkSync(endpoint) } catch { /* none left behind */ }
+      }
+      const srv = serve()
+      await new Promise<void>((res, rej) => {
+        srv.once("error", rej)
+        srv.listen(endpoint, () => { if (file) files.makePrivate(endpoint); res() })
+      })
+      operatorServer = srv
+      return true
+    }
+    await listen()
+    // The heal: connect to the file (never stat it: Windows can't stat an AF_UNIX socket file, EACCES). Nothing answers
+    // (the file is gone, or left by a broker that exited): bind again. Something answers (this broker, or another live
+    // one that took it): leave it.
+    if (file) {
+      let healing = false
+      healTimer = setInterval(async () => {
+        if (healing) return
+        healing = true
+        try {
+          if (await answers(endpoint)) return
+          const old = operatorServer
+          operatorServer = undefined
+          if (old) await new Promise<void>((r) => old.close(() => r()))
+          if (await listen()) log.warn("operator_socket_rebound", { endpoint })
+        } catch (e) {
+          log.warn("operator_socket_rebind_failed", { endpoint, err: e instanceof Error ? e.message : String(e) })
+        } finally { healing = false }
+      }, opts.operatorHealMs ?? 30_000)
+      healTimer.unref?.()
+    }
+  }
+
   // Broker side does not pre-bind: a session_id is bound when broker spawns
   // that session. Outer code calls `bind(session_id)` before launching the agent.
   async function ensureBound(session_id: string): Promise<void> {
@@ -259,8 +355,9 @@ export async function startSocketServer(opts: {
       await ensureBound(session_id)
     },
     async close() {
+      if (healTimer) clearInterval(healTimer)
       for (const set of conns.values()) for (const s of set) s.destroy()
-      for (const srv of [...servers.values(), ...legacyServers.values()]) await new Promise<void>(r => srv.close(() => r()))
+      for (const srv of [...servers.values(), ...legacyServers.values(), ...(operatorServer ? [operatorServer] : [])]) await new Promise<void>(r => srv.close(() => r()))
       conns.clear()
       servers.clear()
       legacyServers.clear()

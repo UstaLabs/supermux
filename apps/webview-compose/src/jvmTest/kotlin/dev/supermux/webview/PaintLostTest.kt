@@ -14,7 +14,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.dp
 import dev.supermux.webview.engine.EngineEvent
 import dev.supermux.webview.engine.WebEngine
@@ -42,7 +41,7 @@ class PaintLostTest {
     private fun ComposeUiTest.waitFor(what: String, condition: () -> Boolean) =
         waitUntil(conditionDescription = what, timeoutMillis = TIMEOUT, condition = condition)
 
-    @Test fun aLostPaintBringsThePlaceholderBackUntilTheNextFirstPaint() = runComposeUiTest {
+    @Test fun aLostPaintBringsThePlaceholderBackUntilTheNextFirstPaint() = runWebViewTest {
         val factory = FakeWebEngineFactory(behavior = FakeEngineBehavior(paintsOnLoad = false))
         val runtime = testRuntime(factory)
         val state = WebViewState(WebContent.Url("https://example.test/"))
@@ -73,7 +72,7 @@ class PaintLostTest {
      * stored since the view came on screen without it (the cache had let it go, and another view of the page took it
      * again). It shows its placeholder only when there is none.
      */
-    @Test fun aViewOnScreenWhosePageIsLostIsCoveredByItsSnapshotAgain() = runComposeUiTest {
+    @Test fun aViewOnScreenWhosePageIsLostIsCoveredByItsSnapshotAgain() = runWebViewTest {
         val factory = FakeWebEngineFactory()
         val runtime = testRuntime(factory)
         val page = WebContent.Html("<p>shown twice</p>", WebOrigin("twice"))
@@ -137,7 +136,7 @@ class PaintLostTest {
      * shows: the adopting view snapshots it once it settles, as after any first paint. Taken for the replay, a page
      * whose snapshot was fresh when it was parked would keep that snapshot, of a page that is gone, as its cover.
      */
-    @Test fun aPageLostWhileParkedIsSnapshottedAgainOnceItPaints() = runComposeUiTest {
+    @Test fun aPageLostWhileParkedIsSnapshottedAgainOnceItPaints() = runWebViewTest {
         val fakes = FakeWebEngineFactory()
         val engines = mutableListOf<LostPage>()
         val runtime = testRuntime(
@@ -188,7 +187,7 @@ class PaintLostTest {
      * state the page saved when its view left, as a restored page is. (A live page adopted as it is never is: it is newer
      * than anything saved of it. The state waits for what the replay shows.)
      */
-    @Test fun aPageLostWhileParkedIsGivenItsSavedStateWhenItLoadsAfresh() = runComposeUiTest {
+    @Test fun aPageLostWhileParkedIsGivenItsSavedStateWhenItLoadsAfresh() = runWebViewTest {
         val fakes = FakeWebEngineFactory(behavior = FakeEngineBehavior(pageState = JsonPrimitive("when it left")))
         val engines = mutableListOf<LostPage>()
         val runtime = testRuntime(

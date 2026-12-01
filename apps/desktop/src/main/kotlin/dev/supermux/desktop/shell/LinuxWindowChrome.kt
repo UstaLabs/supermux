@@ -11,7 +11,8 @@
 //   - move: a drag anywhere on the top band but a hole (a button, a tab row, a seam — see
 //     BandWindowDrag.kt) starts a WM move via `JBR.getWindowMove()`, so snapping and tiling work
 //   - resize: thin edge handles start a WM resize via `_NET_WM_MOVERESIZE` (X11MoveResize.kt)
-//   - double-click on the band's empty chrome maximises / restores; minimise and close are our buttons
+//   - double-click on the band's empty chrome does the desktop's double-click action (maximise /
+//     restore by default: TitleBarDoubleClick.kt); minimise and close are our buttons
 //
 // The custom chrome engages only when every piece is there ([LinuxWindowChrome.detect]); otherwise
 // the window keeps the system frame and nothing changes. SUPERMUX_SYSTEM_TITLEBAR=1 forces that.
@@ -293,7 +294,8 @@ private class BandDragListener(
         val sy = t?.scaleY ?: 1.0
         val p = Offset((e.x * sx).toFloat(), (e.y * sy).toFloat())
         when (bandPressAction(e.clickCount, bandGrab(e.button, p, LinuxTitleBarHeight, sy, regions))) {
-            BandPress.ToggleMaximise -> WindowControlActions.toggleMaximise(target)
+            // The desktop's own double-click setting (GNOME / KDE), maximise / restore when unread.
+            BandPress.ToggleMaximise -> (window as? Frame)?.let(TitleBarDoubleClick::perform) ?: WindowControlActions.toggleMaximise(target)
             BandPress.ArmDrag -> pressAt = e.point
             BandPress.Ignore -> Unit
         }

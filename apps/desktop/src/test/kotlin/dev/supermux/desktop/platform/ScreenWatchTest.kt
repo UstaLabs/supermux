@@ -1,5 +1,7 @@
 package dev.supermux.desktop.platform
 
+import com.sun.jna.Memory
+import com.sun.jna.Structure
 import org.junit.Assume.assumeTrue
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -56,6 +58,47 @@ class ScreenWatchTest {
         assertEquals(true, windowsSessionLocked(0))
         assertEquals(false, windowsSessionLocked(1))
         assertNull(windowsSessionLocked(-1))
+    }
+
+    /** WTSINFOEX_LEVEL1_W up to its first LARGE_INTEGER, which is what sets the struct's 8-byte alignment. */
+    @Structure.FieldOrder("SessionId", "SessionState", "SessionFlags", "WinStationName", "UserName", "DomainName", "LogonTime")
+    class WtsInfoExLevel1 : Structure() {
+        @JvmField var SessionId = 0
+        @JvmField var SessionState = 0
+        @JvmField var SessionFlags = 0
+        @JvmField var WinStationName = ShortArray(33) // WCHAR[WINSTATIONNAME_LENGTH + 1]
+        @JvmField var UserName = ShortArray(21) // WCHAR[USERNAME_LENGTH + 1]
+        @JvmField var DomainName = ShortArray(18) // WCHAR[DOMAIN_LENGTH + 1]
+        @JvmField var LogonTime = 0L // LARGE_INTEGER
+    }
+
+    @Structure.FieldOrder("Level", "Data")
+    class WtsInfoExW : Structure() {
+        @JvmField var Level = 0
+        @JvmField var Data = WtsInfoExLevel1()
+        fun offsetOf(field: String) = fieldOffset(field).toLong()
+    }
+
+    // #170 (GitHub #85): the probe read SessionFlags at 12, which is SessionState. WTSActive (0) there
+    // read as "locked", so an unlocked, focused Windows window counted as nobody looking and every
+    // reply raised a toast. The level-1 struct's LARGE_INTEGERs make it start at 8, not 4.
+    @Test fun windowsSessionFlagsAreReadWhereWtsInfoExKeepsThem() {
+        val data = WtsInfoExW().offsetOf("Data")
+        assertEquals(8L, data)
+        assertEquals(data + 8, WTSINFOEX_SESSION_FLAGS_OFFSET)
+    }
+
+    @Test fun anActiveUnlockedWindowsSessionIsNotLocked() {
+        val info = Memory(WtsInfoExW().size().toLong()).apply {
+            clear()
+            setInt(0, 1) // Level 1
+            setInt(8, 1) // SessionId
+            setInt(12, 0) // SessionState = WTSActive
+            setInt(16, 1) // SessionFlags = WTS_SESSIONSTATE_UNLOCK
+        }
+        assertEquals(false, windowsSessionLockedIn(info))
+        info.setInt(16, 0) // WTS_SESSIONSTATE_LOCK
+        assertEquals(true, windowsSessionLockedIn(info))
     }
 
     // GUID_CONSOLE_DISPLAY_STATE's data byte: 0 off, 1 on, 2 dimmed. A dimmed display still shows.

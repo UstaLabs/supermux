@@ -73,7 +73,7 @@ export type SessionRecord = {
   created_by?: string
 }
 
-export type SessionSourceKind = "new" | "existing" | "pr" | "local" | "reuse"
+export type SessionSourceKind = "new" | "existing" | "pr" | "local" | "reuse" | "imported"
 
 export type TmuxRef = {
   tmux_target?: string

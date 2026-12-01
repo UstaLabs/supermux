@@ -59,18 +59,16 @@ fun effortSpeedometerParams(current: String?, levels: List<ReasoningLevel>): Pai
 }
 
 /**
- * The effective level for a new session given a possibly-stale/absent stored
- * choice: keep the stored value when it's still offered, otherwise pick the
- * default — High when available (a deliberately lighter default than the
- * broker's own "highest"), else the highest level on offer. null when there are
- * no levels to pick. Uses [sortEffortLevelsLowToHigh] so reverse broker order
- * still defaults correctly.
+ * The level a new session starts with: the user's last pick ([stored]) when this agent/model offers it, else the
+ * nearest offered level BELOW it (never above), else the lowest offered. null when nothing was ever picked, or there
+ * are no levels: the session then names no effort and the agent runs at its own default. Never a hidden "high" or
+ * "max" default (#161: an unset Claude session ran at max, 2.24x the usage). Mirrors the broker's fitReasoningLevel.
  */
 fun resolveReasoningLevel(levels: List<ReasoningLevel>, stored: String?): String? {
-    if (levels.isEmpty()) return null
+    if (levels.isEmpty() || stored.isNullOrBlank()) return null
     val ordered = sortEffortLevelsLowToHigh(levels)
-    val ids = ordered.map { it.id }
-    if (stored != null && ids.contains(stored)) return stored
-    if (ids.contains("high")) return "high"
-    return ids.last() // highest after low→high sort
+    if (ordered.any { it.id == stored }) return stored
+    if (stored !in EFFORT_RANK_LOW_TO_HIGH) return ordered.first().id // can't place it: the lightest, never the heaviest
+    val want = effortRank(stored)
+    return (ordered.lastOrNull { effortRank(it.id) <= want } ?: ordered.first()).id
 }

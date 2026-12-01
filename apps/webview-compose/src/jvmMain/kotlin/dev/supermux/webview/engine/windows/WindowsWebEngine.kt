@@ -69,8 +69,12 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import dev.supermux.webview.WebCookie
+import dev.supermux.webview.engine.cdpClearStorageParams
 import dev.supermux.webview.engine.cdpCookieSet
+import dev.supermux.webview.engine.cdpCookiesToDelete
+import dev.supermux.webview.engine.cdpGetCookiesParams
 import dev.supermux.webview.engine.cdpSetCookieParams
+import dev.supermux.webview.engine.hostsOf
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -913,10 +917,11 @@ internal class WindowsWebEngine(
     /** Where surfaces are, for WebView2 (SurfaceWindows); tests set a fake. */
     internal var windows: SurfaceWindows = AwtSurfaceWindows
 
-    private var placement = BoundsDebouncer(WinDefaults.SIZE_SETTLE_NANOS)
-    private var placedAt: SurfaceWindows.Placement? = null
+    /** The surface's rectangle in its window's Compose root, in pixels, as WebView2 last got it. */
+    private data class Bounds(val x: Int, val y: Int, val width: Int, val height: Int)
 
-    internal val placementPending: Boolean get() = placement.hasPending
+    private var appliedBounds: Bounds? = null
+    private var placedAt: SurfaceWindows.Placement? = null
 
     internal fun onSurfaceAttached(attached: Boolean) {
         val before = surfaces
@@ -927,32 +932,27 @@ internal class WindowsWebEngine(
             // No surface shows the page: the parking window is its parent until one does.
             if (!pageClosed) page.unplace()
             placedAt = null
-            placement = BoundsDebouncer(WinDefaults.SIZE_SETTLE_NANOS)
+            appliedBounds = null
         }
         if (surfaces > 0) startHeartbeat() else stopHeartbeat()
     }
 
     /**
-     * The surface is at ([x], [y]) in its window's Compose root, [width] × [height] pixels: moves go to WebView2 at once,
-     * sizes once they settle (C9), and a new window or scale at once (another monitor, L26).
+     * The surface is at ([x], [y]) in its window's Compose root, [width] × [height] pixels: WebView2 gets it at once, a
+     * move, a new size, a new window or scale (another monitor, L26) alike. A size too: a window resized by a drag has
+     * its page laid out again at every step, in step with it (#164), as a browser's is, where waiting for the size to
+     * settle (C9) left the page at its old size for the whole drag, and jumping to the new one after it.
      */
-    internal fun onSurfacePlaced(window: java.awt.Window?, x: Int, y: Int, width: Int, height: Int, now: Long = System.nanoTime()) {
+    internal fun onSurfacePlaced(window: java.awt.Window?, x: Int, y: Int, width: Int, height: Int) {
         if (pageClosed || width <= 0 || height <= 0) return
         val where = windows.of(window) ?: return
         val moved = placedAt?.let { it.frame != where.frame || it.canvas != where.canvas || it.scale != where.scale } ?: true
         placedAt = where
-        if (moved) placement = BoundsDebouncer(WinDefaults.SIZE_SETTLE_NANOS)
-        placement.update(BoundsDebouncer.Rect(x, y, width, height), now)?.let(::applyPlacement)
-    }
-
-    internal fun settlePlacement(now: Long) {
-        if (!pageClosed) placement.poll(now)?.let(::applyPlacement)
-    }
-
-    private fun applyPlacement(rect: BoundsDebouncer.Rect) {
-        val where = placedAt ?: return
-        page.place(where.frame, where.canvas, rect.x, rect.y, rect.width, rect.height, where.scale)
-        onSurfacePlacedForTests(rect.width, rect.height)
+        val bounds = Bounds(x, y, width, height)
+        if (!moved && bounds == appliedBounds) return
+        appliedBounds = bounds
+        page.place(where.frame, where.canvas, x, y, width, height, where.scale)
+        onSurfacePlacedForTests(width, height)
     }
 
     /** The window moved: WebView2's popups and IME window follow, and the capture its monitor's adapter (D24). */
@@ -1053,6 +1053,28 @@ internal class WindowsWebEngine(
         val params = cdpSetCookieParams(cookie, System.currentTimeMillis() / 1000) ?: return false
         val result = call(EVAL_MILLIS) { page.devtools(it, "Network.setCookie", params) } ?: return false
         return result.ok && cdpCookieSet(result.json)
+    }
+
+    /**
+     * From the page's profile, through the DevTools protocol: [origins]' cookies by name (a parent domain's stay:
+     * another site's login), their storage per origin, and the HTTP cache whole (WebView2 can't clear it per origin,
+     * and it is only a cache).
+     */
+    override suspend fun clearSiteData(origins: Set<String>): Boolean {
+        if (released || crashed) return false
+        val hosts = hostsOf(origins).toSet()
+        val found = call(EVAL_MILLIS) { page.devtools(it, "Network.getCookies", cdpGetCookiesParams(origins)) } ?: return false
+        if (!found.ok) return false
+        for (params in cdpCookiesToDelete(found.json, hosts)) {
+            val deleted = call(EVAL_MILLIS) { page.devtools(it, "Network.deleteCookies", params) } ?: return false
+            if (!deleted.ok) return false
+        }
+        for (origin in origins) {
+            val cleared = call(EVAL_MILLIS) { page.devtools(it, "Storage.clearDataForOrigin", cdpClearStorageParams(origin)) } ?: return false
+            if (!cleared.ok) return false
+        }
+        val cache = call(EVAL_MILLIS) { page.devtools(it, "Network.clearBrowserCache", "{}") } ?: return false
+        return cache.ok
     }
 
     /** The app's shortcuts while the page has the keyboard: offered to Compose first (D15). */

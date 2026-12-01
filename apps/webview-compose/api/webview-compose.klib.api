@@ -184,6 +184,7 @@ abstract interface dev.supermux.webview.engine/WebEngine { // dev.supermux.webvi
     open fun requestFocus() // dev.supermux.webview.engine/WebEngine.requestFocus|requestFocus(){}[0]
     open fun setVisible(kotlin/Boolean) // dev.supermux.webview.engine/WebEngine.setVisible|setVisible(kotlin.Boolean){}[0]
     open fun setZoom(kotlin/Float): kotlin/Boolean // dev.supermux.webview.engine/WebEngine.setZoom|setZoom(kotlin.Float){}[0]
+    open suspend fun clearSiteData(kotlin.collections/Set<kotlin/String>): kotlin/Boolean // dev.supermux.webview.engine/WebEngine.clearSiteData|clearSiteData(kotlin.collections.Set<kotlin.String>){}[0]
     open suspend fun find(kotlin/String, kotlin/Boolean): dev.supermux.webview/FindResult? // dev.supermux.webview.engine/WebEngine.find|find(kotlin.String;kotlin.Boolean){}[0]
     open suspend fun setCookie(dev.supermux.webview/WebCookie): kotlin/Boolean // dev.supermux.webview.engine/WebEngine.setCookie|setCookie(dev.supermux.webview.WebCookie){}[0]
 }
@@ -429,6 +430,12 @@ sealed interface dev.supermux.webview/Activation { // dev.supermux.webview/Activ
         final fun equals(kotlin/Any?): kotlin/Boolean // dev.supermux.webview/Activation.OnInteraction.equals|equals(kotlin.Any?){}[0]
         final fun hashCode(): kotlin/Int // dev.supermux.webview/Activation.OnInteraction.hashCode|hashCode(){}[0]
         final fun toString(): kotlin/String // dev.supermux.webview/Activation.OnInteraction.toString|toString(){}[0]
+    }
+
+    final object Preload : dev.supermux.webview/Activation { // dev.supermux.webview/Activation.Preload|null[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // dev.supermux.webview/Activation.Preload.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // dev.supermux.webview/Activation.Preload.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // dev.supermux.webview/Activation.Preload.toString|toString(){}[0]
     }
 }
 
@@ -1171,6 +1178,8 @@ final class dev.supermux.webview.runtime/WebViewRuntime { // dev.supermux.webvie
     final fun onBackgroundTrim() // dev.supermux.webview.runtime/WebViewRuntime.onBackgroundTrim|onBackgroundTrim(){}[0]
     final fun onMemoryPressure() // dev.supermux.webview.runtime/WebViewRuntime.onMemoryPressure|onMemoryPressure(){}[0]
     final fun onMemoryRecovered() // dev.supermux.webview.runtime/WebViewRuntime.onMemoryRecovered|onMemoryRecovered(){}[0]
+    final suspend fun clearSiteData(dev.supermux.webview/WebProfile, kotlin.collections/Set<kotlin/String>): kotlin/Boolean // dev.supermux.webview.runtime/WebViewRuntime.clearSiteData|clearSiteData(dev.supermux.webview.WebProfile;kotlin.collections.Set<kotlin.String>){}[0]
+    final suspend fun prewarm(dev.supermux.webview/WebProfile, kotlin/Boolean = ...) // dev.supermux.webview.runtime/WebViewRuntime.prewarm|prewarm(dev.supermux.webview.WebProfile;kotlin.Boolean){}[0]
 
     final object Companion { // dev.supermux.webview.runtime/WebViewRuntime.Companion|null[0]
         final val Default // dev.supermux.webview.runtime/WebViewRuntime.Companion.Default|{}Default[0]
@@ -1613,6 +1622,7 @@ final val dev.supermux.webview/LocalWebSurfaceHints // dev.supermux.webview/Loca
     final fun <get-LocalWebSurfaceHints>(): androidx.compose.runtime/ProvidableCompositionLocal<dev.supermux.webview/WebSurfaceHints> // dev.supermux.webview/LocalWebSurfaceHints.<get-LocalWebSurfaceHints>|<get-LocalWebSurfaceHints>(){}[0]
 final val dev.supermux.webview/dev_supermux_webview_Activation_Eager$stableprop // dev.supermux.webview/dev_supermux_webview_Activation_Eager$stableprop|#static{}dev_supermux_webview_Activation_Eager$stableprop[0]
 final val dev.supermux.webview/dev_supermux_webview_Activation_OnInteraction$stableprop // dev.supermux.webview/dev_supermux_webview_Activation_OnInteraction$stableprop|#static{}dev_supermux_webview_Activation_OnInteraction$stableprop[0]
+final val dev.supermux.webview/dev_supermux_webview_Activation_Preload$stableprop // dev.supermux.webview/dev_supermux_webview_Activation_Preload$stableprop|#static{}dev_supermux_webview_Activation_Preload$stableprop[0]
 final val dev.supermux.webview/dev_supermux_webview_Activation_WhenVisible$stableprop // dev.supermux.webview/dev_supermux_webview_Activation_WhenVisible$stableprop|#static{}dev_supermux_webview_Activation_WhenVisible$stableprop[0]
 final val dev.supermux.webview/dev_supermux_webview_ConsoleMessage$stableprop // dev.supermux.webview/dev_supermux_webview_ConsoleMessage$stableprop|#static{}dev_supermux_webview_ConsoleMessage$stableprop[0]
 final val dev.supermux.webview/dev_supermux_webview_DeviceEmulation$stableprop // dev.supermux.webview/dev_supermux_webview_DeviceEmulation$stableprop|#static{}dev_supermux_webview_DeviceEmulation$stableprop[0]
@@ -1750,6 +1760,7 @@ final fun dev.supermux.webview/WebView(dev.supermux.webview/WebViewState, androi
 final fun dev.supermux.webview/defaultNavigationDecision(dev.supermux.webview/NavigationRequest, dev.supermux.webview/WebContent): dev.supermux.webview/NavigationDecision // dev.supermux.webview/defaultNavigationDecision|defaultNavigationDecision(dev.supermux.webview.NavigationRequest;dev.supermux.webview.WebContent){}[0]
 final fun dev.supermux.webview/dev_supermux_webview_Activation_Eager$stableprop_getter(): kotlin/Int // dev.supermux.webview/dev_supermux_webview_Activation_Eager$stableprop_getter|dev_supermux_webview_Activation_Eager$stableprop_getter(){}[0]
 final fun dev.supermux.webview/dev_supermux_webview_Activation_OnInteraction$stableprop_getter(): kotlin/Int // dev.supermux.webview/dev_supermux_webview_Activation_OnInteraction$stableprop_getter|dev_supermux_webview_Activation_OnInteraction$stableprop_getter(){}[0]
+final fun dev.supermux.webview/dev_supermux_webview_Activation_Preload$stableprop_getter(): kotlin/Int // dev.supermux.webview/dev_supermux_webview_Activation_Preload$stableprop_getter|dev_supermux_webview_Activation_Preload$stableprop_getter(){}[0]
 final fun dev.supermux.webview/dev_supermux_webview_Activation_WhenVisible$stableprop_getter(): kotlin/Int // dev.supermux.webview/dev_supermux_webview_Activation_WhenVisible$stableprop_getter|dev_supermux_webview_Activation_WhenVisible$stableprop_getter(){}[0]
 final fun dev.supermux.webview/dev_supermux_webview_ConsoleMessage$stableprop_getter(): kotlin/Int // dev.supermux.webview/dev_supermux_webview_ConsoleMessage$stableprop_getter|dev_supermux_webview_ConsoleMessage$stableprop_getter(){}[0]
 final fun dev.supermux.webview/dev_supermux_webview_DeviceEmulation$stableprop_getter(): kotlin/Int // dev.supermux.webview/dev_supermux_webview_DeviceEmulation$stableprop_getter|dev_supermux_webview_DeviceEmulation$stableprop_getter(){}[0]

@@ -65,6 +65,7 @@ class SetupWizardScreenTest {
         statuses: List<AgentInstallStatus> = authedAgent,
         onFinish: suspend () -> Boolean = { true },
         onCreateFirstSession: () -> Unit = {},
+        onImportSessions: (() -> Unit)? = null,
         devicesActions: DevicesSettingsActions = devices(),
         agentsActions: AgentSettingsActions = agents(statuses),
         content: @Composable () -> Unit = {
@@ -74,6 +75,7 @@ class SetupWizardScreenTest {
                 devices = devicesActions,
                 onFinish = onFinish,
                 onCreateFirstSession = onCreateFirstSession,
+                onImportSessions = onImportSessions,
                 // The app scope the host must supply: nothing here cancels it when the wizard goes.
                 scope = remember { CoroutineScope(Dispatchers.Unconfined) },
             )
@@ -297,5 +299,22 @@ class SetupWizardScreenTest {
         eventually { onNodeWithTag("setup_done_error").assertIsDisplayed() }
         onNodeWithText("Step 5 of 5 — Done").assertIsDisplayed()
         assertEquals(0, created.get())
+    }
+
+    @Test fun done_offers_bringing_in_existing_sessions_after_finishing() = runComposeUiTest {
+        val order = CopyOnWriteArrayList<String>()
+        wizard(onFinish = { order.add("finish"); true }, onCreateFirstSession = { order.add("create") }, onImportSessions = { order.add("import") })
+        advanceTo(4)
+        eventually { onNodeWithText("Bring in sessions you already have").assertIsDisplayed() }
+        onNodeWithTag("setup_import_sessions").performClick()
+        eventually { assertTrue(order.size == 2) }
+        assertEquals(listOf("finish", "import"), order.toList())
+    }
+
+    @Test fun no_import_button_without_a_place_to_import() = runComposeUiTest {
+        wizard()
+        advanceTo(4)
+        eventually { onNodeWithTag("setup_done").assertIsDisplayed() }
+        onNodeWithTag("setup_import_sessions").assertDoesNotExist()
     }
 }

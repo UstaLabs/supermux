@@ -13,6 +13,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.requiredSize
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -34,6 +36,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.IntOffset
 import dev.supermux.webview.Activation
 import dev.supermux.webview.DarkMode
 import dev.supermux.webview.WebContent
@@ -92,6 +95,7 @@ hostBridge.handle('state', function () {
 <body><input id="field" autocomplete="off" spellcheck="false"><script>
 var keys = '';
 document.addEventListener('keydown', function (e) {
+  if (e.key === 'Escape') { keys += '<esc>'; return; }
   if (!e.metaKey) return;
   var k = e.key.toLowerCase();
   keys += k;
@@ -101,6 +105,15 @@ hostBridge.handle('state', function () {
   var f = document.getElementById('field');
   return { presses: 0, value: f.value, focused: document.activeElement === f, keys: keys };
 });
+</script></body></html>""",
+    )
+
+    /** Records each load and visibility change, as an applet that refreshes its data when shown would hear them. */
+    private val VISIBILITY_PAGE = WebContent.Html(
+        """<!doctype html><html><head><title>visibility</title></head><body style="background:#e8f0fe"><script>
+var loads = 1, seen = [document.visibilityState];
+document.addEventListener('visibilitychange', function () { seen.push(document.visibilityState); });
+hostBridge.handle('state', function () { return { loads: loads, seen: seen.join(',') }; });
 </script></body></html>""",
     )
 
@@ -265,6 +278,41 @@ button{display:block;width:100%;height:15vh;margin-top:8vh}</style></head>
         start()
     }
 
+    /**
+     * A page with two looping autoplay videos of [TINY_VIDEO_MP4], served with byte ranges as WebKit wants: one muted,
+     * one with sound. Its title says which play.
+     */
+    private fun autoplayServer(): HttpServer = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0).apply {
+        createContext("/") { exchange ->
+            if (exchange.requestURI.path == "/clip.mp4") {
+                val all = TINY_VIDEO_MP4
+                val range = Regex("bytes=(\\d+)-(\\d*)").find(exchange.requestHeaders.getFirst("Range").orEmpty())
+                exchange.responseHeaders.add("Content-Type", "video/mp4")
+                exchange.responseHeaders.add("Accept-Ranges", "bytes")
+                if (range != null) {
+                    val first = range.groupValues[1].toInt()
+                    val last = range.groupValues[2].toIntOrNull()?.coerceAtMost(all.size - 1) ?: (all.size - 1)
+                    exchange.responseHeaders.add("Content-Range", "bytes $first-$last/${all.size}")
+                    exchange.sendResponseHeaders(206, (last - first + 1).toLong())
+                    exchange.responseBody.use { it.write(all, first, last - first + 1) }
+                } else {
+                    exchange.sendResponseHeaders(200, all.size.toLong())
+                    exchange.responseBody.use { it.write(all) }
+                }
+                return@createContext
+            }
+            val body = """<!doctype html><title>autoplay</title><body>
+<video id=m src="clip.mp4" autoplay muted loop playsinline width=160></video>
+<video id=s src="clip.mp4" autoplay loop playsinline width=160></video>
+<script>setInterval(function(){var m=document.getElementById('m'),s=document.getElementById('s');
+document.title='muted='+(m.paused?'paused':'playing')+' sound='+(s.paused?'paused':'playing')},300)</script></body>""".toByteArray()
+            exchange.responseHeaders.add("Content-Type", "text/html")
+            exchange.sendResponseHeaders(200, body.size.toLong())
+            exchange.responseBody.use { it.write(body) }
+        }
+        start()
+    }
+
     val all: List<Check> = listOf(
         Check("mac-find-says-found-or-not") {
             val stage = Stage()
@@ -359,6 +407,30 @@ button{display:block;width:100%;height:15vh;margin-top:8vh}</style></head>
                 server.stop(0)
             }
         },
+        // #117: unpairing a host wipes what the shared profile keeps of it: its cookies (the applets' key) go, another
+        // site's login, a Browser tab's, stays.
+        Check("mac-clearing-a-sites-data-takes-its-cookies-and-keeps-another-sites-login") {
+            val server = cookieEcho()
+            try {
+                val profile = WebProfile.Named("checks-clear-${ProcessHandle.current().pid()}")
+                val stage = Stage(profile = profile)
+                withPage(stage) { _ ->
+                    val gone = "http://127.0.0.1:${server.address.port}"
+                    val other = "http://localhost:${server.address.port}"
+                    assertTrue(stage.state.navigator.setCookie(WebCookie(name = "cmux_preview", value = "key", url = "$gone/", secure = false)))
+                    assertTrue(stage.state.navigator.setCookie(WebCookie(name = "login", value = "keep", url = "$other/", secure = false)))
+                    assertTrue(stage.runtime.clearSiteData(profile, setOf(gone)), "the engine cleared the origin")
+                    stage.state.navigator.load("$gone/")
+                    waitFor("the gone host's echo") { stage.state.title?.startsWith("req=") == true && stage.state.url?.startsWith(gone) == true }
+                    assertTrue("cmux_preview" !in stage.state.title!!, "the host's key is gone: ${stage.state.title}")
+                    stage.state.navigator.load("$other/")
+                    waitFor("the other site's echo") { stage.state.url?.startsWith(other) == true && stage.state.title?.startsWith("req=") == true }
+                    assertTrue("login=keep" in stage.state.title!!, "the other site's login stays: ${stage.state.title}")
+                }
+            } finally {
+                server.stop(0)
+            }
+        },
         Check("mac-the-page-takes-its-presses-and-a-marked-overlay-its-own") {
             val stage = Stage()
             withPage(stage) { mac ->
@@ -436,6 +508,81 @@ button{display:block;width:100%;height:15vh;margin-top:8vh}</style></head>
                 }
             } finally {
                 java.awt.KeyboardFocusManager.getCurrentKeyboardFocusManager().removeKeyEventDispatcher(listener)
+            }
+        },
+        // A page's own Escape (close a panel, clear a search) as in a browser: the key reaches the page, from its field and
+        // from its body, and Compose doesn't take it on the way.
+        Check("mac-escape-reaches-the-page") {
+            val stage = Stage(content = KEYS_PAGE)
+            withPage(stage) { mac ->
+                val page = assertNotNull(stage.page)
+                suspend fun pageKeys() = pageState(stage)["keys"]!!.jsonPrimitive.content
+                pressAt(mac, page, 83f, 28f)
+                waitFor("the field focused") { pageState(stage)["focused"]!!.jsonPrimitive.boolean }
+                MacEngineTesting.escape(mac.window)
+                waitFor("Escape reaching the page from its field") { pageKeys().contains("<esc>") }
+                pressAt(mac, page, 300f, 250f)
+                waitFor("the field left") { !pageState(stage)["focused"]!!.jsonPrimitive.boolean }
+                MacEngineTesting.escape(mac.window)
+                waitFor("Escape reaching the page from its body") { pageKeys().split("<esc>").size == 3 }
+                assertEquals("", stage.text, "no key reached Compose's field")
+            }
+        },
+        // #117: a pinned applet preloads in a hidden view and its window takes the page over. The page is never
+        // reloaded for being shown, so the way an applet refreshes its data then is the page's own visibilitychange:
+        // it must hear hidden while preloaded and visible once a view on screen adopts it.
+        Check("mac-a-preloaded-page-hears-it-is-visible-when-shown") {
+            val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+            val runtime = WebViewRuntime(RuntimeConfig(maxLive = 2, maxIdle = 0, snapshotCacheBytes = 16L shl 20, scope = scope))
+            val state = WebViewState(VISIBILITY_PAGE)
+            var shown by mutableStateOf(false)
+            suspend fun pageState() = state.bridge.call("state") as JsonObject
+            compose {
+                ProvideWebViewRuntime(runtime) {
+                    if (shown) {
+                        WebView(state, Modifier.size(360.dp, 300.dp), settings = WebSettings(darkMode = DarkMode.Light), activation = Activation.Eager)
+                    } else {
+                        // Laid out at a page's size, far outside the window: live, never on screen.
+                        Box(Modifier.size(0.dp)) {
+                            WebView(
+                                state,
+                                Modifier.offset { IntOffset(-20_000, 0) }.requiredSize(360.dp, 300.dp),
+                                settings = WebSettings(darkMode = DarkMode.Light),
+                                activation = Activation.Preload,
+                            )
+                        }
+                    }
+                }
+            }
+            try {
+                waitFor("the preloaded page announced") { state.bridge.isReady }
+                assertEquals("hidden", pageState()["seen"]!!.jsonPrimitive.content, "a preloaded page is hidden")
+                shown = true
+                // The bridge reconnects to the view that took the page over: ask once it is back.
+                waitFor("the shown page hearing it is visible") {
+                    state.bridge.isReady && runCatching { pageState()["seen"]!!.jsonPrimitive.content }.getOrNull()?.endsWith("visible") == true
+                }
+                assertEquals(1, pageState()["loads"]!!.jsonPrimitive.int, "the page was taken over, not loaded again")
+            } finally {
+                compose(null)
+                runtime.clear()
+                delay(300)
+                scope.cancel()
+            }
+        },
+        // As in Safari and Chrome: a muted video plays by itself, one with sound waits for the user's gesture.
+        Check("mac-a-muted-video-autoplays-and-one-with-sound-waits") {
+            val server = autoplayServer()
+            try {
+                val stage = Stage(profile = WebProfile.Named("checks-autoplay"))
+                withPage(stage) { _ ->
+                    stage.state.navigator.load("http://127.0.0.1:${server.address.port}/")
+                    waitFor("the muted video playing", millis = 15_000) { stage.state.title?.startsWith("muted=playing") == true }
+                    delay(1_500)
+                    assertEquals("muted=playing sound=paused", stage.state.title, "the one with sound waits for a gesture")
+                }
+            } finally {
+                server.stop(0)
             }
         },
         Check("mac-focus-follows-the-press") {

@@ -42,6 +42,7 @@ internal interface PageGlue {
 
     /** Puts a cookie in the page's data store; answered by a Result, ok once it's stored. */
     fun setCookie(request: Long, cookie: WebCookie)
+    fun clearSiteData(request: Long, hosts: Array<String>)
 
     /** Runs [script] in the page's own world, or WebKit's default client world; a `RESULT` with its JSON. */
     fun evaluate(request: Long, script: String, pageWorld: Boolean)
@@ -101,10 +102,11 @@ internal interface PageGlue {
 
     /**
      * Puts the view at [slot], window pixels from the content's top-left, showing only its [visible] part (I2), at the
-     * window's backing [scale] (I3); [hidden] while the slot isn't placed. In a [window] whose views move with skiko's
-     * frames ([MacFrameSync]), it moves with the frame of the layout that placed it, else at AppKit's next commit.
+     * window's backing [scale] (I3); [hidden] while the slot isn't placed; [edges], the window's edges it reaches
+     * ([SlotEdges]), which a resize of the window moves it with at once (#164). In a [window] whose views move with
+     * skiko's frames ([MacFrameSync]), it moves with the frame of the layout that placed it, else at AppKit's next commit.
      */
-    fun place(window: Long, slot: Rect, visible: Rect, scale: Float, hidden: Boolean)
+    fun place(window: Long, slot: Rect, visible: Rect, scale: Float, hidden: Boolean, edges: Int = 0)
 
     /** What `hitTest:` gives the page (D1, D7). */
     fun setInput(region: InputRegion, density: Float, interactive: Boolean, shown: Boolean, wheelToPage: Boolean)
@@ -170,6 +172,7 @@ internal class NativePageGlue(override val token: Long, handle: Long) : PageGlue
             cookie.secure, cookie.httpOnly, cookie.sameSite, cookie.maxAgeSeconds ?: -1L,
         )
     }
+    override fun clearSiteData(request: Long, hosts: Array<String>) = live(Unit) { MacGlue.clearSiteData(it, request, hosts) }
     override fun evaluate(request: Long, script: String, pageWorld: Boolean) = live(Unit) { MacGlue.evaluate(it, request, script, pageWorld) }
     override fun deliver(body: String, json: String, target: String, eventName: String) =
         live(Unit) { MacGlue.deliver(it, body, json, target, eventName) }
@@ -202,8 +205,8 @@ internal class NativePageGlue(override val token: Long, handle: Long) : PageGlue
     override fun attach(window: Long) = live(Unit) { MacGlue.attach(it, window) }
     override fun detach(window: Long) = live(Unit) { MacGlue.detach(it, window) }
 
-    override fun place(window: Long, slot: Rect, visible: Rect, scale: Float, hidden: Boolean) = live(Unit) {
-        MacGlue.place(it, window, slot.left, slot.top, slot.width, slot.height, visible.left, visible.top, visible.width, visible.height, scale, hidden)
+    override fun place(window: Long, slot: Rect, visible: Rect, scale: Float, hidden: Boolean, edges: Int) = live(Unit) {
+        MacGlue.place(it, window, slot.left, slot.top, slot.width, slot.height, visible.left, visible.top, visible.width, visible.height, scale, hidden, edges)
     }
 
     override fun setInput(region: InputRegion, density: Float, interactive: Boolean, shown: Boolean, wheelToPage: Boolean) =

@@ -27,6 +27,7 @@ import { ProjectImages } from "./core/project/images"
 import { propagateSessionRename } from "./core/workspace/name"
 import { makeReadAdvancer } from "./core/session-manager/read-status"
 import { AppletService } from "./core/applets/service"
+import { createWidgetPusher } from "./core/applets/widget-push"
 import { handleAppletOp } from "./core/applets/ops"
 import { ProxyLivenessMonitor, type ProxyStatus } from "./core/proxy/liveness"
 import { exposedLinksPublicUrl, hostRelayUrl } from "./core/relay/public-url"
@@ -46,7 +47,7 @@ function proxyWsPayload(entry: ProxyEntry, status: ProxyStatus = "unknown") {
   }
 }
 
-import { startSocketServer } from "./core/session-manager/socket-server"
+import { socketsDirInUse, startSocketServer } from "./core/session-manager/socket-server"
 import { createSupervisor, isDraftSession, reconcileOnStartup } from "./core/session-manager/supervisor"
 import { claimBroker } from "./core/session-manager/broker-instance"
 import { writeStopToken } from "./core/session-manager/stop-token"
@@ -55,11 +56,18 @@ import { ensureWindowId } from "./core/session-manager/window-id"
 import { resumedSessionPid } from "./core/session-manager/resume-pid"
 import { captureBaseCommits, spawnSession as spawnSessionHelper, spawnPA } from "./core/session-manager/spawn-helper"
 import { createAsleep, type CreateAsleepDeps, type SessionSource } from "./core/session-manager/born-asleep"
-import { UserPrefs } from "./core/settings/user-prefs"
+import { lastEffort, OWNER, rememberEffort, UserPrefs } from "./core/settings/user-prefs"
+import { NotificationPrefsStore, decidePush, type NotificationPrefs, type PushSource, type PushTrigger } from "./core/push/notification-prefs"
 import { sessionSourceFields } from "./core/session-manager/source-fields"
 import { folderReady } from "./core/session-manager/folder-ready"
 import { SessionChain, deliverOnChain, ensureLiveWith, isLiveWith, type ChainDelivery, type LivenessDeps } from "./core/session-manager/session-chain"
 import { SessionManager } from "./core/session-manager/manager"
+import { catalogModelId, SessionImporter } from "./core/import/service"
+import { claudeRoot, codexRoot } from "../packages/supermux-core/src/accounts/homes.js"
+import { uuidv7 } from "./core/import/codex"
+import { opencodeDbPath } from "./core/import/opencode"
+import { antigravityRoot } from "./core/import/antigravity"
+import { grokRoot } from "./core/import/grok"
 import { announceCreated, createSession, type CreateSessionArgs, type CreateSessionDeps, type CreatedSession } from "./core/session-manager/create-session"
 import { closeGrokCoreHost, getGrokCoreHost } from "./core/agents/grok/core-host-provider"
 import { setSessionRoleLookup } from "./core/agents/instructions"
@@ -203,8 +211,9 @@ import { discoverClaudeModels, discoverCodexModels, discoverCursorModels, discov
 import { followAdapterModels, LearnedModels } from "./core/models/learned"
 import { discoverGrokModels } from "./core/agents/grok/model-discovery"
 import { grokHasScheduledTasks } from "./core/agents/grok/scheduled-tasks"
-import { keeperAgentRunning, keeperPidOf } from "../packages/supermux-core/src/keeper/index.js"
-import { checkPeer } from "./core/session-manager/peer-identity"
+import { keeperAgentRunning, keeperInfoOf } from "../packages/supermux-core/src/keeper/index.js"
+import { checkOperator, checkPeer } from "./core/session-manager/peer-identity"
+import { userInfo } from "node:os"
 import { discoverAntigravityModels } from "./core/agents/antigravity/model-discovery"
 import { refreshModelCache, seedModelCache, SharedRefreshes, type ModelDiscoverers } from "./core/models/refresh"
 import { listOpenCodeProviders, setOpenCodeApiKey, startOpenCodeOAuth, finishOpenCodeOAuth } from "./core/agents/opencode/auth-ops"
@@ -213,7 +222,7 @@ import { onOpenCodeFreeLimit } from "./core/usage/opencode-free"
 import { openCodeDataDir } from "./core/agents/opencode/auth"
 import { resolveSessionEffort } from "./core/models/session-agent-settings"
 import { resolveSessionFast, supportsFastMode } from "./core/models/fast-mode"
-import { supportedReasoningLevels, shouldShowReasoningControl } from "./core/models/reasoning-levels"
+import { clampReasoningLevel, supportedReasoningLevels, shouldShowReasoningControl } from "./core/models/reasoning-levels"
 import { DeviceStore } from "./channels/web/device-store"
 import { TerminalManager } from "./core/terminal/manager"
 import { DisplayManager } from "./core/display/manager"
@@ -417,6 +426,14 @@ await claimBroker(STATE_DIR, PID_FILE).catch((error: unknown) => {
   process.exit(1)
 })
 process.on("exit", () => releasePidFile(PID_FILE))
+// The sockets dir is claimed too (#156): a broker started inside a session has its own state dir but inherits that
+// session's MUX_SOCKETS_DIR, the live one, and would serve sockets the live broker owns (2026-11-22).
+if (await socketsDirInUse(SOCKETS_DIR)) {
+  const message = `supermux: another broker already serves ${SOCKETS_DIR}. Started from inside a session? Give this one its own MUX_SOCKETS_DIR (or start it with env -i).`
+  log.error("sockets_dir_in_use", { socketsDir: SOCKETS_DIR, stateDir: STATE_DIR })
+  console.error(message)
+  process.exit(1)
+}
 // Windows, Q2: a .mux kept under a POSIX shell's $HOME (shared/paths.ts defaultMuxHome) is said, never moved silently.
 if (MUX_HOME_NOTE) log.warn("mux_home_under_shell_home", { muxHome: MUX_HOME, note: MUX_HOME_NOTE })
 // The per-boot token of the desktop app's graceful stop request (POST /internal/stop): on Windows, where every
@@ -508,6 +525,19 @@ const reviewStore = new ReviewStore(db)
 const browserCommentStore = new BrowserCommentStore(db)
 const walkthroughStore = new WalkthroughStore(db)
 const settings = new SettingsStore(db)
+// #163: what may notify the person, per account (the same on every device). Every push and the overlay's bubble go
+// through decidePush with it; presence and internal workers are checked before.
+const notificationPrefs = new NotificationPrefsStore(db)
+const sessionPushSource = (id: string): PushSource => ({ kind: "session", id, agent: registry.get(id)?.role === "personal_assistant" })
+const pushVerdict = (source: PushSource, trigger: PushTrigger, needsYou = false) => decidePush(notificationPrefs.get(OWNER), source, trigger, needsYou)
+// An older path muted or unmuted a session: muted is that session's Off; unmuting clears an Off (and only an Off).
+registry.onMuted = (id, muted) => {
+  const cur = notificationPrefs.get(OWNER).overrides.session[id]
+  if (muted && cur !== "off") notificationPrefs.setItem(OWNER, "session", id, "off", '{"kind":"supermux","via":"mute"}')
+  else if (!muted && cur === "off") notificationPrefs.setItem(OWNER, "session", id, null, '{"kind":"supermux","via":"mute"}')
+  else return
+  webChannel?.broadcastToAll({ type: "notification_prefs", prefs: notificationPrefs.get(OWNER) })
+}
 
 // Anonymous product telemetry (TELEMETRY.md). On by default; DO_NOT_TRACK=1, MUX_TELEMETRY=0 or the
 // in-app toggle turn it off. Dev builds send too, tagged env:"dev"; test brokers never send. Created this early because
@@ -1158,6 +1188,26 @@ function sessionEffort(session: { agent: AgentKind; model?: string; reasoningLev
   return resolveSessionEffort(session, lookupModels)
 }
 
+let userPrefsStore: UserPrefs | undefined
+/** The users' own choices (user_prefs), opened on first use: db is assigned at boot. */
+function userPrefs(): UserPrefs {
+  return userPrefsStore ??= new UserPrefs(db)
+}
+
+/**
+ * #161: the effort a new session gets when its door names none: the user's last pick for the agent, fitted to the
+ * model; undefined when they never picked one (no --effort, the agent's own default; never the highest level).
+ */
+function defaultEffort(agent: AgentKind, model: string | undefined): string | undefined {
+  const last = lastEffort(userPrefs(), OWNER, agent)
+  return last ? clampReasoningLevel(agent, lookupModels(agent), model, last) : undefined
+}
+
+/** #161: a person picked [level] for [agent]: it becomes their default, and every client's catalog shows it. */
+function effortPicked(agent: AgentKind, level: string): void {
+  if (rememberEffort(userPrefs(), OWNER, agent, level)) announceAgentModelsChanged([agent])
+}
+
 function sessionFast(session: { agent: AgentKind; model?: string; fastMode?: boolean }): boolean {
   return resolveSessionFast(session, lookupModels)
 }
@@ -1745,7 +1795,7 @@ async function onAssistantMessage(
       dispatchedCount++
       firePushForReply({
         sender: pushSender, action, sessionName, sessionId,
-        isMuted: () => !!registry.get(sessionId)?.mute,
+        decide: () => pushVerdict(sessionPushSource(sessionId), "reply"),
         isInternal: () => !!registry.get(sessionId)?.internal,
         devices: () => pushStore.all().map((s) => s.device),
         langOf: pushLangOf,
@@ -1939,6 +1989,7 @@ function fireFinishPush(sessionName: string, sessionId: string, job: FinishJob):
     textFor: (lang) => brokerText(lang, notice, vars),
     payload: { session: sessionName, sessionId, text: brokerText("en", notice, vars), ts: new Date().toISOString() },
     trigger: "finish",
+    decide: () => pushVerdict({ kind: "supermux" }, "notice"),
   }).catch((err) => log.warn("push_hook_failed", { err: err?.message ?? String(err) }))
 }
 
@@ -2256,6 +2307,7 @@ function wireAdapterEvents(adapter: AgentAdapter, sessionId: string): void {
       sender: pushSender, sessionName: session?.name ?? sessionId, sessionId,
       request: { requestId: ev.requestId, kind: ev.requestKind, title: ev.title, body: ev.body, options: ev.options, ...(ev.reason ? { reason: ev.reason } : {}) },
       isInternal: () => !!registry.get(sessionId)?.internal,
+      decide: () => pushVerdict(sessionPushSource(sessionId), "request"),
       devices: () => pushStore.all().map((s) => s.device),
       presentOn: (sid) => viewingTracker.presentDevicesFor(sid),
       nativeSender,
@@ -2419,6 +2471,14 @@ const proxyLivenessMonitor = new ProxyLivenessMonitor({
   listTargets: () => registry.listProxies().map((p) => ({ domain: p.domain, port: p.port })),
   onChange: (domain, status) => webChannel?.broadcastToAll({ type: "proxy_status", domain, status }),
 })
+// #165: "an applet's widget changed" → a push that shows nothing, to the owner's phones (see widget-push.ts).
+const widgetPusher = createWidgetPusher({
+  devices: () => deviceTokenStore.all().filter((r) => r.routing_token).map((r) => ({ device: r.device, platform: r.platform })),
+  // iOS: only ever silent (/push/silent); a relay without it gets nothing rather than a normal, visible push.
+  send: (device, payload, platform) => platform === "ios" ? (nativeSender.sendSilentToDevice?.(device, payload) ?? Promise.resolve()) : nativeSender.sendToDevice(device, payload),
+  // Read when a push goes out: the host identity is loaded further down.
+  hostId: () => hostIdentity.hostId,
+})
 // #117: the host's applets (~/.mux/applets/<name>/), served at /a/<name>/ and kept running with no session involved.
 // Started after webChannel.start(); servers outlive a broker restart and are adopted by the next one.
 const appletService = new AppletService({
@@ -2442,14 +2502,16 @@ const appletService = new AppletService({
     return { sessionId: chat.id, name: chat.name }
   },
   // supermux.notify: every device, like a broker notice; the applet's title is the sender.
-  notify: async (applet, title, body) => {
+  notify: async (applet, title, body, opts) => {
     await firePushToAll({
       sender: pushSender, nativeSender, nativeDevices,
       devices: () => pushStore.all().map((s) => s.device),
       payload: { session: applet.title, text: body ? `${title}: ${body}` : title, ts: new Date().toISOString(), applet: applet.name },
       trigger: "applet_notify",
+      decide: () => pushVerdict({ kind: "applet", id: applet.id }, "applet", opts.needsYou),
     })
   },
+  widgetChanged: (applet, except) => widgetPusher.changed(applet.name, except),
   // No payload: a device showing applets reloads GET /applets (older apps skip the unknown frame).
   onChange: () => webChannel?.broadcastToAll({ type: "applets_changed" }),
 })
@@ -2582,6 +2644,56 @@ const wsDto = (id: string) => {
  *  create path (src/core/session-manager/create-session.ts). */
 function announceCreatedSession(entry: Session, opts: { workspaceId?: string; viewId?: string; inheritFrom?: string } = {}): void {
   announceCreated(sessionCreateDeps(), entry, opts)
+}
+
+/** #169 "Import sessions": made on first use (a scan reads the agents' own files, never at boot). */
+let sessionImporterInstance: SessionImporter | undefined
+function sessionImporter(): SessionImporter {
+  return sessionImporterInstance ??= new SessionImporter({
+    db,
+    // The user's own Claude config, which every account that shares history links its projects/ to.
+    claudeRoots: () => [claudeRoot()],
+    // sessions/<pid>.json is private per config: the user's own, and each account home's.
+    claudeLiveDirs: () => {
+      const homes = join(STATE_DIR, "accounts", "homes", "claude")
+      let accounts: string[] = []
+      try { accounts = readdirSync(homes).map((a) => join(homes, a)) } catch { /* no accounts */ }
+      return [claudeRoot(), ...accounts]
+    },
+    folderExists: (cwd) => existsSync(cwd),
+    normalizeWorkdir: (cwd) => normalizeExistingWorkdir(cwd),
+    createAsleep: async ({ workdir, name, agent, agentSessionId, model: recordedModel, effort, createdBy }) => {
+      // The model and effort the conversation ran on, as supermux names them; an effort it didn't record is the
+      // user's last pick (#161, in spawnSession), else none.
+      const kind = agent as AgentKind
+      const model = catalogModelId(agent, recordedModel, lookupModels(kind))
+      const reasoningLevel = clampReasoningLevel(kind, lookupModels(kind), model, effort)
+      const r = await spawnSession({ workdir, requestedName: name, agent: kind, model, reasoningLevel, worktree: false, asleep: true, source: { kind: "imported", agentSessionId }, createdBy })
+      const agentHome = registry.get(r.session_id)?.agent_home
+      if (!agentHome) throw new Error("the imported session has no agent home")
+      return { id: r.session_id, name: r.name, agentHome }
+    },
+    discard: (sessionId) => { registry.unregister(sessionId) },
+    codexRoots: () => [codexRoot()],
+    opencodeDbs: () => [opencodeDbPath(process.env, home())],
+    antigravityRoots: () => [antigravityRoot(home())],
+    grokRoots: () => [grokRoot(process.env, home())],
+    runOpencode: (args, cwd) => new Promise((done) => {
+      const child = proc.spawnCommand("opencode", args, { cwd, stdio: ["ignore", "pipe", "pipe"] })
+      let stdout = "", stderr = ""
+      child.stdout?.on("data", (d) => { stdout += String(d) })
+      child.stderr?.on("data", (d) => { stderr += String(d) })
+      child.on("error", (err) => done({ code: -1, stdout, stderr: String(err) }))
+      child.on("close", (code) => done({ code: code ?? -1, stdout, stderr }))
+    }),
+    announce: (sessionId) => {
+      const entry = registry.get(sessionId)
+      if (entry) announceCreatedSession(entry)
+    },
+    appendHistory: (sessionId, rows) => messageLog.appendMany(sessionId, rows),
+    newId: (agent) => (agent === "codex" || agent === "grok" ? uuidv7() : randomUUID()),
+    now: () => new Date(),
+  })
 }
 
 /** main.ts's collaborators for the one create path; a function declaration, so closures built earlier can call it. */
@@ -3185,7 +3297,24 @@ if (MUX_WEB_PORT && MUX_WEB_PUBLIC_URL) {
     },
     onSendFromWeb: () => {},                                // wired below via webChannel.on('inbound')
     fileStore,
-    userPrefs: new UserPrefs(db),
+    userPrefs: userPrefs(),
+    effortPicked,
+    replyAlerts: (id) => pushVerdict(sessionPushSource(id), "reply").send,
+    notificationPrefs: {
+      get: () => notificationPrefs.get(OWNER),
+      apply: (patch, by) => {
+        const prefs = notificationPrefs.apply(OWNER, patch, by)
+        // Older apps only know `mute`: a session at Off reads as muted, any other level as not.
+        for (const id of Object.keys(patch.session ?? {})) {
+          const muted = prefs.overrides.session[id] === "off"
+          if (!!registry.get(id)?.mute !== muted) {
+            registry.mirrorMuted(id, muted)
+            webChannel?.broadcastToAll({ type: "session_state", session: id, mute: muted })
+          }
+        }
+        return prefs
+      },
+    },
     htmlPages,
     findCard: (session, id) => messageLog.findCard(session, id),
     pushStore,
@@ -3257,13 +3386,14 @@ if (MUX_WEB_PORT && MUX_WEB_PUBLIC_URL) {
       // An installed agent with nothing cached yet (boot discovery failed): retry in the
       // background; a non-empty result announces agent_models_changed and clients refetch.
       for (const kind of installed) if (lookupModels(kind).length === 0) void refreshAgentModels(kind)
-      return buildAgentModels(installed, lookupModels)
+      return buildAgentModels(installed, lookupModels, (agent) => lastEffort(userPrefs(), OWNER, agent))
     },
     getReasoningLevels: (agent, model) => {
       const models = lookupModels(agent)
       const visible = shouldShowReasoningControl(agent, models, model)
       return { agent, levels: visible ? supportedReasoningLevels(agent, models, model) : [], visible }
     },
+    hasInboundMessage: (sessionId, chatId, messageId) => !!messageLog.findByChannelMessageId(sessionId, chatId, messageId),
     getSessionAgent: (id) => {
       const s = registry.get(id)
       if (!s) return undefined
@@ -3276,6 +3406,8 @@ if (MUX_WEB_PORT && MUX_WEB_PUBLIC_URL) {
     },
     finishSession: async (id, req) => finishSessionById(id, req),
     finishReadiness: (id) => finishReadinessById(id),
+    listImportable: (agent, days) => sessionImporter().list(agent, { days }),
+    importSessions: (agent, ids, createdBy) => sessionImporter().import(agent, ids, createdBy),
     spawnSession: async (args) => {
       // Card #75: one trace per start, the app's own when it sent one.
       const trace = startTraces.begin(args.perfTrace)
@@ -4075,6 +4207,24 @@ if (muxShimMode() === "host") {
   }, 2_000).unref()
 }
 
+/**
+ * #156: the session whose root process (its keeper, or a persistent-runtime session's own pid) `pid` is, if any. A
+ * snapshot reused for 5 s: one operator command walks a handful of pids.
+ */
+let rootPids: { at: number; map: Map<number, string> } | undefined
+function sessionOfRootPid(pid: number): string | undefined {
+  if (!rootPids || Date.now() - rootPids.at > 5000) {
+    const map = new Map<number, string>()
+    for (const s of registry.list()) {
+      if (s.status === "archived") continue
+      const root = isPersistentRuntimeSession(s) ? s.pid || undefined : keeperInfoOf(join(STATE_DIR, "core", s.agent), s.id)?.pid
+      if (root) map.set(root, s.name)
+    }
+    rootPids = { at: Date.now(), map }
+  }
+  return rootPids.map.get(pid)
+}
+
 const server = await startSocketServer({
   socketsDir: SOCKETS_DIR,
   onStatusChange: (session_id, connected, last_pong_at) => {
@@ -4094,9 +4244,17 @@ const server = await startSocketServer({
     mode: (["off", "log", "enforce"] as const).find((m) => m === process.env.MUX_PEER_AUTH) ?? "log",
     check: async (session_id, socket) => {
       const s = registry.get(session_id)
-      const root = !s ? undefined : isPersistentRuntimeSession(s) ? (s.pid || undefined) : await keeperPidOf(join(STATE_DIR, "core", s.agent), s.id)
-      return checkPeer(socket, root)
+      if (!s) return checkPeer(socket, undefined)
+      if (isPersistentRuntimeSession(s)) return checkPeer(socket, s.pid || undefined, { rootSubreaper: false })
+      const keeper = keeperInfoOf(join(STATE_DIR, "core", s.agent), s.id)
+      return checkPeer(socket, keeper?.pid, { rootSubreaper: keeper?.subreaper })
     },
+  },
+  // #156: `supermux` from outside any session (a timer, a script, a terminal) acts as the machine's OWNER: recorded as
+  // the OS user (team-ready), shown to the user as "You (from a script)". A session's own process is refused there.
+  operator: {
+    check: (socket) => checkOperator(socket, sessionOfRootPid),
+    handle: (op, peer) => sessionManager.handleOperator(op, { id: `owner:${userInfo().username}`, name: "You (from a script)", pid: peer.pid, uid: peer.uid }),
   },
 })
 
@@ -4452,6 +4610,9 @@ async function spawnSession(args: SpawnSessionArgs): Promise<{ name: string; ses
   startTraces.mark(trace, "account", { ms: msSince(t), auto, account: account ?? "system" })
   const inheritSrc = args.inheritFromSessionId ? registry.sessions.getById(args.inheritFromSessionId) : undefined
   const workdir = normalizeExistingWorkdir(args.workdir)
+  // #161: an explicit effort is kept (an imported conversation's own, when it recorded one); none = the user's last
+  // pick for this agent, or none at all (never max).
+  const reasoningLevel = args.reasoningLevel || defaultEffort(agent, args.model)
   t = performance.now()
   const row = await createAsleep(bornAsleepDeps(), {
     workdir,
@@ -4459,7 +4620,7 @@ async function spawnSession(args: SpawnSessionArgs): Promise<{ name: string; ses
     requestedName: args.requestedName?.trim() || inheritSrc?.name || undefined,
     agent,
     model: args.model,
-    reasoningLevel: args.reasoningLevel,
+    reasoningLevel,
     permissionMode: args.permissionMode,
     account,
     worktree: args.worktree,
@@ -4695,7 +4856,13 @@ ch.on("inbound", async (msg: InboundMessage) => {
       refreshMenu: refreshTelegramMenu,
       listModels: (agent: AgentKind) => modelCache.get(agent).map((m) => ({ id: m.id, displayName: m.displayName })),
       switchModel: switchSessionModel,
-      switchReasoningLevel: switchSessionReasoningLevel,
+      // #161: /effort from a person's chat is their pick, the default for what they start next.
+      switchReasoningLevel: async (id: string, level: string, opts?: { applyNow?: boolean }) => {
+        const r = await switchSessionReasoningLevel(id, level, opts)
+        const s = registry.get(id)
+        if (r.ok && s) effortPicked(s.agent, level)
+        return r
+      },
       switchPermissionMode: (id: string, mode: string) => sessionManager.switchPermissionMode(id, mode),
       listReasoningLevels: (agent: AgentKind, model?: string) =>
         supportedReasoningLevels(agent, lookupModels(agent), model),
@@ -5327,6 +5494,7 @@ const modelRefreshInterval = IS_TEST_BROKER ? undefined : setInterval(() => {
           devices: () => pushStore.all().map((s) => s.device),
           payload: { session: "curator", text, ts: new Date().toISOString() },
           trigger: "curator",
+          decide: () => pushVerdict({ kind: "supermux" }, "notice"),
         })
       },
       reindex: () => { searchStore.rebuildKnowledge() },

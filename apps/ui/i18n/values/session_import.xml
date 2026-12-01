@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- #169: English, the source, for Settings › Providers & accounts › Import sessions. Every key here also lives in
+     values-tr/session_import.xml with the same placeholders (tests/i18n-strings.test.ts). Keys are import_thing.
+     Terms and tone: docs/i18n/glossary.md. -->
+<resources>
+    <string name="import_title">Import sessions</string>
+    <string name="import_entry_subtitle">Continue conversations you started with an agent in a terminal</string>
+    <string name="import_lede">Conversations you had with your coding agents on %1$s. Each one you pick is copied into supermux and runs in its own folder. The original stays as it is, so you can keep using it in the terminal.</string>
+    <string name="import_back">Providers &amp; accounts</string>
+    <string name="import_loading">Looking for conversations…</string>
+    <string name="import_none_recent">No conversations from the last 30 days to import.</string>
+    <string name="import_none">No conversations to import.</string>
+    <string name="import_show_older">Show older ones too</string>
+    <string name="import_select_all">Select all</string>
+    <string name="import_select_none">Select none</string>
+    <string name="import_open_in_terminal">open in a terminal now</string>
+    <string name="import_untitled_folder">Other folders</string>
+    <string name="import_importing">Importing…</string>
+    <string name="import_failed_one">%1$s: %2$s</string>
+    <string name="import_failed">Couldn\'t import. Try again.</string>
+    <plurals name="import_button">
+        <item quantity="one">Import %1$d session</item>
+        <item quantity="other">Import %1$d sessions</item>
+    </plurals>
+    <plurals name="import_done">
+        <item quantity="one">%1$d session imported. It\'s in your session list, ready to continue.</item>
+        <item quantity="other">%1$d sessions imported. They\'re in your session list, ready to continue.</item>
+    </plurals>
+</resources>

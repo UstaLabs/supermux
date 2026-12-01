@@ -142,6 +142,7 @@ import dev.supermux.ui.keys.ShortcutDispatcher
 import dev.supermux.ui.keys.ShortcutRoot
 import dev.supermux.ui.nav.Route
 import dev.supermux.ui.nav.SettingsSection
+import dev.supermux.ui.settings.IMPORT_SUB
 import dev.supermux.ui.notify.NotificationController
 import dev.supermux.ui.panes.PaneDragController
 import dev.supermux.ui.panes.PaneStripChrome
@@ -599,18 +600,22 @@ fun SupermuxApp(
         }
     }
 
-    // Observe live agent replies and decide whether to raise an OS notification. Keyed on
-    // [appForeground] so the collector relaunches with a freshly captured value.
-    LaunchedEffect(fleet, appForeground) {
+    // Observe live agent replies and decide whether to raise an OS notification. "Looked at" is
+    // the chats on screen in a focused window — the same set sent to the broker as Viewing (#170),
+    // not ui.selectedId, which a workspace tab switch never moves.
+    val viewedChatsNow by rememberUpdatedState(
+        if (appForeground) viewingSnapshot?.visibleChatSessionIds.orEmpty() else emptyList(),
+    )
+    LaunchedEffect(fleet) {
         fleet.agentReplies.collect { event ->
             val target = fleet.sessions.value.firstOrNull { it.id == event.session }
             notify.onAgentReply(
                 entry = event.entry,
                 session = event.session,
                 sessionName = target?.name ?: event.session,
-                selectedId = ui.selectedId,
-                windowFocused = appForeground,
-                muted = target?.mute ?: false,
+                viewedSessionIds = viewedChatsNow,
+                // #163: the broker's own decision when it sends one; an older broker's mute otherwise.
+                muted = event.alert?.let { !it } ?: (target?.mute ?: false),
             )
         }
     }
@@ -778,6 +783,12 @@ fun SupermuxApp(
                 }
             },
             onOpenSession = onCreated,
+            // #169: not in a workspace tab, whose chat belongs to that tab's folder.
+            onImportSessions = if (tab == null) {
+                { ui.navigate(Route.Settings(SettingsSection.Providers, sub = IMPORT_SUB)) }
+            } else {
+                null
+            },
             retainKey = if (tab == null) "new-session" else "tab:${tab.viewId}",
             onSaveDraft = { workdir, agent, model, level, text, replaceDraftId ->
                 launcherActions.createDraftSession(workdir, agent, model, level, text, replaceDraftId)
@@ -895,7 +906,27 @@ fun SupermuxApp(
             dev.supermux.ui.platform.FolderOpener(manager, { sid -> isLocalHost(fleet.hostIdOfSession(sid)) }, shellPlatform::openFolder)
         }
     }
+    // #163: every row's Notifications menu and bell-off mark read the person's settings through this; a host whose
+    // broker has none gives null items, and those rows keep Mute.
+    val allNotify by fleet.allNotificationPrefs.collectAsState()
+    val activeNotify by fleet.activeNotificationPrefs.collectAsState()
+    val notifyScope = rememberCoroutineScope()
+    val notifyControls = remember(allNotify, activeNotify) {
+        dev.supermux.ui.notify.NotifyControls(
+            prefsForSession = { id -> fleet.notificationPrefsFor(id) },
+            appletPrefs = activeNotify,
+            set = { t, level ->
+                notifyScope.launch {
+                    val why = if (t.applet) fleet.setAppletNotifyLevel(t.id, level) else fleet.setSessionNotifyLevel(t.id, level)
+                    if (why != null) notices.show(localized(Str.notify_save_failed, why))
+                }
+            },
+            openSettings = { ui.openSettings(dev.supermux.ui.nav.SettingsSection.Notifications) },
+            version = allNotify,
+        )
+    }
     CompositionLocalProvider(
+        dev.supermux.ui.notify.LocalNotifyControls provides notifyControls,
         dev.supermux.ui.platform.LocalFolderOpener provides folderOpener,
         dev.supermux.ui.chat.LocalChatSearch provides chatSearch,
         dev.supermux.ui.retain.LocalRetainedUiState provides fleet.retainedUi,
@@ -973,6 +1004,11 @@ fun SupermuxApp(
                         showAll = remember(ui) { { ui.openApplets() } },
                         info = remember(ui) { { a, tab -> ui.openAppletInfo(a.name, tab) } },
                     )
+                    // A warm, empty engine where the platform opens applets, so opening one skips the engine's start. Through
+                    // the native-only screens, so the web app (which shows no applets) doesn't carry the code.
+                    appletsActions?.screens?.WarmEngine()
+                    // An unpaired host's site data goes from the app's web views, wherever the platform has them.
+                    dev.supermux.ui.session.LocalAppletScreens.current?.ForgetUnpairedSites(fleet)
 
                     // The sidebar, drawn by Home on a wide host and by the Compact list layer.
                     val sidebarList: @Composable (standalone: Boolean, listState: LazyListState?) -> Unit =

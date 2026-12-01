@@ -23,6 +23,7 @@ import dev.supermux.ui.nav.SettingsSection
 import dev.supermux.ui.settings.pages.CodingPage
 import dev.supermux.ui.settings.pages.GeneralPage
 import dev.supermux.ui.settings.pages.GlossaryPage
+import dev.supermux.ui.settings.pages.ImportSessionsPage
 import dev.supermux.ui.settings.pages.MachinePage
 import dev.supermux.ui.settings.pages.rememberMachineChats
 import dev.supermux.ui.settings.pages.KeyboardShortcutsPage
@@ -38,6 +39,8 @@ import dev.supermux.ui.accounts.rememberAccountsActions
 import dev.supermux.ui.settings.pages.VoicePage
 import dev.supermux.ui.settings.pages.WorktreesPage
 import dev.supermux.ui.settings.pages.rememberVoiceSettingsActions
+import dev.supermux.ui.settings.pages.NotificationsPage
+import dev.supermux.ui.settings.pages.rememberNotificationSettingsActions
 
 /**
  * Renders [place] against the fleet's active host. Called from the hub's `content` slot.
@@ -59,6 +62,11 @@ fun FleetSettingsSection(
             anchor = place.anchor,
             onAnchorShown = scope.onAnchorShown,
         )
+        SettingsSection.Notifications -> NotificationsPage(
+            actions = rememberNotificationSettingsActions(fleet),
+            anchor = place.anchor,
+            onAnchorShown = scope.onAnchorShown,
+        )
         SettingsSection.KeyboardShortcuts -> KeyboardShortcutsPage(
             anchor = place.anchor,
             onAnchorShown = scope.onAnchorShown,
@@ -75,7 +83,9 @@ fun FleetSettingsSection(
                     onOpenProvider = { scope.onOpen(SettingsPlace(SettingsSection.Providers, it)) },
                     anchor = place.anchor,
                     onAnchorShown = scope.onAnchorShown,
+                    onOpenImport = { scope.onOpen(SettingsPlace(SettingsSection.Providers, IMPORT_SUB)) },
                 )
+                IMPORT_SUB -> ImportSessionsPage(rememberImportSessionsActions(fleet), onBack = scope.onClose)
                 else -> ProviderDetailPage(agent, providers, agents, accounts, onBack = scope.onClose)
             }
         }

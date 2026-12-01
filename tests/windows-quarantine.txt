@@ -129,6 +129,7 @@ tests/repo-scanner.test.ts | expected "" got neradmin\AppData\Local\Temp\cmux-sc
 tests/resolve-download-attachment.test.ts | file locked or denied (EBUSY); first: "synthetic 32-hex file_id resolves directly via FileStore (no" | #29
 tests/search-store.test.ts | 8.3 short name vs long name (tmpdir() vs realpath); first: "session search returns sessions by message text, filtered + " | #29
 tests/session-born-asleep-e2e.test.ts | a POSIX-only e2e harness: #!/bin/sh stubs for claude and tmux, chmod, and a PATH joined with ":", so `bun` is not found | #75
+tests/session-import-e2e.test.ts | a POSIX-only e2e harness (the born-asleep one's): #!/bin/sh stubs for claude, codex and tmux, chmod, and a PATH joined with ":" | #169
 tests/session-store.test.ts | file locked or denied (EBUSY); first: "register > creates session with UUID, active status, correct" | #29
 tests/session-tools.test.ts | 8.3 short name vs long name (tmpdir() vs realpath); first: "find_sessions returns a matching session with a transcript p" | #29
 tests/spawn-codex-attachments.test.ts | file locked or denied (EBUSY); first: "fresh codex spawn wires attachment resolver into registered " | #29

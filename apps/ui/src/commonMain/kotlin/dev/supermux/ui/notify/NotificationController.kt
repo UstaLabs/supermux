@@ -30,20 +30,18 @@ class NotificationController(
 
     /**
      * Evaluate one agent-reply event and fire a notification if [NotifyDecision.shouldNotify] and
-     * [NotificationDedup] both allow it. Resolving [sessionName]/[selectedId]/[windowFocused]/
-     * [muted] is the CALLER's job (`SupermuxApp` already has the sessions flow / `ui.selectedId` /
-     * `focused` in scope) — this function stays a thin, fully-parameterized decision + dispatch so
+     * [NotificationDedup] both allow it. Resolving [sessionName]/[viewedSessionIds]/[muted] is the
+     * CALLER's job (`SupermuxApp` already has the sessions flow and the viewing snapshot in scope) — this function stays a thin, fully-parameterized decision + dispatch so
      * it's testable with a fake [NotificationManager] and no Compose/coroutine context of its own.
      */
     fun onAgentReply(
         entry: LogEntry,
         session: String,
         sessionName: String,
-        selectedId: String?,
-        windowFocused: Boolean,
+        viewedSessionIds: Collection<String>,
         muted: Boolean,
     ) {
-        if (!NotifyDecision.shouldNotify(entry, session, selectedId, windowFocused, muted)) return
+        if (!NotifyDecision.shouldNotify(entry, session, viewedSessionIds, muted)) return
         if (!dedup.shouldFire(session, clock())) return
         val body = NotifyDecision.previewText(entry)
         // Unconditional (not gated by any env var) — this is the load-bearing, always-on proof

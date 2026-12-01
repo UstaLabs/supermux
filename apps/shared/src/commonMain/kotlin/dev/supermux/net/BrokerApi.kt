@@ -33,6 +33,8 @@ import dev.supermux.util.PerfTrace
 import dev.supermux.proto.ClientLogEntry
 import dev.supermux.proto.LayoutNodeDto
 import dev.supermux.proto.LogEntry
+import dev.supermux.proto.NotificationPrefs
+import dev.supermux.proto.NotificationPrefsPatch
 import dev.supermux.proto.ProjectDto
 import dev.supermux.proto.SlashCommand
 import dev.supermux.proto.ViewDto
@@ -49,6 +51,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
 import kotlin.io.encoding.Base64
 import kotlin.io.encoding.ExperimentalEncodingApi
 import kotlin.time.Clock
@@ -377,6 +380,8 @@ data class AgentModels(
     val fast: Boolean = false,
     val reasoning: ReasoningOptions = ReasoningOptions(),
     val modelReasoning: Map<String, ReasoningOptions> = emptyMap(),
+    /** #161: the effort this user last picked for the agent, on any device (null = never: the agent's own default). */
+    val lastEffort: String? = null,
 ) {
     /** The reasoning for [model] (null = Default), as GET /reasoning-levels would answer it. */
     fun reasoningFor(model: String?): ReasoningOptions = model?.let { modelReasoning[it] } ?: reasoning
@@ -2028,6 +2033,9 @@ private data class FinishBody(
 @Serializable
 private data class MessageBody(val text: String)
 
+@Serializable
+private data class ShareSendBody(val text: String, val attachments: List<String>, val client_message_id: String)
+
 // Voice dictation request bodies.
 @Serializable
 private data class DraftBody(val draft: String)
@@ -2236,6 +2244,11 @@ class BrokerApi(
     private val token: String,
     private val http: HttpClient,
 ) {
+    companion object {
+        /** How an unreachable host or a refusal starts the message of the CancellationException every call throws. */
+        const val UNAVAILABLE_PREFIX: String = UNAVAILABLE
+    }
+
     init {
         // Card #54: every request this client sends lands in the load-time trace.
         http.installPerfTrace()
@@ -2556,6 +2569,17 @@ class BrokerApi(
     suspend fun rename(id: String, name: String) =
         postJson("$httpBase/sessions/$id/rename", RenameBody(name))
 
+    /** #163: GET /notifications, the person's notification settings. 404 from an older broker (throws). */
+    suspend fun getNotificationPrefs(): NotificationPrefs = getJson("$httpBase/notifications")
+
+    /** #163: PATCH /notifications with only what changed; answers the settings as kept. */
+    suspend fun patchNotificationPrefs(patch: NotificationPrefsPatch): NotificationPrefs =
+        decode(http.patch("$httpBase/notifications") {
+            authHeader()
+            contentType(ContentType.Application.Json)
+            setBody(patch.toJson().toString())
+        })
+
     /** POST /sessions/<id>/mute {"muted": ...} */
     suspend fun setMute(id: String, muted: Boolean) =
         postJson("$httpBase/sessions/$id/mute", MuteBody(muted))
@@ -2626,6 +2650,14 @@ class BrokerApi(
 
     // ── Worktrees (spec 2026-09-22-explicit-worktree-cleanup) ──────────────
 
+
+    /** #169: GET /sessions/importable — [agent]'s conversations on the machine, newest first; [days] 0 = all. */
+    suspend fun importableSessions(agent: String, days: Int): ImportableSessionsDto =
+        getJson("$httpBase/sessions/importable?agent=${percentEncode(agent)}" + if (days > 0) "&days=$days" else "")
+
+    /** #169: POST /sessions/import — each id becomes a session (a copy, in its own folder, asleep); one result per id. */
+    suspend fun importSessions(agent: String, ids: List<String>): List<ImportResultDto> =
+        postReturningJson<ImportSessionsBody, ImportSessionsResponse>("$httpBase/sessions/import", ImportSessionsBody(agent, ids)).results
     /** GET /worktrees — the broker's cached inventory (orphans summarized); sizes follow as
      *  `worktree_sizes` frames. [refresh] asks for a background rescan. */
     suspend fun worktrees(refresh: Boolean = false): WorktreeListDto =
@@ -3558,6 +3590,35 @@ class BrokerApi(
         }
     }
 
+    /** #167: what POST /sessions/<id>/send answered. */
+    sealed interface ShareSendOutcome {
+        data object Ok : ShareSendOutcome
+        data class Refused(val status: Int, val error: String) : ShareSendOutcome
+    }
+
+    /**
+     * #167: POST /sessions/<id>/send — a share as a normal user message, with uploads this device made. The broker
+     * accepts one [clientMessageId] once (`web-…`), so a queued share can be retried safely. A refusal comes back as
+     * [ShareSendOutcome.Refused]; an unreachable host throws, like every other call here.
+     */
+    suspend fun sendShare(id: String, clientMessageId: String, text: String, attachments: List<String>): ShareSendOutcome {
+        val resp = try {
+            http.post("$httpBase/sessions/${urlEncode(id)}/send") {
+                authHeader()
+                contentType(ContentType.Application.Json)
+                setBody(json.encodeToString(ShareSendBody(text, attachments, clientMessageId)))
+            }
+        } catch (c: CancellationException) {
+            throw c
+        } catch (e: Throwable) {
+            throw CancellationException("$UNAVAILABLE: ${e.message}")
+        }
+        if (resp.status.isSuccess()) return ShareSendOutcome.Ok
+        val body = runCatching { resp.bodyAsText() }.getOrDefault("")
+        val err = runCatching { json.parseToJsonElement(body).jsonObject["error"]?.jsonPrimitive?.content }.getOrNull()
+        return ShareSendOutcome.Refused(resp.status.value, err ?: "HTTP ${resp.status.value}")
+    }
+
     /** GET /api/pas — the Agents (kept on the old path so pre-Agents brokers answer too). */
     suspend fun listPAs(): List<PADto> = getJson<PAListResponse>("$httpBase/api/pas").pas
 
@@ -3591,6 +3652,26 @@ class BrokerApi(
                 runCatching { json.parseToJsonElement(body).jsonObject["error"]?.jsonPrimitive?.contentOrNull }.getOrNull() ?: "HTTP ${resp.status.value}",
             )
         }
+    }
+
+    /**
+     * #165: POST /applets/<name>/widget/actions/<action> {args}: a widget button or toggle. The applet's new widget
+     * document, or null when it has none; the broker's reason when it refuses is the error message.
+     */
+    suspend fun appletWidgetAction(name: String, action: String, args: JsonObject?): JsonObject? {
+        val body = appletCall(http.post("$httpBase/applets/${urlEncode(name)}/widget/actions/${urlEncode(action)}") {
+            authHeader()
+            contentType(ContentType.Application.Json)
+            setBody(buildJsonObject { args?.let { put("args", it) } }.toString())
+        })
+        return runCatching { json.parseToJsonElement(body).jsonObject["widget"] as? JsonObject }.getOrNull()
+    }
+
+    /** #165: an applet's page ([path] relative to the host, e.g. its widget.html) as text, with this client's key. */
+    suspend fun authedGetText(path: String): String {
+        val resp = http.get("$httpBase$path") { authHeader() }
+        if (!resp.status.isSuccess()) throw IllegalStateException("HTTP ${resp.status.value}")
+        return resp.bodyAsText()
     }
 
     /** GET /applets/<name>: Applet info. */

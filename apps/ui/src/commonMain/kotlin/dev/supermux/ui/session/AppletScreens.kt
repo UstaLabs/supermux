@@ -21,6 +21,15 @@ interface AppletScreens {
 
     /** Applet info for [name], at [initialTab]; [openChat] shows a chat in the main window. */
     @Composable fun Info(fleet: FleetStore, actions: AppletsActions, name: String, phone: Boolean, initialTab: String?, onBack: () -> Unit, openChat: (String) -> Unit)
+
+    /** A warm, empty engine for applets, so opening one skips the engine's start (every open still loads afresh). */
+    @Composable fun WarmEngine()
+
+    /** An applet's icon (#163: Settings › Notifications lists applets; the web build, which shows none, links no icon code). */
+    @Composable fun Icon(a: dev.supermux.net.AppletDto, size: androidx.compose.ui.unit.Dp, load: suspend (dev.supermux.net.AppletDto) -> ByteArray?)
+
+    /** Wipes what the app's web views keep of each host as it is forgotten (unpaired). */
+    @Composable fun ForgetUnpairedSites(fleet: FleetStore)
 }
 
 val LocalAppletScreens = staticCompositionLocalOf<AppletScreens?> { null }
@@ -42,4 +51,14 @@ object NativeAppletScreens : AppletScreens {
         }
         dev.supermux.ui.applets.AppletInfoScreen(name, info, phone = phone, onBack = onBack, initialTab = initialTab)
     }
+
+    @Composable
+    override fun WarmEngine() = dev.supermux.ui.applets.AppletWarmEngine()
+
+    @Composable
+    override fun Icon(a: dev.supermux.net.AppletDto, size: androidx.compose.ui.unit.Dp, load: suspend (dev.supermux.net.AppletDto) -> ByteArray?) =
+        AppletIcon(a, size, load)
+
+    @Composable
+    override fun ForgetUnpairedSites(fleet: FleetStore) = dev.supermux.ui.applets.ForgetUnpairedSites(fleet)
 }

@@ -11,10 +11,11 @@ class ReasoningLevelsTest {
     private val claude = listOf("low", "medium", "high", "xhigh", "max").map { ReasoningLevel(it) }
     private val codex = listOf("minimal", "low", "medium", "high").map { ReasoningLevel(it) }
 
-    @Test fun defaultsANewSessionToHigh() {
-        assertEquals("high", resolveReasoningLevel(claude, null))
-        assertEquals("high", resolveReasoningLevel(claude, ""))
-        assertEquals("high", resolveReasoningLevel(codex, null))
+    // #161: nothing picked = no level (the agent's own default), never a hidden high/max.
+    @Test fun aNewSessionWithNoPickNamesNoLevel() {
+        assertNull(resolveReasoningLevel(claude, null))
+        assertNull(resolveReasoningLevel(claude, ""))
+        assertNull(resolveReasoningLevel(codex, null))
     }
 
     @Test fun keepsAValidStoredChoice() {
@@ -22,9 +23,11 @@ class ReasoningLevelsTest {
         assertEquals("minimal", resolveReasoningLevel(codex, "minimal"))
     }
 
-    @Test fun fallsBackToDefaultWhenStoredNotOffered() {
+    @Test fun anUnofferedPickStepsDownNeverUp() {
         assertEquals("high", resolveReasoningLevel(codex, "max"))
-        assertEquals("high", resolveReasoningLevel(claude, "bogus"))
+        assertEquals("medium", resolveReasoningLevel(listOf("low", "medium", "xhigh").map { ReasoningLevel(it) }, "high"))
+        assertEquals("high", resolveReasoningLevel(listOf("high", "xhigh").map { ReasoningLevel(it) }, "low"))
+        assertEquals("low", resolveReasoningLevel(claude, "bogus"))
     }
 
     @Test fun returnsNullWhenNoLevels() {
@@ -32,9 +35,9 @@ class ReasoningLevelsTest {
         assertNull(resolveReasoningLevel(emptyList(), "high"))
     }
 
-    @Test fun fallsBackToHighestWhenHighAbsent() {
+    @Test fun keepsAPickWhenHighAbsent() {
         val levels = listOf(ReasoningLevel("low"), ReasoningLevel("medium"))
-        assertEquals("medium", resolveReasoningLevel(levels, null))
+        assertNull(resolveReasoningLevel(levels, null))
         assertEquals("low", resolveReasoningLevel(levels, "low"))
     }
 
@@ -62,9 +65,10 @@ class ReasoningLevelsTest {
         assertEquals(1 to 1, effortSpeedometerParams("x", emptyList()))
     }
 
-    @Test fun resolveStillDefaultsToHighWhenListIsReversed() {
+    @Test fun resolveWorksWhenListIsReversed() {
         val reversed = listOf("max", "xhigh", "high", "medium", "low").map { ReasoningLevel(it) }
-        assertEquals("high", resolveReasoningLevel(reversed, null))
+        assertNull(resolveReasoningLevel(reversed, null))
+        assertEquals("medium", resolveReasoningLevel(reversed.filter { it.id != "high" }, "high"))
         assertEquals("max", resolveReasoningLevel(reversed, "max"))
     }
 }

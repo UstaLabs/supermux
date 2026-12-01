@@ -10,6 +10,10 @@
 // reducer stays a faithful subset of AppViewModel's `when (frame)`.
 package dev.supermux.state
 
+import dev.supermux.proto.NotificationPrefsPatch
+
+import dev.supermux.proto.NotificationPrefs
+
 import dev.supermux.ui.isAbsoluteEditorPath
 import dev.supermux.state.AgentReplyEvent
 import dev.supermux.state.StagedUpload
@@ -102,6 +106,8 @@ import dev.supermux.net.VncClient
 import dev.supermux.net.WorktreeChangesDto
 import dev.supermux.net.WorktreeDeleteResultDto
 import dev.supermux.net.WorktreeForWorkdirDto
+import dev.supermux.net.ImportResultDto
+import dev.supermux.net.ImportableSessionsDto
 import dev.supermux.net.WorktreeListDto
 import dev.supermux.net.WorktreeOrphanPageDto
 import dev.supermux.host.viewingFramesFor
@@ -208,6 +214,9 @@ class HostStore(
         speakRemoteUrl: suspend (String) -> String?,
     ) -> Unit)? = null,
 ) {
+    /** #165: the address and key an iPhone's applet widgets call this host with (kept in the shared keychain). */
+    fun widgetCredentials(): Pair<String, String> = baseUrl to token
+
     /** Own child scope — supervised and parented to the caller's [scope] — so [close] can cancel
      *  the collector / WS run-loop / heartbeat without tearing down the caller's scope, and one
      *  failed child never cancels its siblings. */
@@ -636,6 +645,38 @@ class HostStore(
     private val _applets = MutableStateFlow<List<AppletDto>?>(null)
     val applets: StateFlow<List<AppletDto>?> = _applets.asStateFlow()
     private var appletsJob: Job? = null
+
+    // ── Notification settings (#163) ──────────────────────────────────────────────────────────
+    // The person's, kept on the broker: fetched at every snapshot, replaced by `notification_prefs` frames (a change on
+    // any device). Null while unknown or on an older broker, which has no such settings (the app then shows Mute).
+    private val _notificationPrefs = MutableStateFlow<NotificationPrefs?>(null)
+    val notificationPrefs: StateFlow<NotificationPrefs?> = _notificationPrefs.asStateFlow()
+    private var notificationPrefsJob: Job? = null
+
+    fun refreshNotificationPrefs() {
+        notificationPrefsJob?.cancel()
+        notificationPrefsJob = stateScope.launch {
+            runApi("notificationPrefs") { api.getNotificationPrefs() }?.let { _notificationPrefs.value = it }
+        }
+    }
+
+    /**
+     * Applies [patch] at once (the page and the menus show it), then keeps what the broker answers. Null on success,
+     * else why it failed; a failure puts the settings back as they were.
+     */
+    suspend fun patchNotificationPrefs(patch: NotificationPrefsPatch): String? {
+        val before = _notificationPrefs.value ?: return "not connected"
+        _notificationPrefs.value = patch.applyTo(before)
+        return try {
+            _notificationPrefs.value = api.patchNotificationPrefs(patch)
+            null
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            _notificationPrefs.value = before
+            e.message ?: "couldn't save"
+        }
+    }
     /**
      * Each applet's icon as last fetched, by applet id, with the [AppletDto.updatedAt] it was fetched for: served while
      * the host is out of reach, and written to the offline cache with the list (FleetStore.writeSnapshots).
@@ -870,6 +911,7 @@ class HostStore(
                 if (livePinned.isNotEmpty()) sendLivePins()
                 refreshAgentModels()
                 refreshApplets()
+                refreshNotificationPrefs()
                 if (accountsWanted) refreshAccounts()
                 if (!frame.partialLogs.isNullOrEmpty() || !frame.partialExtras.isNullOrEmpty()) prefetchRecentLogs()
                 // Anything may have been archived or resumed while we were away (card #54: this
@@ -889,10 +931,11 @@ class HostStore(
             }
             // A resumed session leaves the archive.
             is ServerFrame.SessionAdded -> if (_archivedSessions.value.any { it.id == frame.session.id }) refreshArchived("resumed")
+            is ServerFrame.NotificationPrefsChanged -> _notificationPrefs.value = frame.prefs
             is ServerFrame.MessageAppend -> {
                 frame.entry.message_id?.let { cardAnswers.value[it]?.complete("") }
                 if (frame.entry.direction == "outbound" && frame.entry.op == "reply") {
-                    _agentReplies.tryEmit(AgentReplyEvent(frame.session, frame.entry))
+                    _agentReplies.tryEmit(AgentReplyEvent(frame.session, frame.entry, frame.alert))
                 }
             }
             is ServerFrame.AgentState -> {
@@ -2615,6 +2658,12 @@ class HostStore(
         runApi("revokeDevice") { api.revokeDevice(name); true } ?: false
 
     // ── Worktrees ─────────────────────────────────────────────────────────
+    /** #169: what can be imported from [agent] on this machine; null = couldn't ask. */
+    suspend fun importableSessions(agent: String, days: Int): ImportableSessionsDto? =
+        runApi("importableSessions") { api.importableSessions(agent, days) }
+    /** #169: import [ids] (each a copy, asleep, in its own folder); null = couldn't ask. */
+    suspend fun importSessions(agent: String, ids: List<String>): List<ImportResultDto>? =
+        runApi("importSessions") { api.importSessions(agent, ids) }
     suspend fun worktrees(refresh: Boolean = false): WorktreeListDto? = runApi("worktrees") { apiWorktreeRead.worktrees(refresh) }
     suspend fun worktreeOrphans(offset: Int, limit: Int): WorktreeOrphanPageDto? =
         runApi("worktreeOrphans") { apiWorktreeRead.worktreeOrphans(offset, limit) }

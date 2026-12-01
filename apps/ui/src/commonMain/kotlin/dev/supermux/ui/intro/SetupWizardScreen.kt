@@ -138,6 +138,8 @@ fun SetupWizardScreen(
     onCreateFirstSession: () -> Unit,
     scope: CoroutineScope,
     modifier: Modifier = Modifier,
+    /** #169: after finishing, opens Settings › Import sessions; null shows no button. */
+    onImportSessions: (() -> Unit)? = null,
 ) {
     val cs = MaterialTheme.colorScheme
     var step by rememberSaveable { mutableStateOf(STEP_WELCOME) }
@@ -194,6 +196,7 @@ fun SetupWizardScreen(
                     onFinish = onFinish,
                     onCreateFirstSession = onCreateFirstSession,
                     scope = scope,
+                    onImportSessions = onImportSessions,
                 )
             }
         }
@@ -279,6 +282,7 @@ private fun SetupDoneStep(
     onFinish: suspend () -> Boolean,
     onCreateFirstSession: () -> Unit,
     scope: CoroutineScope,
+    onImportSessions: (() -> Unit)? = null,
 ) {
     val cs = MaterialTheme.colorScheme
     var finishing by remember { mutableStateOf(false) }
@@ -346,6 +350,26 @@ private fun SetupDoneStep(
                 Spacer(Modifier.size(Space.sm))
             }
             Text(localized(Str.setup_create_first_session))
+        }
+        // #169: the conversations already had in a terminal here, continued instead of started over. Finishes the
+        // wizard first, like the button above, then opens Settings › Import sessions.
+        if (onImportSessions != null) {
+            TextButton(
+                onClick = {
+                    if (finishing) return@TextButton
+                    finishing = true
+                    failed = false
+                    scope.launch {
+                        val ok = onFinish()
+                        finishing = false
+                        if (ok) onImportSessions() else failed = true
+                    }
+                },
+                enabled = !finishing,
+                modifier = Modifier.testTag("setup_import_sessions"),
+            ) {
+                Text(localized(Str.setup_import_sessions))
+            }
         }
         if (failed) {
             Text(

@@ -76,6 +76,11 @@ import kotlinx.coroutines.launch
 import androidx.lifecycle.lifecycleScope
 import dev.supermux.workspace.toDomainOrNull
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.runBlocking
 import androidx.compose.ui.unit.dp
 
@@ -129,6 +134,13 @@ class MainActivity : ComponentActivity() {
     }
 
     @OptIn(ExperimentalSharedTransitionApi::class, ExperimentalComposeUiApi::class)
+    override fun onStop() {
+        super.onStop()
+        // #167: the share sheet's Direct Share agents, from what the app has seen this time.
+        val ctx = applicationContext
+        Thread { runCatching { dev.supermux.android.share.ShareQueue.publishShortcuts(ctx) } }.start()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         StartupTrace.mark(
             "activity.onCreate",
@@ -343,6 +355,16 @@ class MainActivity : ComponentActivity() {
                         handledPushSessionId = sid
                         currentIntent?.removeExtra(SupermuxMessagingService.EXTRA_SESSION_ID)
                     }
+                }
+
+                // #167: the agents in the system share sheet follow the sessions. They're read from the host snapshot,
+                // which is saved a moment after the sessions arrive, so this waits for it; onStop refreshes them too.
+                LaunchedEffect(vm.fleet) {
+                    vm.fleet.sessions
+                        .map { all -> all.filter { it.role == "personal_assistant" }.map { it.id to it.name } }
+                        .distinctUntilChanged()
+                        .debounce(5_000)
+                        .collect { withContext(Dispatchers.IO) { dev.supermux.android.share.ShareQueue.publishShortcuts(applicationContext) } }
                 }
 
                 // #117: applets open in their own tasks.

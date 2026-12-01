@@ -56,13 +56,16 @@ fun canonicalRoute(route: Route): Route = when (route) {
 /** Voice's word list. */
 const val GLOSSARY_SUB = "glossary"
 
+/** Providers & accounts' Import sessions (#169). */
+const val IMPORT_SUB = "import"
+
 /**
  * [sub] when [section] has such a sub-page (a provider's agent, Voice's glossary, This computer's page), else null: an
  * address bar is user input, and a sub-page a page does not have would draw a blank page.
  */
 fun settingsSubOrNull(section: SettingsSection, sub: String?): String? = sub?.takeIf {
     when (section) {
-        SettingsSection.Providers -> it in ACCOUNT_AGENTS
+        SettingsSection.Providers -> it in ACCOUNT_AGENTS || it == IMPORT_SUB
         SettingsSection.Voice -> it == GLOSSARY_SUB
         SettingsSection.Machine -> it in MachineSub.ALL
         else -> false
@@ -77,7 +80,11 @@ fun settingsSubOrNull(section: SettingsSection, sub: String?): String? = sub?.ta
 fun settingsTitle(place: SettingsPlace, machineName: String? = null, labs: Boolean = true): String {
     val sub = place.sub
     return when (place.section) {
-        SettingsSection.Providers -> if (sub != null) providerTitle(sub) else place.section.label
+        SettingsSection.Providers -> when (sub) {
+            null -> place.section.label
+            IMPORT_SUB -> "Import sessions" // i18n-ok: the English title search matches; screens show localizedSettingsTitle
+            else -> providerTitle(sub)
+        }
         SettingsSection.Voice -> if (sub == GLOSSARY_SUB) "Words to spell your way" else place.section.label
         SettingsSection.PrivacyLabs -> if (labs) "Privacy & labs" else "Privacy"
         // The "This computer" card's page: no local host is paired, so it is not the current machine's.
@@ -93,6 +100,7 @@ fun settingsTitle(place: SettingsPlace, machineName: String? = null, labs: Boole
 /** A section's own name. */
 fun SettingsSection.titleRes(): StringKey = when (this) {
     SettingsSection.General -> Str.settings_section_general
+    SettingsSection.Notifications -> Str.settings_section_notifications
     SettingsSection.KeyboardShortcuts -> Str.settings_section_shortcuts
     SettingsSection.Providers -> Str.settings_section_providers
     SettingsSection.Voice -> Str.settings_section_voice
@@ -106,7 +114,11 @@ fun SettingsSection.titleRes(): StringKey = when (this) {
 fun localizedSettingsTitle(place: SettingsPlace, machineName: String? = null, labs: Boolean = true): String {
     val sub = place.sub
     return when (place.section) {
-        SettingsSection.Providers -> if (sub != null) providerTitle(sub) else localized(place.section.titleRes())
+        SettingsSection.Providers -> when (sub) {
+            null -> localized(place.section.titleRes())
+            IMPORT_SUB -> localized(Str.import_title)
+            else -> providerTitle(sub)
+        }
         SettingsSection.Voice -> localized(if (sub == GLOSSARY_SUB) Str.settings_title_glossary else place.section.titleRes())
         SettingsSection.PrivacyLabs -> localized(if (labs) Str.settings_section_privacy_labs else Str.settings_section_privacy)
         SettingsSection.Machine -> when (sub) {

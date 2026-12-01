@@ -71,6 +71,8 @@ fun ProvidersPage(
     anchor: String? = null,
     onAnchorShown: () -> Unit = {},
     showAccountSettings: Boolean = true,
+    /** #169: opens Import sessions; null (the setup wizard) shows no row. */
+    onOpenImport: (() -> Unit)? = null,
 ) {
     KitPage(
         localizedSettingsTitle(SettingsPlace(SettingsSection.Providers)),
@@ -90,6 +92,17 @@ fun ProvidersPage(
                 accounts.loadAutoSwitch()
             }
             ProvidersList(providers, all.orEmpty(), onOpenProvider)
+            if (onOpenImport != null) {
+                Spacer(Modifier.height(18.dp))
+                KitItemList(Modifier.testTag("providers_import")) {
+                    KitItem(
+                        localized(Str.import_title),
+                        Modifier.testTag("providers_import_row"),
+                        subtitle = localized(Str.import_entry_subtitle),
+                        onClick = onOpenImport,
+                    )
+                }
+            }
             if (showAccountSettings) {
                 Spacer(Modifier.height(18.dp))
                 LimitRows(accounts)

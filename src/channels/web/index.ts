@@ -50,7 +50,9 @@ import type { KeepAwakeState } from "../../core/power/keep-awake"
 import type { KeepAwakeSettings } from "../../core/settings/keep-awake-config"
 import { parseKeepAwakeBody } from "../../core/settings/keep-awake-config"
 import { normalizeExistingWorkdir, uniqueKnownWorkdirs } from "../../core/session-manager/workdir-paths"
+import { isImportableAgent, type ImportableAgent, type ImportableDto, type ImportResult } from "../../core/import/service"
 import { parseSessionSource, SourceRefused } from "../../core/session-manager/born-asleep"
+import { parsePatch } from "../../core/push/notification-prefs"
 import { branchPrefixSetting, launcherPrefs, OWNER, setBranchPrefixSetting, setLauncherPrefs, type UserPrefs, type WorkIn } from "../../core/settings/user-prefs"
 import { worktreesRoot } from "../../core/worktree/manager"
 
@@ -201,7 +203,7 @@ async function projectFolderName(workdir: string): Promise<string> {
 
 /** How long a read PR/MR is reused (#72): the pane polls while open; gh / glab calls take a second or two. */
 const PR_CACHE_MS = 15_000
-const API_PREFIXES = ["/api", "/ports", "/sessions", "/archived-sessions", "/archived-workspaces", "/projects", "/project-catalog", "/paths", "/commands", "/devices", "/pair.json", "/pair", "/me", "/logout", "/ws", "/files", "/upload", "/push", "/usage", "/proxies", "/fs", "/displays", "/settings", "/config", "/agents", "/accounts", "/opencode", "/client-logs", "/debug", "/models", "/reasoning-levels", "/system", "/repos", "/forge", "/host", "/transcribe", "/speak", "/workspaces", "/views", "/worktrees", "/search", "/html", "/applets"]
+const API_PREFIXES = ["/api", "/ports", "/sessions", "/archived-sessions", "/archived-workspaces", "/projects", "/project-catalog", "/paths", "/commands", "/devices", "/pair.json", "/pair", "/me", "/logout", "/ws", "/files", "/upload", "/push", "/usage", "/proxies", "/fs", "/displays", "/settings", "/config", "/agents", "/accounts", "/opencode", "/client-logs", "/debug", "/models", "/reasoning-levels", "/system", "/repos", "/forge", "/host", "/transcribe", "/speak", "/workspaces", "/views", "/worktrees", "/search", "/html", "/applets", "/notifications"]
 const MAX_CLIENT_LOG_RING = 800
 // randomUUID() shape: version 4, RFC 4122 variant. A client-minted view id must
 // match what the store would have generated itself — it ends up in layout trees
@@ -433,6 +435,8 @@ export interface WebChannelOpts {
   getSessionRequests?: (id: string) => unknown[]
   /** [who].by: the answering device's name (#143: request_closed says who answered; a user, once there are users). */
   respondRequest?: (sessionId: string, requestId: string, answer: unknown, who?: { by: string }) => Promise<{ ok: true } | { ok: false; error: string }>
+  /** #167: whether a session already has this inbound (channel, client message id), so a retried share is accepted once. */
+  hasInboundMessage?: (sessionId: string, chatId: string, messageId: string) => boolean
   getSessionAgent?: (name: string) => { agent: AgentKind; model?: string; reasoningLevel?: string } | undefined
   interruptSession?: (id: string) => Promise<{ ok: boolean; reason?: string }>
   finishSession?: (id: string, req: { action: "merge"|"pr"|"keep"|"discard"; commitFirst?: boolean; commitMessage?: string; draft?: boolean; prTitle?: string; prBody?: string; keep?: boolean }) => Promise<import("../../core/worktree/finish-job").FinishJob | { error: string }>
@@ -452,6 +456,19 @@ export interface WebChannelOpts {
   reviewSession?: (id: string) => { workdir: string; repoRoot?: string; baseCommits?: Record<string, string> } | undefined
   /** #152 B4: the user's own choices (the launcher's Local / Worktree per project, the branch prefix). */
   userPrefs?: UserPrefs
+  /** #161: a person picked [level] for [agent] (launcher, session picker, an Agent's settings): their new default. */
+  effortPicked?: (agent: AgentKind, level: string) => void
+  /** #163: whether a reply from this session may alert the person (decidePush), sent as message_append's `alert`. */
+  replyAlerts?: (sessionId: string) => boolean
+  /** #163: the person's notification settings (GET / PATCH /notifications); [by] is the actor's JSON. */
+  notificationPrefs?: {
+    get: () => import("../../core/push/notification-prefs").NotificationPrefs
+    apply: (patch: import("../../core/push/notification-prefs").NotificationPrefsPatch, by: string) => import("../../core/push/notification-prefs").NotificationPrefs
+  }
+  /** #169: importable conversations of an agent on this computer (`days` 0 = all). */
+  listImportable?: (agent: ImportableAgent, days: number) => ImportableDto[]
+  /** #169: import the listed ids (each a fork, in its own folder, asleep); `createdBy` is the actor (JSON). */
+  importSessions?: (agent: ImportableAgent, ids: string[], createdBy: string) => Promise<ImportResult[]>
   spawnSession?: (args: { name?: string; workdir: string; agent?: AgentKind; model?: string; reasoningLevel?: string; permissionMode?: string; account?: string; worktree?: boolean; baseBranch?: string; inheritFrom?: string; workspaceId?: string; viewId?: string; firstMessage?: string; firstAttachments?: InboundAttachment[]; /** Card #75: the app's own id for the first message (`web-<uuid>`). */ firstMessageId?: string; device?: string; /** Card #75: the app's session-start trace (`x-mux-trace: S…/<req>`). */ perfTrace?: string; /** #152: what the launcher picked, and who asked (JSON). */ source?: import("../../core/session-manager/born-asleep").SessionSource; createdBy?: string }) => Promise<{ id?: string; name: string; workdir: string; agent: AgentKind; model?: string; reasoningLevel?: string; permissionMode?: string; repo_root?: string; session_branch?: string }>
   createDraft?: (args: { name?: string; workdir: string; agent?: AgentKind; model?: string; reasoningLevel?: string; draftPayload?: { text?: string; attachments?: unknown[] } }) => Promise<{ id: string; name: string; workdir: string; agent: AgentKind }>
   killSession?: (name: string) => Promise<void>
@@ -1034,7 +1051,10 @@ export class WebChannel implements Channel {
     // frame is always addressed. Refuse to send an unaddressed frame.
     if (!ctx) return { ok: false, error: "web send needs the stored entry (no OutboundContext)" }
 
-    this.broadcastToAll({ type: "message_append", session: ctx.sessionId, entry: ctx.entry })
+    // #163: whether the person's notification settings let this reply alert them; the overlay's bubble and the
+    // desktop's own notifications follow it, so every alert is the one decidePush.
+    const alert = this.opts.replyAlerts?.(ctx.sessionId)
+    this.broadcastToAll({ type: "message_append", session: ctx.sessionId, entry: ctx.entry, ...(alert === undefined ? {} : { alert }) })
 
     // No open socket is NOT a failure. The message is already in the transcript,
     // and the client reads it when it connects. The agent keeps running; it is
@@ -1213,7 +1233,7 @@ export class WebChannel implements Channel {
       const v = this.opts.applets.appletForToken(req.headers.get("x-supermux-applet-token") ?? "")
       if (!v) return this.json({ error: "not an applet token" }, 401)
       const b = await req.json().catch(() => ({})) as Record<string, unknown>
-      const r = await this.opts.applets.notify(v.row.name, b.title, b.body)
+      const r = await this.opts.applets.notify(v.row.name, b.title, b.body, b.needsYou)
       return r.ok ? this.json({ ok: true }) : this.json({ error: r.error }, 400)
     }
     // ...and telling supermux its widget summary changed, so phone widgets follow now rather than within 15 minutes.
@@ -1221,7 +1241,7 @@ export class WebChannel implements Channel {
       const v = this.opts.applets.appletForToken(req.headers.get("x-supermux-applet-token") ?? "")
       if (!v) return this.json({ error: "not an applet token" }, 401)
       const r = await this.opts.applets.refreshWidget(v.row.name)
-      return r.ok ? this.json({ ok: true, summary: r.summary }) : this.json({ error: r.error }, 400)
+      return r.ok ? this.json({ ok: true, summary: r.summary, problems: r.problems }) : this.json({ error: r.error }, 400)
     }
     if (sub) {
       return this.handleProxyRoute(req, sub, server)
@@ -2149,52 +2169,13 @@ export class WebChannel implements Channel {
         fromCard = { id: fromCardId, title: ok.title }
       }
       const requestedIds: string[] = Array.isArray(frame.args?.attachments) ? frame.args.attachments : []
-      let attachments: InboundAttachment[] | undefined = undefined
-      if (requestedIds.length > 0) {
-        if (!this.fileStore) {
-          ws.send(JSON.stringify({ type: "error", reason: "file store not mounted" }))
-          return
-        }
-        attachments = []
-        for (const id of requestedIds) {
-          const meta = await this.fileStore.resolveOwnedWebUpload(id, ws.data.deviceName)
-          if (!meta) {
-            ws.send(JSON.stringify({ type: "error", reason: "invalid attachment reference" }))
-            return
-          }
-          attachments.push({
-            kind: meta.kind,
-            file_id: meta.file_id,
-            mime: meta.mime,
-            size: meta.size,
-            name: meta.name,
-          })
-        }
-      }
-
-      if (!frame.args?.text && !(attachments && attachments.length > 0)) {
-        ws.send(JSON.stringify({ type: "error", reason: "send must include text or attachments" }))
+      const sent = await this.acceptSend(ws.data.deviceName, String(frame.session), {
+        text: frame.args?.text, attachmentIds: requestedIds, clientMessageId: clientMessageIdOf(frame.client_message_id), fromCard,
+      })
+      if (!sent.ok) {
+        ws.send(JSON.stringify({ type: "error", reason: sent.reason }))
         return
       }
-
-      const clientMessageId = clientMessageIdOf(frame.client_message_id)
-
-      const msg: InboundMessage = {
-        channel: "web",
-        // Web is one logical channel — a constant chat_id. The device identity
-        // lives in user/user_id (+ presence/push), not the routing key.
-        chat_id: "web",
-        message_id: clientMessageId ?? `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
-        user: ws.data.deviceName,
-        user_id: ws.data.deviceName,
-        ts: new Date().toISOString(),
-        text: frame.args?.text,
-        target_session_id: frame.session,
-        ...(attachments && attachments.length > 0 ? { attachments } : {}),
-        ...(fromCard ? { from_card: fromCard } : {}),
-      }
-      this.opts.onSendFromWeb(msg)
-      for (const h of this.inboundHandlers) h(msg)
       // The draft just became a real message — clear it for this session on the
       // user's other devices too (the sender's composer already cleared locally).
       this.opts.setDraft?.(frame.session, null)
@@ -2261,6 +2242,50 @@ export class WebChannel implements Channel {
       return
     }
     ws.send(JSON.stringify({ type: "error", reason: "unknown frame type" }))
+  }
+
+  /** Recent HTTP sends by client id, so a retried share (the phone lost the answer) never posts twice. */
+  private recentSendIds = new Set<string>()
+
+  /**
+   * One user message from a device, with uploads it owns as attachments: the WS `send` frame and the
+   * HTTP `/sessions/:id/send` (#167, a share from another app) both end here.
+   */
+  private async acceptSend(
+    deviceName: string,
+    session: string,
+    args: { text?: string; attachmentIds: string[]; clientMessageId?: string; fromCard?: { id: string; title: string } },
+  ): Promise<{ ok: true } | { ok: false; reason: string; status: number }> {
+    let attachments: InboundAttachment[] | undefined = undefined
+    if (args.attachmentIds.length > 0) {
+      if (!this.fileStore) return { ok: false, reason: "file store not mounted", status: 500 }
+      attachments = []
+      for (const id of args.attachmentIds) {
+        const meta = typeof id === "string" ? await this.fileStore.resolveOwnedWebUpload(id, deviceName) : null
+        if (!meta) return { ok: false, reason: "invalid attachment reference", status: 400 }
+        attachments.push({ kind: meta.kind, file_id: meta.file_id, mime: meta.mime, size: meta.size, name: meta.name })
+      }
+    }
+    if (!args.text && !(attachments && attachments.length > 0)) {
+      return { ok: false, reason: "send must include text or attachments", status: 400 }
+    }
+    const msg: InboundMessage = {
+      channel: "web",
+      // Web is one logical channel — a constant chat_id. The device identity
+      // lives in user/user_id (+ presence/push), not the routing key.
+      chat_id: "web",
+      message_id: args.clientMessageId ?? `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+      user: deviceName,
+      user_id: deviceName,
+      ts: new Date().toISOString(),
+      text: args.text,
+      target_session_id: session,
+      ...(attachments && attachments.length > 0 ? { attachments } : {}),
+      ...(args.fromCard ? { from_card: args.fromCard } : {}),
+    }
+    this.opts.onSendFromWeb(msg)
+    for (const h of this.inboundHandlers) h(msg)
+    return { ok: true }
   }
 
   private requireAuth(req: Request): { ok: true; device: { name: string; token: string } } | { ok: false; throttled: boolean } {
@@ -4127,6 +4152,34 @@ export class WebChannel implements Channel {
       }
     }
 
+    // #169: the conversations an agent already has on this computer, and importing the ones picked (always a copy,
+    // in its own folder; see core/import/service.ts). Only ids the list offered can be imported, never a path.
+    if (method === "GET" && path === "/sessions/importable") {
+      if (!this.opts.listImportable) return this.json({ error: "not configured" }, 503)
+      const agent = url.searchParams.get("agent") ?? "claude"
+      if (!isImportableAgent(agent)) return this.json({ error: `can't import from ${agent}` }, 400)
+      const days = Number(url.searchParams.get("days") ?? "0")
+      try {
+        return this.json({ agent, sessions: this.opts.listImportable(agent, Number.isFinite(days) && days > 0 ? Math.floor(days) : 0) })
+      } catch (err: any) {
+        return this.json({ error: err?.message ?? String(err) }, 500)
+      }
+    }
+    if (method === "POST" && path === "/sessions/import") {
+      if (!this.opts.importSessions) return this.json({ error: "not configured" }, 503)
+      const body = await req.json().catch(() => ({})) as Record<string, unknown>
+      const agent = body.agent ?? "claude"
+      if (!isImportableAgent(agent)) return this.json({ error: `can't import from ${String(agent)}` }, 400)
+      const ids = Array.isArray(body.ids) ? body.ids.filter((v): v is string => typeof v === "string" && v.length > 0) : []
+      if (ids.length === 0) return this.json({ error: "ids required" }, 400)
+      if (ids.length > 200) return this.json({ error: "at most 200 at a time" }, 400)
+      try {
+        const results = await this.opts.importSessions(agent, ids, JSON.stringify({ kind: "device", name: auth.device.name }))
+        return this.json({ results })
+      } catch (err: any) {
+        return this.json({ error: err?.message ?? String(err) }, 500)
+      }
+    }
     if (method === "GET" && path === "/sessions") {
       // Watch-only enrichment: fold in agent phase, a last-message preview, and unread —
       // the signals the watch can't get over WebSocket. Reuses opts the route already has,
@@ -4421,6 +4474,19 @@ export class WebChannel implements Channel {
       const r = switchBranch(workdir, name, { create: body.create === true, requireClean: body.requireClean === true })
       return this.json(this.withOpenIn(r, this.branchOwners(id)))
     }
+    // #163: Settings › Notifications, the person's own (never the device's): every device gets the change at once.
+    if (path === "/notifications" && (method === "GET" || method === "PATCH")) {
+      const np = this.opts.notificationPrefs
+      if (!np) return this.json({ error: "not configured" }, 503)
+      if (method === "GET") return this.json(np.get())
+      const parsed = parsePatch(await req.json().catch(() => null))
+      if (!parsed.ok) return this.json({ error: parsed.error }, 400)
+      const auth = this.authenticate(req)
+      const by = JSON.stringify(auth.ok ? { kind: "device", name: auth.device.name } : { kind: "supermux" })
+      const prefs = np.apply(parsed.patch, by)
+      this.broadcastToAll({ type: "notification_prefs", prefs })
+      return this.json(prefs)
+    }
     // #152: Settings › Worktrees' branch prefix, the user's own (never the device's): null = automatic, "" = none.
     if (path === "/settings/branch-prefix" && (method === "GET" || method === "PUT")) {
       const prefs = this.opts.userPrefs
@@ -4465,6 +4531,32 @@ export class WebChannel implements Channel {
       const name = String(body.name ?? "").trim()
       if (!name) return this.json({ error: "name required" }, 400)
       return this.json(this.withOpenIn(switchBranch(dir, name, { requireClean: true }), this.branchOwners()))
+    }
+    // #167: a share from another app (the phone's share sheet): text and/or the device's own uploads, as a
+    // normal user message. client_message_id is required and idempotent: a queued share retried after a lost
+    // answer is accepted once.
+    if (method === "POST" && path.match(/^\/sessions\/[^/]+\/send$/)) {
+      const id = decodeURIComponent(path.split("/")[2]!)
+      const auth = this.authenticate(req)
+      if (!auth.ok) return this.json({ error: "unauthorized" }, 401)
+      const body = await req.json().catch(() => ({})) as Record<string, unknown>
+      const clientMessageId = clientMessageIdOf(body.client_message_id)
+      if (!clientMessageId) return this.json({ error: "client_message_id required (web-…)" }, 400)
+      const text = typeof body.text === "string" ? body.text.trim() : ""
+      if (text.length > 100_000) return this.json({ error: "text too long" }, 400)
+      const ids = Array.isArray(body.attachments) ? body.attachments : []
+      if (ids.length > 50 || ids.some((x) => typeof x !== "string")) return this.json({ error: "attachments is up to 50 upload ids" }, 400)
+      if (!this.opts.getSessionAgent?.(id)) return this.json({ error: "session not found" }, 404)
+      const key = `${id}\u0000${clientMessageId}`
+      if (this.recentSendIds.has(key) || this.opts.hasInboundMessage?.(id, "web", clientMessageId)) return this.json({ ok: true, duplicate: true })
+      this.recentSendIds.add(key)
+      if (this.recentSendIds.size > 2000) this.recentSendIds.delete(this.recentSendIds.values().next().value!)
+      const sent = await this.acceptSend(auth.device.name, id, { text: text || undefined, attachmentIds: ids as string[], clientMessageId })
+      if (!sent.ok) {
+        this.recentSendIds.delete(key)
+        return this.json({ error: sent.reason }, sent.status)
+      }
+      return this.json({ ok: true })
     }
     if (method === "POST" && path.match(/^\/sessions\/[^/]+\/message$/)) {
       const id = decodeURIComponent(path.split("/")[2]!)
@@ -4647,6 +4739,8 @@ export class WebChannel implements Channel {
       if (!this.opts.switchReasoningLevel) return this.json({ error: "not configured" }, 503)
       const result = await this.opts.switchReasoningLevel(id, reasoningLevel, applyNow)
       if (!result.ok) return this.json({ error: result.error }, 400)
+      const picked = this.opts.getSessionAgent?.(id)
+      if (picked) this.opts.effortPicked?.(picked.agent, reasoningLevel)
       return this.json({ ok: true, status: result.status }, result.status === "queued" ? 202 : 200)
     }
     if (method === "POST" && path.match(/^\/sessions\/[^/]+\/compact$/)) {
@@ -4754,6 +4848,7 @@ export class WebChannel implements Channel {
         const agent = requestedAgent == null ? undefined : requestedAgent
         const parsedSource = parseSessionSource(body.source)
         if ("error" in parsedSource) return this.json({ error: parsedSource.error }, 400)
+        if (typeof body.reasoningLevel === "string" && body.reasoningLevel) this.opts.effortPicked?.(agent ?? ("claude" as AgentKind), body.reasoningLevel)
         const userStatus = body.userStatus as string | undefined
         if (userStatus === "draft") {
           if (!this.opts.createDraft) return this.json({ error: "not configured" }, 503)
@@ -5511,6 +5606,7 @@ export class WebChannel implements Channel {
           model: body.model as string | undefined,
           reasoningLevel: body.reasoningLevel as string | undefined,
         })
+        if (typeof body.reasoningLevel === "string" && body.reasoningLevel) this.opts.effortPicked?.(r.provider, body.reasoningLevel)
         // The avatar picked in the create dialog's gallery (FORMAT.md). Invalid → the Agent keeps
         // the generated default; creating it never fails over its look.
         if (body.avatar != null) {
@@ -5540,6 +5636,8 @@ export class WebChannel implements Channel {
       try {
         const result = await this.opts.updatePA(key, patch)
         if (!result.ok) return this.json({ ...(result.code ? { code: result.code } : {}), error: result.error ?? "update failed" }, result.status ?? 400)
+        const pa = patch.reasoningLevel ? this.opts.getSessionAgent?.(key) : undefined
+        if (pa && patch.reasoningLevel) this.opts.effortPicked?.(pa.agent, patch.reasoningLevel)
         return this.json({ ok: true })
       } catch (err: any) {
         return this.json({ error: err?.message ?? String(err) }, 500)

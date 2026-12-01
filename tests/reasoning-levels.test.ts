@@ -2,33 +2,38 @@ import { test, expect } from "bun:test"
 import {
   claudeReasoningLevels,
   effectiveReasoningLevel,
-  highestReasoningLevel,
+  fitReasoningLevel,
   shouldShowReasoningControl,
   clampReasoningLevel,
 } from "../src/core/models/reasoning-levels"
 import type { ModelInfo } from "../src/core/models/discovery"
 
-test("highestReasoningLevel picks max tier", () => {
-  expect(highestReasoningLevel([{ id: "low" }, { id: "high" }, { id: "medium" }])).toBe("high")
-  expect(highestReasoningLevel(claudeReasoningLevels())).toBe("max")
+test("fitReasoningLevel keeps an offered level, else steps DOWN to the nearest offered, never up to max", () => {
+  expect(fitReasoningLevel(claudeReasoningLevels(), "medium")).toBe("medium")
+  expect(fitReasoningLevel([{ id: "low" }, { id: "medium" }, { id: "xhigh" }], "high")).toBe("medium")
+  expect(fitReasoningLevel([{ id: "high" }, { id: "xhigh" }], "low")).toBe("high")
+  expect(fitReasoningLevel([], "low")).toBeUndefined()
+  expect(fitReasoningLevel(claudeReasoningLevels(), "bogus")).toBe("low")
 })
 
-test("effectiveReasoningLevel defaults to highest when unset", () => {
+// #161: no effort chosen must mean no --effort (the agent's own default), never the highest level (Claude max = 2.24x usage).
+test("effectiveReasoningLevel is undefined when unset, for every agent", () => {
   const models: ModelInfo[] = [{
     id: "gpt-5.5",
     displayName: "GPT-5.5",
     agent: "codex",
     reasoningLevels: [{ id: "low" }, { id: "medium" }, { id: "high" }, { id: "xhigh" }],
   }]
-  expect(effectiveReasoningLevel("codex", models, "gpt-5.5", undefined)).toBe("xhigh")
-  expect(effectiveReasoningLevel("claude", [], undefined, undefined)).toBe("max")
+  expect(effectiveReasoningLevel("codex", models, "gpt-5.5", undefined)).toBeUndefined()
+  expect(effectiveReasoningLevel("claude", [], undefined, undefined)).toBeUndefined()
+  expect(effectiveReasoningLevel("grok", [{ id: "g", displayName: "G", agent: "grok", reasoningLevels: [{ id: "low" }, { id: "high" }] }], "g", undefined)).toBeUndefined()
 })
 
 test("effectiveReasoningLevel respects explicit stored level", () => {
   expect(effectiveReasoningLevel("claude", [], undefined, "medium")).toBe("medium")
 })
 
-test("clampReasoningLevel falls back to highest when level unsupported", () => {
+test("clampReasoningLevel steps down to the nearest supported level", () => {
   const models: ModelInfo[] = [{
     id: "small",
     displayName: "Small",

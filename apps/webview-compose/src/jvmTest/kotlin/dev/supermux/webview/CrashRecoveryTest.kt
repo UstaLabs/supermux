@@ -7,7 +7,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
-import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.dp
 import dev.supermux.webview.engine.EngineEvent
 import dev.supermux.webview.runtime.ProvideWebViewRuntime
@@ -25,7 +24,7 @@ class CrashRecoveryTest {
 
     private fun ComposeUiTest.created(factory: FakeWebEngineFactory): Int = runOnUiThread { factory.created.size }
 
-    @Test fun aCrashedViewOnScreenGoesLiveAgainByItselfOnceAMinute() = runComposeUiTest {
+    @Test fun aCrashedViewOnScreenGoesLiveAgainByItselfOnceAMinute() = runWebViewTest {
         val factory = FakeWebEngineFactory()
         val runtime = testRuntime(factory)
         val state = WebViewState(url)
@@ -48,7 +47,7 @@ class CrashRecoveryTest {
         assertEquals(3, created(factory))
     }
 
-    @Test fun aCrashedViewOffScreenWaitsUntilItIsShown() = runComposeUiTest {
+    @Test fun aCrashedViewOffScreenWaitsUntilItIsShown() = runWebViewTest {
         val factory = FakeWebEngineFactory()
         val runtime = testRuntime(factory)
         val state = WebViewState(url)

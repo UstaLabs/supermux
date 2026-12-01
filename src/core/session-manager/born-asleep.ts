@@ -62,6 +62,9 @@ export type SessionSource =
   | { kind: "pr"; number: number; divergedPolicy?: "pr" | "mine" }
   | { kind: "local"; switchTo?: string }
   | { kind: "reuse"; sessionId: string }
+  /** #169: a conversation brought in from the agent's own files on this computer (never from a request body): runs in
+   *  the folder it was had in, and its first wake resumes `agentSessionId`, the copy made for it at import. */
+  | { kind: "imported"; agentSessionId: string }
 
 /** #152: a request body's `source`, or why it isn't one. */
 export function parseSessionSource(raw: unknown): { source?: SessionSource } | { error: string } {
@@ -180,6 +183,8 @@ export async function createAsleep(deps: CreateAsleepDeps, args: CreateAsleepArg
       baseCommits = other.base_commits ?? (existsSync(workdir) ? deps.captureBaseCommits(workdir) : undefined)
     } else if (source?.kind === "local") {
       if (source.switchTo) switchFolder(args.workdir, source.switchTo, registry.list())
+    } else if (source?.kind === "imported") {
+      // The folder itself, as it is: the conversation's transcript is keyed by it.
     } else if (args.worktreeHandle) {
       workdir = args.worktreeHandle.worktreeDir
       worktree = { repo_root: args.worktreeHandle.repoRoot, base_branch: args.worktreeHandle.baseBranch, session_branch: args.worktreeHandle.sessionBranch }
@@ -269,6 +274,7 @@ export async function createAsleep(deps: CreateAsleepDeps, args: CreateAsleepArg
       ...(other ? (baseCommits ? { base_commits: baseCommits } : {}) : worktree && !args.worktreeHandle ? {} : { base_commits: deps.captureBaseCommits(workdir) }),
       ...(worktree ?? {}),
       ...(source ? { source_kind: source.kind } : {}),
+      ...(source?.kind === "imported" ? { agent_session_id: source.agentSessionId } : {}),
       ...(prFields ?? {}),
       ...(args.createdBy ? { created_by: args.createdBy } : {}),
     })

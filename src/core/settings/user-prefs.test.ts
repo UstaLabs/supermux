@@ -7,7 +7,7 @@ import { tmpdir } from "os"
 import { join } from "path"
 import { openDb, runMigrations } from "../storage/db"
 import { MIGRATIONS } from "../storage/migrations"
-import { defaultBranchPrefix, launcherPrefs, setLauncherPrefs, UserPrefs } from "./user-prefs"
+import { defaultBranchPrefix, lastEffort, launcherPrefs, rememberEffort, setLauncherPrefs, UserPrefs } from "./user-prefs"
 
 const store = () => { const db = openDb(":memory:"); runMigrations(db, MIGRATIONS); return new UserPrefs(db) }
 function repo(userName?: string): string {
@@ -64,4 +64,18 @@ test("only Local or Worktree, and a prefix git accepts, are kept", async () => {
   await expect(setLauncherPrefs(p, "owner", dir, { branchPrefix: "a b/" })).rejects.toThrow()
   await expect(setLauncherPrefs(p, "owner", dir, { branchPrefix: "-x/" })).rejects.toThrow()
   expect(await launcherPrefs(p, "owner", dir)).toEqual({ workIn: "worktree", branchPrefix: "a/" })
+})
+
+// #161: the default effort is the user's last pick, per agent, never per device.
+test("the last effort picked is kept per user and per agent", () => {
+  const p = store()
+  expect(lastEffort(p, "owner", "claude")).toBeUndefined()
+  expect(rememberEffort(p, "owner", "claude", "medium")).toBe(true)
+  expect(rememberEffort(p, "owner", "claude", "medium")).toBe(false)
+  expect(rememberEffort(p, "owner", "codex", "low")).toBe(true)
+  expect(rememberEffort(p, "owner", "claude", "")).toBe(false)
+  expect(rememberEffort(p, "owner", "claude", "not a level!")).toBe(false)
+  expect(lastEffort(p, "owner", "claude")).toBe("medium")
+  expect(lastEffort(p, "owner", "codex")).toBe("low")
+  expect(lastEffort(p, "alice", "claude")).toBeUndefined()
 })

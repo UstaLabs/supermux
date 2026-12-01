@@ -14,7 +14,6 @@ import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.dp
 import dev.supermux.webview.engine.WebEngine
 import dev.supermux.webview.engine.WebEngineFactory
@@ -54,7 +53,7 @@ class FinalReviewTest {
         waitUntil(conditionDescription = what, timeoutMillis = timeout, condition = condition)
 
     // A: rememberWebViewState must not undo what the app loaded into the state.
-    @Test fun a_aRememberedStateKeepsWhatTheAppLoaded() = runComposeUiTest {
+    @Test fun a_aRememberedStateKeepsWhatTheAppLoaded() = runWebViewTest {
         val factory = FakeWebEngineFactory()
         val runtime = testRuntime(factory)
         var state: WebViewState? = null
@@ -82,7 +81,7 @@ class FinalReviewTest {
     }
 
     // B: after a hand-off, the state never points at an engine its owner doesn't hold.
-    @Test fun b_aMovedStateNeverReachesAnotherViewsEngine() = runComposeUiTest {
+    @Test fun b_aMovedStateNeverReachesAnotherViewsEngine() = runWebViewTest {
         val fake = FakeWebEngineFactory()
         var mode = "pass"
         val gate = CompletableDeferred<Unit>()
@@ -143,7 +142,7 @@ class FinalReviewTest {
     }
 
     // C: a profile is a user's cookies and storage; nothing of one profile's page may reach another's.
-    @Test fun c_switchingProfilesCarriesNothingAcross() = runComposeUiTest {
+    @Test fun c_switchingProfilesCarriesNothingAcross() = runWebViewTest {
         val factory = FakeWebEngineFactory(behavior = FakeEngineBehavior(pageState = JsonPrimitive("alice's draft")))
         val runtime = testRuntime(factory)
         val state = WebViewState(url)
@@ -165,7 +164,7 @@ class FinalReviewTest {
     }
 
     // D: a navigator call into an engine that throws must not throw into the app.
-    @Test fun d_anEngineThatThrowsFromReloadDoesNotThrowIntoTheApp() = runComposeUiTest {
+    @Test fun d_anEngineThatThrowsFromReloadDoesNotThrowIntoTheApp() = runWebViewTest {
         val fake = FakeWebEngineFactory()
         val runtime = testRuntime(
             WebEngineFactory { config ->
@@ -192,7 +191,7 @@ class FinalReviewTest {
     }
 
     // E: a view that left the screen while waiting for its predecessor's save doesn't go live off screen.
-    @Test fun e_aViewHiddenDuringTheSaveWaitDoesNotGoLiveOffScreen() = runComposeUiTest {
+    @Test fun e_aViewHiddenDuringTheSaveWaitDoesNotGoLiveOffScreen() = runWebViewTest {
         val factory = FakeWebEngineFactory()
         val runtime = testRuntime(factory)
         val state = WebViewState(notes)
@@ -230,7 +229,7 @@ class FinalReviewTest {
     }
 
     // H: what the app sends right after loading new content is for that content, never for the page being replaced.
-    @Test fun h_whatTheAppSendsAfterALoadNeverReachesThePreviousPage() = runComposeUiTest {
+    @Test fun h_whatTheAppSendsAfterALoadNeverReachesThePreviousPage() = runWebViewTest {
         val factory = FakeWebEngineFactory()
         val runtime = testRuntime(factory)
         val a = WebContent.Html("<p>plugin A</p>", WebOrigin("plugin-a"))

@@ -234,7 +234,7 @@ internal fun CreateAgentDialog(
         form.modelsFor = inputs
     }
     // Efforts depend on the model. The same rule as the composer (resolveReasoningLevel): the one
-    // already picked or remembered when this model offers it, else "high", else the highest.
+    // already picked or remembered, fitted to this model; none picked = none (the agent's own default, #161).
     LaunchedEffect(provider, model) {
         val p = provider
         val m = model
@@ -250,8 +250,9 @@ internal fun CreateAgentDialog(
     // An empty name takes the character's: picking Hoot makes an Agent called Hoot.
     val finalName = agentNameTrim(name).ifEmpty { character?.name.orEmpty() }
     val nameError = if (finalName.isEmpty()) null else agentNameError(finalName)
+    // No effort picked is allowed (#161): the Agent then starts at the user's last pick, or the agent's own default.
     val canCreate = !busy && provider != null && model != null &&
-        (effortIds.isEmpty() || effort != null) && finalName.isNotEmpty() && nameError == null
+        finalName.isNotEmpty() && nameError == null
 
     fun create() {
         if (!canCreate) return

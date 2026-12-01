@@ -35,6 +35,9 @@ import dev.supermux.proto.ClientFrame
 import dev.supermux.proto.LogEntry
 import dev.supermux.proto.ProjectDto
 import dev.supermux.proto.SessionInfo
+import dev.supermux.proto.NotificationPrefs
+import dev.supermux.proto.NotificationPrefsPatch
+import dev.supermux.proto.NotifyLevel
 import dev.supermux.net.AddCommentBody
 import dev.supermux.net.AddDeviceResponse
 import dev.supermux.net.AddViewBody
@@ -399,6 +402,15 @@ class FleetStore(
 
     val hostFilter: Flow<String?> = deps.settings.string(SettingsKeys.HOST_FILTER).map { it?.takeIf(String::isNotBlank) }
 
+    /**
+     * Each host as it is forgotten (unpaired): what its pages were served from, so the app can wipe what its web views
+     * keep of them (#117). [app] is its store, already closed.
+     */
+    class ForgottenHost(val recordId: String, val origins: Set<String>, val app: HostStore?)
+
+    private val _forgotten = kotlinx.coroutines.flow.MutableSharedFlow<ForgottenHost>(extraBufferCapacity = 16)
+    val forgotten: kotlinx.coroutines.flow.SharedFlow<ForgottenHost> = _forgotten
+
     /** The paired fleet as the list/chips render it (identity + reachability + badge slot). */
     private val _hostViews = MutableStateFlow<List<HostView>>(emptyList())
     val hostViews: StateFlow<List<HostView>> = _hostViews.asStateFlow()
@@ -478,6 +490,47 @@ class FleetStore(
             .distinctUntilChanged()
             .flatMapLatest { app -> app?.applets ?: flowOf(null) }
             .stateIn(fleetScope, SharingStarted.Eagerly, null)
+
+    /**
+     * #163: the ACTIVE host's notification settings (Settings › Notifications, the applet menu). Null while unknown or
+     * on an older broker, which has none (the app then offers Mute as before).
+     */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val activeNotificationPrefs: StateFlow<NotificationPrefs?> =
+        combine(hostApps, _activeHost) { _, _ -> activeApp() }
+            .distinctUntilChanged()
+            .flatMapLatest { app -> app?.notificationPrefs ?: flowOf(null) }
+            .stateIn(fleetScope, SharingStarted.Eagerly, null)
+
+    /**
+     * #163: every connected host's notification settings, one per host. Rows collect it to redraw when any changes and
+     * read their own host's through [notificationPrefsFor].
+     */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val allNotificationPrefs: StateFlow<List<NotificationPrefs?>> =
+        hostApps.flatMapLatest { apps ->
+            if (apps.isEmpty()) flowOf(emptyList()) else combine(apps.map { it.notificationPrefs }) { it.toList() }
+        }.stateIn(fleetScope, SharingStarted.Eagerly, emptyList())
+
+    /** #163: the notification settings of the host that owns [sessionId]; null on an older broker. */
+    fun notificationPrefsFor(sessionId: String): NotificationPrefs? = appFor(sessionId)?.notificationPrefs?.value
+
+    /** #163: a change to the active host's notification settings; null on success, else why it failed. */
+    // Not `app?.patch(…) ?: "…"`: the patch answers null on SUCCESS, which the elvis would turn into an error.
+    suspend fun patchNotificationPrefs(patch: NotificationPrefsPatch): String? {
+        val app = activeApp() ?: return "not connected to this machine"
+        return app.patchNotificationPrefs(patch)
+    }
+
+    /** #163: one session's (or Agent's) own level on its host, or null to follow its group again. */
+    suspend fun setSessionNotifyLevel(sessionId: String, level: NotifyLevel?): String? {
+        val app = appFor(sessionId) ?: return "not connected to this machine"
+        return app.patchNotificationPrefs(NotificationPrefsPatch(session = mapOf(sessionId to level)))
+    }
+
+    /** #163: one of the active host's applets' own level, or null to follow the Applets level again. */
+    suspend fun setAppletNotifyLevel(appletId: String, level: NotifyLevel?): String? =
+        patchNotificationPrefs(NotificationPrefsPatch(applet = mapOf(appletId to level)))
 
     /** Pins or unpins one of the active host's applets; null on success, else the broker's reason. */
     suspend fun pinApplet(name: String, pinned: Boolean): String? = activeApp()?.pinApplet(name, pinned) ?: "not connected to this host"
@@ -1239,6 +1292,8 @@ class FleetStore(
     /** Forget a host: drop its record/token, close its socket, and prune its cached sessions from
      *  the merged list. */
     fun forgetHost(recordId: String) {
+        val record = store.list().firstOrNull { it.recordId == recordId }
+        val app = conns[recordId]?.app
         publishing { pub ->
             store.remove(recordId)
             sessionsByHost.remove(recordId)
@@ -1263,6 +1318,7 @@ class FleetStore(
         publishing { stageAll(it) }
         // After the host's store is closed (and unbound), so nothing can write its files again.
         deps.media?.let { cache -> fleetScope.launch { cache.removeHost(recordId) } }
+        _forgotten.tryEmit(ForgottenHost(recordId, record?.let(::webOriginsOf).orEmpty(), app))
     }
 
     /**
@@ -1811,6 +1867,9 @@ class FleetStore(
     /** Revoke a device; true when the broker accepted the DELETE (cluster E4). */
     suspend fun revokeDevice(name: String): Boolean = activeApp()?.revokeDevice(name) == true
     // ── Worktrees ─────────────────────────────────────────────────────────
+    /** #169: the active machine's importable conversations, and importing them. */
+    suspend fun importableSessions(agent: String, days: Int) = activeApp()?.importableSessions(agent, days)
+    suspend fun importSessions(agent: String, ids: List<String>) = activeApp()?.importSessions(agent, ids)
     suspend fun worktrees(refresh: Boolean = false) = activeApp()?.worktrees(refresh)
     suspend fun worktreeOrphans(offset: Int, limit: Int) = activeApp()?.worktreeOrphans(offset, limit)
     suspend fun worktreeChanges(id: String) = activeApp()?.worktreeChanges(id)
@@ -2142,6 +2201,17 @@ class FleetStore(
     }.getOrDefault(false)
 
     companion object {
+        /** The http(s) origins [h]'s pages come from: its relay's and its direct URL's (ws → http, wss → https). */
+        fun webOriginsOf(h: PairedHost): Set<String> = listOfNotNull(h.relayUrl, h.directUrl)
+            .filter { it.isNotBlank() }
+            .mapNotNull { url ->
+                val scheme = url.substringBefore("://", "").lowercase()
+                val web = when (scheme) { "wss", "https" -> "https"; "ws", "http" -> "http"; else -> return@mapNotNull null }
+                val authority = url.substringAfter("://").substringBefore('/').substringBefore('?').lowercase()
+                authority.takeIf { it.isNotEmpty() }?.let { "$web://$it" }
+            }
+            .toSet()
+
         /** Transport preference for a paired host: relay first, else the direct/BYO URL (spec §3). */
         fun effectiveUrl(h: PairedHost): String? =
             h.relayUrl?.takeIf { it.isNotBlank() } ?: h.directUrl?.takeIf { it.isNotBlank() }

@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- #169: Türkçe, for Settings › Providers & accounts › Import sessions (source: values/session_import.xml). -->
+<resources>
+    <string name="import_title">Oturumları içe aktar</string>
+    <string name="import_entry_subtitle">Terminalde bir ajanla başlattığınız sohbetlere devam edin</string>
+    <string name="import_lede">%1$s üzerinde kodlama ajanlarınızla yaptığınız sohbetler. Seçtiğiniz her biri supermux\'a kopyalanır ve kendi klasöründe çalışır. Asıl sohbet olduğu gibi kalır; terminalde kullanmaya devam edebilirsiniz.</string>
+    <string name="import_back">Sağlayıcılar ve hesaplar</string>
+    <string name="import_loading">Sohbetler aranıyor…</string>
+    <string name="import_none_recent">Son 30 günde içe aktarılacak sohbet yok.</string>
+    <string name="import_none">İçe aktarılacak sohbet yok.</string>
+    <string name="import_show_older">Daha eskileri de göster</string>
+    <string name="import_select_all">Tümünü seç</string>
+    <string name="import_select_none">Hiçbirini seçme</string>
+    <string name="import_open_in_terminal">şu an bir terminalde açık</string>
+    <string name="import_untitled_folder">Diğer klasörler</string>
+    <string name="import_importing">İçe aktarılıyor…</string>
+    <string name="import_failed_one">%1$s: %2$s</string>
+    <string name="import_failed">İçe aktarılamadı. Tekrar deneyin.</string>
+    <plurals name="import_button">
+        <item quantity="one">%1$d oturumu içe aktar</item>
+        <item quantity="other">%1$d oturumu içe aktar</item>
+    </plurals>
+    <plurals name="import_done">
+        <item quantity="one">%1$d oturum içe aktarıldı. Oturum listenizde, devam etmeye hazır.</item>
+        <item quantity="other">%1$d oturum içe aktarıldı. Oturum listenizde, devam etmeye hazır.</item>
+    </plurals>
+</resources>

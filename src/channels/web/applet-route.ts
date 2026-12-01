@@ -1,3 +1,4 @@
+import { createHash } from "crypto"
 import { existsSync, realpathSync, statSync } from "fs"
 import { connect } from "net"
 import { isAbsolute, join, relative } from "path"
@@ -75,14 +76,53 @@ export function resolveStaticFile(root: string, rest: string): string | null {
   }
 }
 
-function serveStaticApplet(folder: string, rest: string, method: string): Response {
+/**
+ * How an applet's GETs may be kept: as a page in the Browser tab (Ahmet), every open asks the server again. Private: only
+ * this device's web view keeps them, never the relay. no-cache: a kept copy is used only once the server says it is
+ * current, which the ETag makes a cheap 304; an agent's edit or new data shows on the next open. Writes and streams stay
+ * no-store.
+ */
+export const APPLET_GET_CACHE = "private, no-cache"
+
+/** A versioned file (asked for with `?v=`, which changes with its content): kept a year, never asked again. */
+export const APPLET_VERSIONED_CACHE = "private, max-age=31536000, immutable"
+
+/** True when [req]'s If-None-Match names [etag] (or `*`). */
+function etagMatches(req: Request | undefined, etag: string): boolean {
+  const inm = req?.headers.get("if-none-match")
+  if (!inm) return false
+  return inm.split(",").map((t) => t.trim().replace(/^W\//, "")).some((t) => t === "*" || t === etag.replace(/^W\//, ""))
+}
+
+function serveStaticApplet(folder: string, rest: string, method: string, req?: Request): Response {
   if (method !== "GET" && method !== "HEAD") return page(405, "Not allowed", "This applet has only static files, so it can only be read.")
   const file = resolveStaticFile(join(folder, "public"), rest)
   if (!file) return page(404, "Not found", "This applet has no such page.")
   const f = Bun.file(file)
-  return new Response(method === "HEAD" ? null : f, {
-    headers: { "content-type": f.type || "application/octet-stream", "cache-control": "no-cache" },
-  })
+  // A file's size and last change name its version: a strong ETag without reading it.
+  const st = statSync(file)
+  const etag = `"${st.size.toString(16)}-${Math.floor(st.mtimeMs).toString(16)}"`
+  const versioned = !!req && new URL(req.url).searchParams.has("v")
+  const headers = { "content-type": f.type || "application/octet-stream", "cache-control": versioned ? APPLET_VERSIONED_CACHE : APPLET_GET_CACHE, etag }
+  if (etagMatches(req, etag)) return new Response(null, { status: 304, headers })
+  return new Response(method === "HEAD" ? null : f, { headers })
+}
+
+/**
+ * A data API GET (static applets' collections, kv, files) made cacheable the same way: a weak ETag over its body, 304
+ * when the copy the engine holds is current. Anything else (writes, errors, the event stream) passes as it is.
+ */
+async function cacheableDataGet(req: Request, res: Response): Promise<Response> {
+  const method = req.method.toUpperCase()
+  if ((method !== "GET" && method !== "HEAD") || res.status !== 200) return res
+  if ((res.headers.get("content-type") ?? "").startsWith("text/event-stream")) return res
+  const body = new Uint8Array(await res.arrayBuffer())
+  const etag = `W/"${createHash("sha1").update(body).digest("hex").slice(0, 20)}"`
+  const headers = new Headers(res.headers)
+  headers.set("cache-control", APPLET_GET_CACHE)
+  headers.set("etag", etag)
+  if (etagMatches(req, etag)) return new Response(null, { status: 304, headers })
+  return new Response(method === "HEAD" ? null : body, { status: 200, headers })
 }
 
 /** Resolves once something accepts on [port], or after [ms]: a server that was just (re)started gets a moment. */
@@ -114,7 +154,8 @@ export interface AppletRouteDeps {
 /**
  * The page API an applet includes with `<script src="_supermux/api.js"></script>` (relative to its page). It defines
  * `window.supermux`:
- *   notify(title, body)      a push to his devices; plain fetch, so it works in any browser on a paired device
+ *   notify(title, body, {needsYou})  a push to his devices; plain fetch, so it works in any browser on a paired device.
+ *                            needsYou: true marks a notice that waits on him (it gets through "Needs me", #163)
  *   agent.ask(text, {agent}) a message to an agent about this applet; only in supermux's applet window, after a click
  *   save(blob | url, name)   saves a file through supermux's downloads; only in supermux's applet window
  *   openChat(sessionId)      shows a chat agent.ask answered with (its "Sent to …" link); supermux's window only
@@ -126,9 +167,9 @@ export const SUPERMUX_API_JS = `(function () {
   function fail(reason) { return Promise.resolve({ ok: false, reason: reason }); }
   function answer(r) { return r && r.ok === true ? r : { ok: false, reason: String((r && r.reason) || 'refused') }; }
   function err(e) { return { ok: false, reason: String((e && e.message) || e) }; }
-  function notify(title, body) {
+  function notify(title, body, opts) {
     return fetch('_supermux/notify', { method: 'POST', headers: { 'content-type': 'application/json' }, credentials: 'same-origin',
-      body: JSON.stringify({ title: String(title || ''), body: body == null ? '' : String(body) }) })
+      body: JSON.stringify({ title: String(title || ''), body: body == null ? '' : String(body), needsYou: !!(opts && opts.needsYou) }) })
       .then(function (r) { return r.json().then(function (j) { return r.ok ? { ok: true } : { ok: false, reason: String(j.error || r.status) }; }); }, err);
   }
   function ask(text, opts) {
@@ -154,15 +195,20 @@ export const SUPERMUX_API_JS = `(function () {
 })();
 `
 
+/** The page API script's version: it changes only with a supermux release. */
+const SUPERMUX_API_ETAG = `"${createHash("sha1").update(SUPERMUX_API_JS).digest("hex").slice(0, 20)}"`
+
 async function supermuxApi(req: Request, rest: string, name: string, caller: AppletCaller, deps: AppletRouteDeps): Promise<Response> {
   const method = req.method.toUpperCase()
   if (rest === "/api.js" && (method === "GET" || method === "HEAD")) {
-    return new Response(method === "HEAD" ? null : SUPERMUX_API_JS, { headers: { "content-type": "text/javascript; charset=utf-8", "cache-control": "no-cache" } })
+    const headers = { "content-type": "text/javascript; charset=utf-8", "cache-control": APPLET_GET_CACHE, etag: SUPERMUX_API_ETAG }
+    if (etagMatches(req, SUPERMUX_API_ETAG)) return new Response(null, { status: 304, headers })
+    return new Response(method === "HEAD" ? null : SUPERMUX_API_JS, { headers })
   }
   if (rest === "/notify" && method === "POST") {
     if (caller.kind !== "device") return new Response(JSON.stringify({ error: "only the owner's devices can notify from a page" }), { status: 403, headers: { "content-type": "application/json" } })
     const b = await req.json().catch(() => ({})) as Record<string, unknown>
-    const r = await deps.applets.notify(name, b.title, b.body)
+    const r = await deps.applets.notify(name, b.title, b.body, b.needsYou)
     return new Response(JSON.stringify(r.ok ? { ok: true } : { error: r.error }), { status: r.ok ? 200 : 400, headers: { "content-type": "application/json" } })
   }
   return new Response(JSON.stringify({ error: "no such supermux call" }), { status: 404, headers: { "content-type": "application/json" } })
@@ -190,8 +236,8 @@ export async function handleAppletRequest(req: Request, deps: AppletRouteDeps): 
   if (v.row.stoppedAt) return page(503, "This applet is stopped", "Start it again from Applet info in supermux.")
   if (!v.manifest.run) {
     // A static applet's data API (a server applet owns its whole route, /api included).
-    if (m.rest === "/api" || m.rest.startsWith("/api/")) return deps.applets.dataApi.handle(req, deps.applets.dataDir(v.folder, v.manifest), m.rest.slice(4))
-    return serveStaticApplet(v.folder, m.rest, req.method.toUpperCase())
+    if (m.rest === "/api" || m.rest.startsWith("/api/")) return cacheableDataGet(req, await deps.applets.dataApi.handle(req, deps.applets.dataDir(v.folder, v.manifest), m.rest.slice(4)))
+    return serveStaticApplet(v.folder, m.rest, req.method.toUpperCase(), req)
   }
 
   let port = deps.applets.supervisor.port(v.row.id)
