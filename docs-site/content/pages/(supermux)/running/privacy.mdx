@@ -20,6 +20,7 @@ supermux runs on a computer you own. There's no supermux account, and supermux d
 | Your app's traffic | The supermux relay | When you use the relay to reach your computer. See below. |
 | Notifications | supermux's push service, then Apple or Google | When an agent replies. Encrypted end to end. |
 | Voice | The speech engine you've chosen | When you dictate. See [Voice](/sessions/voice). |
+| Your screen | Your default Agent, like any message to it | Only when you let the [floating assistant](/devices/desktop#the-floating-assistant) see it. |
 | Anonymous usage events | `telemetry.supermux.dev` | Unless you turn them off. See below. |
 
 ## The relay
@@ -30,7 +31,7 @@ The relay lets your devices reach your computer from anywhere. Traffic is encryp
 
 - There are no accounts. Each device pairs once, with a QR code or a link.
 - One install belongs to one person. Teammates each run their own.
-- Every request needs a paired device. **Settings ▸ Devices** lists them, and **Revoke** cuts one off at once.
+- Every request needs a paired device. Your computer's page in **Settings** lists them under **Devices**, and **Revoke** cuts one off at once.
 - The very first device to connect to a fresh install is trusted automatically. After that, only a pairing link or code gets a device in.
 
 ## Anonymous usage events
@@ -39,7 +40,7 @@ supermux on your computer sends anonymous usage events: which agents, models, ap
 
 Each install has a random ID that isn't tied to your machine, your accounts or you.
 
-- **See what's sent**: **Settings ▸ System ▸ View recent events** shows the last 50 events, exactly as they were sent. [TELEMETRY.md](https://github.com/UstaLabs/supermux/blob/main/TELEMETRY.md) lists every field.
-- **Turn it off**: switch off **Send anonymous usage events** in **Settings ▸ System**. Events that haven't been sent yet are deleted.
+- **See what's sent**: **Recent events** in **Settings ▸ Privacy & labs** shows the last events, exactly as they were sent. **What we send** opens [TELEMETRY.md](https://github.com/UstaLabs/supermux/blob/main/TELEMETRY.md), which lists every field.
+- **Turn it off**: switch off **Send anonymous usage statistics** in **Settings ▸ Privacy & labs**. Events that haven't been sent yet are deleted.
 - **On a server**: set `MUX_TELEMETRY=0` (or `DO_NOT_TRACK=1`) in `~/.mux/state/.env` and restart supermux. That always wins over the switch in the app.
 

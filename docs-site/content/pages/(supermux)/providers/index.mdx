@@ -16,31 +16,35 @@ You don't need to install anything by hand. supermux runs each vendor's own inst
 There are two places to do it:
 
 - **The launcher.** When no agent is installed, starting a session shows **Choose an agent**. Pick one and click **Install**.
-- **Settings ▸ Providers.** Each agent has a row. One that's missing shows **Install**.
+- **Settings ▸ Providers & accounts.** Each agent has a row. One that's missing shows **Install**; one that's ready shows **Ready**.
 
 An install usually takes about a minute.
 
 ## Sign in
 
-Open **Settings ▸ Providers** and expand the agent. Choose **Authorize via link**, then **Start authorization**.
+Open **Settings ▸ Providers & accounts** and click the agent. Under **Your login**, click **Sign in**.
 
 <Steps>
 <Step>
 Click **Open sign-in page**. It opens the agent's own sign-in page in your browser, on whichever device you're using.
 </Step>
 <Step>
-Approve the request. Codex and Grok show a code to enter on that page. Claude Code and Antigravity give you a code to paste back into supermux instead.
+Approve the request. Codex and Grok show a code to enter on that page. Claude Code and Antigravity give you a code to paste back into supermux instead: paste it into **Paste the code** and click **Submit**.
 </Step>
 <Step>
-Wait for **Authorized successfully.** The row now says **Authenticated**.
+Wait for **Signed in.** The agent's row now says **Ready**.
 </Step>
 </Steps>
 
-Because the sign-in page opens on your own device, this works even when supermux runs on a server without a screen.
+Because the sign-in page opens on your own device, this works even when supermux runs on a server without a screen. Prefer a token or an API key? Choose **Use a token instead** under **Your login**.
 
 <Callout title="Codex">
-Codex signs in with a device code. Turn on **Allow device code login** in ChatGPT under **Settings → Security** first.
+Codex signs in with a device code. Turn on **Allow device code login** in ChatGPT under **Settings ▸ Security** first.
 </Callout>
+
+## Already using an agent in a terminal?
+
+Bring those conversations in and continue them in supermux. See [Import your sessions](/providers/import).
 
 ## What each agent needs
 
@@ -50,7 +54,7 @@ Codex signs in with a device code. Turn on **Allow device code login** in ChatGP
 | Codex | Your ChatGPT account | An OpenAI API key |
 | Cursor | Your Cursor subscription | A Cursor API key |
 | OpenCode | Nothing: free models work right away | Keys for more providers, in its own section |
-| Grok | Your Grok subscription | An API key, added in **Settings ▸ Accounts** |
+| Grok | Your Grok subscription | An API key, added as a login on Grok's page in **Settings ▸ Providers & accounts** |
 | Antigravity | Your Google account | A Gemini API key |
 
 API keys are billed per token by the provider. Subscriptions use the limits of your plan. To use more than one account per agent, see [Accounts and usage limits](/providers/accounts).

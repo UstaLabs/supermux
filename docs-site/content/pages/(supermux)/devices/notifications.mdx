@@ -1,34 +1,80 @@
 ---
 title: Notifications
-description: Get told when an agent replies, on whichever device you have with you, and only there.
+description: Choose what may notify you, per group and per chat, on whichever device you have with you.
 ---
 
-You don't have to watch your agents work. supermux tells you when one of them has something for you.
+You don't have to watch your agents work. supermux tells you when one of them has something for you, and you decide what that is.
 
-## What notifies you
+## What can notify you
 
-- **An agent replies**: it finished a turn and wrote back. The notification shows the session's name and the start of the reply.
-- **An agent hits an error.**
+- **A reply**: an agent finished a turn and wrote back. The notification shows the chat's name and the start of the reply.
+- **Something that needs you**: a question, or a permission request the agent is waiting on. On iPhone and Android you can answer a permission request right from the notification.
+- **An applet's notice**, like a card that needs your answer. See [Applets](/applets).
+- **supermux's own notices**: a worktree merged or couldn't be, or the memory was tidied up.
 
 Tap a notification to open that chat.
 
-## What doesn't
+## Settings ▸ Notifications
 
-- **A session you've muted.** Mute one from its row's menu (**Mute**), or type `/mute` in its chat.
-- **A chat you're looking at.** If you have the chat or the session list open on any of your devices, none of them buzz. You're one person, so supermux treats your devices as one.
+**Settings ▸ Notifications** decides what may notify you. Your choices belong to you, not to one device: they're the same on all your devices.
+
+![Settings ▸ Notifications: Agents, Sessions and Applets, and the Always section](/images/app/settings-notifications.png)
+
+| Group | What it covers | Choices |
+|---|---|---|
+| **Agents** | Your always-on named [Agents](/agents-that-stay). | **All**, **Needs me**, **Off** |
+| **Sessions** | Every chat you start in a project. | **All**, **Needs me**, **Off** |
+| **Applets** | Notices your applets send you. | **On**, **Off** |
+
+**Needs me** means only questions and permission requests: the moments an agent stops until you answer.
+
+Under each group you can give single items their own setting. Each Agent and applet is listed, with a menu that shows **Default · …** (follow the group) or its own level. For sessions, only the ones with their own setting are listed; choose **Set one session…** to add one. **Use default** puts an item back on its group's level.
+
+Under **Always**:
+
+- **Always when something needs you**: a question or permission request notifies you even where you chose **Off**. On by default.
+- **Finished work & updates**: supermux's own notices.
+
+A new install starts with Agents on **All**, Sessions on **Needs me** and Applets **On**. If you used supermux before these settings existed, everything stays on as it was, and the page offers once to switch Sessions to **Needs me**.
+
+## From a chat's menu
+
+You don't have to open Settings for one chat. Right-click a chat or an Agent in the sidebar (long-press on a phone), or open the chat's **⋮** menu, and choose **Notifications…**:
+
+- **Default · …**: follow the group's setting.
+- **All**, **Needs me** or **Off**: this chat's own setting.
+- **Notification settings…** opens **Settings ▸ Notifications**.
+
+Applets have the same **Notifications…** item in their menu, with **On** and **Off**. A chat or Agent set to **Off** shows a struck-through bell next to its name.
+
+![A chat's Notifications… menu: Default, All, Needs me, Off and Notification settings…](/images/app/row-notifications.png)
+
+Typing `/mute` in a chat still works: it sets that chat to **Off**, and `/unmute` puts it back.
+
+<Callout title="Mute became Notifications">
+The **Mute** item in the menus became **Notifications…**. Chats you had muted before are set to **Off**.
+</Callout>
+
+## What doesn't notify you
+
+- **A chat you're looking at.** If you have that chat open on any of your devices, none of them buzz. You're one person, so supermux treats your devices as one.
 - **Helpers and council members** started by your agents. You hear about them through the agent that started them. See [Orchestration](/orchestration).
+
+The desktop app is careful about this too. While its window is in front, it doesn't notify you about a chat that's on screen, including one in another tab or split you're looking at. Click into another app and replies notify you again.
 
 ## On each device
 
 | Device | How it works |
 |---|---|
-| iPhone, iPad | Push notifications, grouped per session. They also show on your Apple Watch. |
+| iPhone, iPad | Push notifications, grouped per chat. They also show on your Apple Watch. |
 | Android | Push notifications in the **Sessions** channel. On Android 13 and later, allow notifications when the app asks. |
-| Desktop app | A system notification while the app is running. Several replies in a row from the same session become one. |
+| Desktop app | A system notification while the app is running. Several replies in a row from the same chat become one. |
 | Browser | Web push, after you choose **Enable notifications for agent replies**. |
+
+The floating assistant follows the same settings: its reply bubble only appears for what may notify you. See [Desktop app](/devices/desktop#the-floating-assistant).
 
 Notifications to phones go through supermux's push service and Apple's or Google's. The content is encrypted end to end: only your phone can read it.
 
-## Turn them off
+## Turn them off everywhere
 
-There's no notifications page in the settings. Mute the sessions you don't want to hear from, or turn notifications off for supermux in your phone's or computer's settings.
+Set every group to **Off** and turn off **Always when something needs you**, or turn notifications off for supermux in your phone's or computer's own settings.

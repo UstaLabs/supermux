@@ -1,0 +1,97 @@
+---
+title: Build an applet
+description: Ask an agent for an applet, change it in a chat, and know where its files and data are kept.
+---
+
+You don't write applets yourself. You ask an agent, in any session:
+
+> Make me an applet to track my job applications: company, role, status and the date I applied.
+
+The agent builds it, and it appears in the **Applets** grid on all your devices at once. To make a tool you already have into an applet, ask the same way: "make this an applet".
+
+To change an applet later, ask any session, or choose **Applet info ▸ Change it in a chat** to talk to the applet's own chat. Open the applet again (or reload it) and the change is there.
+
+## What an applet can do
+
+- **Be a page or a small server.** A simple applet is just pages, and supermux keeps its data for it. A bigger one runs its own server, in any language.
+- **Run jobs on a schedule**, like checking your inbox every 30 minutes, whether or not any chat is open. They show in **Applet info ▸ Jobs**, where **Run now** starts one at once.
+- **Notify you**, like a session does.
+- **Ask an agent.** A button in the applet can send a message to its chat, or to one of your [Agents](/agents-that-stay). It only works after you click, in supermux's applet window.
+- **Have a [widget](/applets/widgets)** for your phone.
+- **Keep some pages for you alone.** An applet can mark pages (like its settings) that only your own devices may open: agents get refused.
+
+## Where it lives
+
+Applets live on the computer that runs your agents, each in its own folder under `~/.mux/applets/` (on Windows, `%USERPROFILE%\.mux\applets`). An applet's folder looks like this:
+
+<Files>
+  <Folder name="job-tracker" defaultOpen>
+    <File name="applet.json" />
+    <Folder name="public">
+      <File name="index.html" />
+    </Folder>
+    <Folder name="data" />
+    <Folder name=".git" />
+  </Folder>
+</Files>
+
+- `applet.json` names the applet and says how to start it, its jobs, the secrets it needs and its widget.
+- `public/` holds its pages.
+- `data/` is its data. It's kept out of git and backed up every night.
+- Its history is in git, with its own name ("supermux applet"), so agents' changes never show up as yours.
+
+The folder's name is the applet's link name: lowercase letters, digits and dashes, like `job-tracker`. **Applet info ▸ Settings** shows where the files are.
+
+## Backups
+
+Every night after 3:30, supermux copies each applet's data to a read-only backup. It keeps about two weeks of them, in `~/.mux/backups/applets/`. Agents also make an extra backup before a risky change, like moving data to a new format.
+
+**Applet info ▸ Data** lists the backups. To get data back, ask an agent: it copies back only what's missing, so nothing added since the backup is lost.
+
+Backups sit on the same disk as the applet. They protect against a bad change, not a broken disk.
+
+## Secrets
+
+Some applets need a key or a sign-in, like an API key or your Gmail login. Only you can enter those:
+
+1. The applet's icon gets a red dot, and its menu says what's needed, like "Gmail sign-in needed".
+2. Click that line, or open **Applet info ▸ Secrets**, and choose **Set value**.
+3. The value goes to the applet's server and jobs, which restart to pick it up.
+
+Nobody can read a value back, agents included. Agents only see the names and whether each is set. **Replace** changes a value, and a value with an expiry date shows **expired** once it's past.
+
+## What agents can and can't do
+
+Agents can create applets, change their files, restart them, run their jobs, read their logs, make backups and check their widgets. They do it with `supermux applet` in their shell; see [The supermux command](/orchestration/cli).
+
+Only you can:
+
+- set or change secret values,
+- change the applet's own settings (**Applet info ▸ Settings**),
+- stop, start, rename or delete an applet.
+
+### The commands
+
+You won't need these, but you'll see them in your agents' chats:
+
+| Command | What it does |
+|---|---|
+| `supermux applet list` | Every applet, with its state and link. |
+| `supermux applet info APPLET` | Its folder, settings, jobs, secrets and backups. |
+| `supermux applet new APPLET` | Creates an applet. `--from DIR` copies in an existing folder, git history included. `--title` names it. |
+| `supermux applet restart APPLET` | Restarts its server after a change. Pages need no restart. |
+| `supermux applet logs APPLET` | Its server's output. `--job NAME` shows a job's last runs. |
+| `supermux applet run APPLET JOB` | Runs a job now. |
+| `supermux applet backup APPLET -m WHY` | Makes an extra backup. |
+| `supermux applet widget show APPLET` | Draws every size of its widget, light and dark, into a page to look at. |
+| `supermux applet widget check APPLET` | Lists what's wrong with its widget. |
+| `supermux applet widget changed APPLET` | Tells phones to redraw its widget now. |
+| `supermux applet widget run APPLET ACTION` | Runs a widget button as a tap would. |
+| `supermux applet APPLET CMD …` | Runs the applet's own command, if it has one. |
+
+`supermux applet --help` has the full rules agents follow. The commands only work inside a session: from your own terminal they're refused.
+
+## Unpairing a device
+
+Unpairing a computer from a device removes what that device kept of the computer's applets: their pages, cookies and stored data. The applets themselves, their files and their data stay on the computer.
+

@@ -7,9 +7,9 @@ Find the message you're seeing. Quoted text is exactly what supermux shows.
 
 ## Installing and starting
 
-**Windows says it protected your PC.** The installer isn't signed yet. Choose **More info**, then **Run anyway**.
+**Windows says it protected your PC.** The installer is signed, but SmartScreen can still warn about a download it hasn't seen often. Choose **More info**, then **Run anyway**.
 
-**"Couldn't start the local host. Is the broker able to run on this machine?"** The desktop app couldn't start supermux on this computer. Click **Try again**. If it keeps failing, **Show log** opens the log, which is in `~/.mux/state/desktop-host.log`.
+**"Couldn't start the local host. Is the broker able to run on this machine?"** The desktop app couldn't start supermux on this computer. Click **Try again**. If it keeps failing, open **Settings**, click this computer's card and use **Show log** under **Recent log**. The log is in `~/.mux/state/desktop-host.log`.
 
 **The tray says "supermux can't start".** Same as above: **Show log** shows why.
 
@@ -23,15 +23,13 @@ Find the message you're seeing. Quoted text is exactly what supermux shows.
 
 ## Pairing
 
-**"Couldn't read a token from that — paste the full pairing link (it contains ?t=…)."** The app couldn't read what you scanned or pasted. On a computer you've already paired, open **Settings ▸ Devices ▸ Add device** and use that link or QR code.
+**"Couldn't read a token from that — paste the full pairing link (it contains ?t=…)."** The app couldn't read what you scanned or pasted. On a device you've already paired, open **Settings**, click your computer's card, choose **Pair a phone or computer**, and use that link or QR code.
 
-**"That broker rejected the token. Check the host is reachable and the link is current."** The link was revoked, or the computer can't be reached right now. Make a new link, and check the computer is on.
+**"That broker rejected the token. Check the host is reachable and the link is current."** The link was revoked or used up, or the computer can't be reached right now. Make a new link, and check the computer is on.
 
-**"The host rejected the pairing — the claim is expired or already used."** The QR code from **Pair a device…** works once, for 10 minutes. Make a new one.
+**"The host rejected the pairing — the claim is expired or already used."** A pairing code from the app works once, for 10 minutes. Make a new one with **New code**.
 
-**"Pairing link is invalid or expired. Generate a new one."** The link was revoked. Make a new one in **Settings ▸ Devices**.
-
-**"Pair this browser"** This computer already has paired devices, so a new browser needs a link. Get one from **Settings ▸ Devices ▸ Add device** on a device you've paired, and paste it.
+**"Pair this browser"** This computer already has paired devices, so a new browser needs a link. Make one with **Pair a phone or computer** on a device you've paired, and paste it.
 
 ## Connection
 
@@ -43,13 +41,17 @@ Find the message you're seeing. Quoted text is exactly what supermux shows.
 
 ## Agents and sessions
 
-**"… isn't installed on this computer. Install it in Settings ▸ Providers, then try again."** Install that agent first, in **Settings ▸ Providers**.
+**"… isn't installed on this computer. Install it in Settings ▸ Providers, then try again."** Install that agent first, in **Settings ▸ Providers & accounts**.
 
-**"This is taking longer than expected. Check Settings ▸ Providers for progress."** An agent install is still running. **Settings ▸ Providers** shows how it's going.
+**"This is taking longer than expected. Check Settings ▸ Providers & accounts for progress."** An agent install is still running. **Settings ▸ Providers & accounts** shows how it's going.
 
-**Codex sign-in doesn't finish.** Turn on **Allow device code login** in ChatGPT under **Settings → Security**, then try again.
+**Codex sign-in doesn't finish.** Turn on **Allow device code login** in ChatGPT under **Settings ▸ Security**, then try again.
 
-**"Usage limit reached on … — no other … account is available".** That account is at its limit and there's no other to move to. Add another account in **Settings ▸ Accounts**, or wait for the limit to reset. See [Accounts and usage limits](/providers/accounts).
+**"Usage limit reached on … — no other … account is available".** That account is at its limit and there's no other to move to. Add another login on the agent's page in **Settings ▸ Providers & accounts**, or wait for the limit to reset. See [Accounts and usage limits](/providers/accounts).
+
+**"Usage limit reached. Resumes automatically at …"** Every login of that agent ran out, and the chat is waiting for the reset with **Resume after a limit reset**. It carries on by itself; **Resume now** tries straight away.
+
+**An imported session isn't in the list.** Import only offers conversations supermux doesn't already have, whose folder still exists, and that a person had, not program runs like `claude -p`. See [Import your sessions](/providers/import).
 
 **A message I sent while the agent was working seems ignored.** It's queued: the agent reads it when its current turn ends. Codex takes it in right away.
 
@@ -65,9 +67,13 @@ Find the message you're seeing. Quoted text is exactly what supermux shows.
 
 **I don't get notifications.** Check that:
 
-- the session isn't muted,
-- you don't have that chat or the session list open on another device, which keeps every device quiet,
+- **Settings ▸ Notifications** lets it through. Sessions start on **Needs me** on a new install, so ordinary replies from sessions don't notify you; set **Sessions** to **All**, or one chat's **Notifications…** menu to **All**,
+- you don't have that chat open on another device, which keeps every device quiet,
 - notifications are allowed for supermux. On Android 13 and later, the app asks; in a browser, choose **Enable notifications for agent replies**.
+
+**I get too many notifications.** Set **Sessions** to **Needs me** in **Settings ▸ Notifications**, or turn single chats **Off** from their **Notifications…** menu. See [Notifications](/devices/notifications).
+
+**"This machine's supermux can't choose notifications yet. Update it to use this page."** supermux on that computer is older than your app. Update it. See [Updates](/running/updates).
 
 ## Other
 
@@ -75,6 +81,8 @@ Find the message you're seeing. Quoted text is exactly what supermux shows.
 
 **"The terminal engine didn't load".** Reload the app, or the browser tab. It usually means the tab was open since before an update.
 
-**The anonymous usage events switch is greyed out.** It was turned off with `MUX_TELEMETRY` or `DO_NOT_TRACK` on that computer, which always wins.
+**A Browser tab says "Web pages can't be shown in a tab on this computer."** This computer has no web engine for it. Choose **Open in your browser**. See [Browser tabs and live pages](/devices/browser-tab).
+
+**The "Send anonymous usage statistics" switch is greyed out.** It was turned off with `MUX_TELEMETRY` or `DO_NOT_TRACK` on that computer, which always wins.
 
 Still stuck? Open an issue on [GitHub](https://github.com/UstaLabs/supermux/issues).

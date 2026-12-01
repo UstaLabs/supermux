@@ -34,21 +34,23 @@ The app asks **Connect to this broker?** and shows the address it's about to tru
 
 | Where | What you get | How long it works |
 |---|---|---|
-| The desktop's first launch, or **Settings ▸ Hosting ▸ Pair a device…** | A QR code | One use, 10 minutes |
-| **Settings ▸ Devices ▸ Add device** (in any paired app) | A QR code and a link | Until you revoke the device |
+| The desktop's first launch | A QR code | One use, 10 minutes |
+| **Pair a phone or computer**, on your computer's page in Settings (in any paired app) | A QR code and a link | One use, 10 minutes |
 | `supermux pair <name>` on a server | A link and a QR code in the terminal | Until you revoke the device |
 
-To add a device from the app, open **Settings ▸ Devices**, choose **Add device**, give it a name like "Work laptop", and choose **Create**. You get a QR code and a **Copy link** button.
+To add a device from an app you've already paired, open **Settings**, click your computer's card at the top, and choose **Pair a phone or computer** under **Devices**. You get a QR code and a **Copy link** button. The code shows how long it has left; **New code** makes another. Once the new device is in, the page says it's paired and lists it under **Devices**.
+
+{/* SCREENSHOT: Settings, a computer's page, Devices section with the Pair a phone or computer sheet open showing the QR code and "Works once · expires in 9:41" */}
 
 <Callout type="warn" title="Treat a pairing link like a password">
-Anyone who opens it gets access until you revoke the device. Only scan it with your own devices.
+Anyone who opens it before you do gets in. Only scan it with your own devices.
 </Callout>
 
 ## Pair a browser
 
 Open a pairing link in the browser and you're in. On a brand-new install opened in a browser, the first browser to connect is paired automatically.
 
-If the host is already set up, the browser shows **Pair this browser**. Paste a link from **Settings ▸ Devices** on a device you've already paired, and choose **Open link**.
+If the host is already set up, the browser shows **Pair this browser**. Make a link with **Pair a phone or computer** on a device you've already paired, paste it, and choose **Open link**.
 
 ## Connect a desktop app to another computer
 
@@ -56,6 +58,6 @@ To use a desktop app with supermux running somewhere else, click **Connect to a 
 
 ## See and remove devices
 
-**Settings ▸ Devices** lists every paired device and when it was last seen. **Revoke** removes one: it's signed out right away and needs a new pairing link to come back.
+Your computer's page in **Settings** lists every paired device under **Devices**, with when it was last seen. **Rename** gives one a clearer name. **Revoke** removes one: it's signed out right away, its open chats close, and it needs a new pairing link to come back.
 
 On a server, `supermux revoke <name>` does the same.

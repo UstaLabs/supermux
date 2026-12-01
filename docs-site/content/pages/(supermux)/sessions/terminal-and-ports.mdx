@@ -5,13 +5,14 @@ description: Open a real terminal in any workspace, and turn a port on your comp
 
 ## Terminal
 
-Press <Kbd>Ctrl</Kbd> <Kbd>T</Kbd> (<Kbd>⌘</Kbd> <Kbd>T</Kbd> on a Mac), or click **+** in the tab bar and choose **Terminal**. You get a shell in the workspace's folder, on the computer that runs your agents.
+Press <Kbd>Ctrl</Kbd> <Kbd>T</Kbd> (<Kbd>⌘</Kbd> <Kbd>T</Kbd> on a Mac), or click **+** in the tab bar and choose **Terminal** on the [New tab](/sessions/tabs). You get a shell in the workspace's folder, on the computer that runs your agents.
 
 - **It keeps running.** Close the app or lose the connection, and the shell is still there when you come back.
 - **Closing the tab stops it.** supermux asks first.
 - **Copy and paste** work with <Kbd>Ctrl</Kbd> <Kbd>Shift</Kbd> <Kbd>C</Kbd> / <Kbd>V</Kbd> or <Kbd>⌘</Kbd> <Kbd>C</Kbd> / <Kbd>V</Kbd>. <Kbd>Ctrl</Kbd> <Kbd>C</Kbd> copies when text is selected, and interrupts the program otherwise.
 - **Find** with <Kbd>Ctrl</Kbd> <Kbd>Shift</Kbd> <Kbd>F</Kbd> or <Kbd>⌘</Kbd> <Kbd>F</Kbd>.
 - **Links** ask before they open.
+- **Your Ctrl keys go to the shell** on Windows and Linux while the terminal has focus. The app's own keys there are <Kbd>Ctrl</Kbd> <Kbd>Shift</Kbd> <Kbd>T</Kbd> (another terminal), <Kbd>Ctrl</Kbd> <Kbd>Shift</Kbd> <Kbd>N</Kbd> and <Kbd>Ctrl</Kbd> <Kbd>,</Kbd>.
 
 ### On a phone or tablet
 
@@ -31,9 +32,9 @@ Ask the agent, for example "start the dev server and give me a link". It exposes
 ### Where to find your links
 
 - **In a chat**: the globe button in the chat's header lists that session's links.
-- **Proxies**: open **Settings ▸ Proxies** (or **Proxies** in the sidebar's **⋮** menu) to see every link. You can copy or open a link, switch it between public and private, or **Remove** it. **Expose port** adds one yourself: pick the session and the port.
+- **Shared links**: open **Settings ▸ Machine** to see every link under **Shared links**. You can open a link, **Make public…** or **Make private**, or **Remove…** it. **Share a port…** adds one yourself: pick the chat and the port, and optionally a name for the link.
 
-Making a link public asks first: anyone with the URL can then reach that port.
+Making a link public asks first: anyone with the URL can then reach that port. A link closes when its chat is archived.
 
 <Callout title="Links that live under a path">
 By default a link looks like `https://…/p/my-app/`. Apps that expect to sit at the root of a domain, like many development servers, may not load there. Setting up your own domain with subdomains avoids that; it's an advanced setting on a server install.

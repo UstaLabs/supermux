@@ -22,41 +22,39 @@ If supermux didn't catch what you said, the recording isn't lost: choose **Retry
 | Device | Where |
 |---|---|
 | Desktop app and browser | On the computer that runs your agents |
-| iPhone, iPad and Android | Your choice under **Settings ▸ Voice ▸ Transcription**: on that computer, or **On this device** |
+| iPhone, iPad and Android | Your choice under **Turn speech into text** in **Settings ▸ Voice**: **On this phone** (or **On this device**), which works offline and starts faster, or on your computer |
 
 On a phone, the default is the computer when it has a ChatGPT sign-in for Codex, and the phone itself otherwise.
 
 ### Speech engines
 
-On the computer, **Settings ▸ Voice** offers these engines:
+On the computer, **Speech recognition** in **Settings ▸ Voice** picks the engine:
 
 | Engine | What it uses |
 |---|---|
-| **Codex Realtime (ChatGPT)** (default) | OpenAI's speech service, with your ChatGPT sign-in for Codex |
-| **Claude Code voice** | Anthropic's speech service, with your Claude sign-in |
-| **Cursor voice** | Cursor's speech service, with your Cursor sign-in |
-| **Whisper (local)** | Whisper on your own computer. Also used when another engine fails. |
+| **ChatGPT** (default) | OpenAI's speech service, with your ChatGPT sign-in for Codex |
+| **Claude** | Anthropic's speech service, with your Claude sign-in |
+| **Cursor** | Cursor's speech service, with your Cursor sign-in |
+| **Whisper** | Whisper on your own computer, if you've installed it (see below). Also used when another engine fails. |
 
-With the first three, your audio goes to that company, under your own sign-in. Whisper keeps it on your computer.
+With the first three, your audio goes to that company, under your own sign-in. Whisper keeps it on your computer. While a phone turns speech into text itself, this setting isn't used.
 
-<Check>
-Whisper needs `~/.local/bin/whisper-cli` and a model in `~/.cache/whisper-models/` on the host. The research didn't find whether supermux installs them. Confirm before this page promises Whisper as the fallback on a fresh install.
-</Check>
+supermux doesn't install Whisper for you. To use it, put the `whisper-cli` program from [whisper.cpp](https://github.com/ggml-org/whisper.cpp) at `~/.local/bin/whisper-cli` on the computer that runs supermux, and a model at `~/.cache/whisper-models/ggml-base.bin`.
 
 ### Tidy-up, languages and your own words
 
-- **Cleanup**: a model tidies up the raw transcript before it reaches the composer. Pick the **Cleanup engine** and **Cleanup model** in **Settings ▸ Voice**.
-- **Languages**: **Auto-detect**, or pick the languages you speak. Pick several if you mix them.
-- **Glossary**: add the names dictation keeps getting wrong, like your project's or your colleagues'. The list is shared across your devices.
+- **Tidy-up**: a model tidies up the raw transcript before it reaches the composer. Pick the **Tidy-up engine** (Codex, OpenCode Zen, OpenCode Go or Cursor) and the **Tidy-up model** in **Settings ▸ Voice**. It's only used when speech is recognised on a phone or by Whisper: ChatGPT and Claude already return clean text.
+- **Languages**: leave them empty to detect automatically, or pick the languages you speak. Pick several if you mix them.
+- **Words to spell your way**: add the names and terms dictation keeps getting wrong, like your project's or your colleagues'. Dictation and agents keep them exactly as you write them. The list is shared across your devices.
 
 ## Have replies read aloud
 
 Every reply from an agent has a **Read aloud** button next to **Copy response**. Tap **Stop reading** to stop.
 
-Choose the voice in **Settings ▸ Voice ▸ Read aloud**:
+Choose the voice under **Read replies aloud** in **Settings ▸ Voice**:
 
-- **Device (system voice)**: your phone's or computer's own voice. The default.
-- **ChatGPT (Codex login)**: a voice from ChatGPT, using the Codex sign-in on your computer.
+- **Device's own voice**: your phone's or computer's own voice. The default.
+- **ChatGPT**: a voice from ChatGPT, using the Codex sign-in on your computer.
 
 **Preview** plays a short sample.
 
