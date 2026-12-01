@@ -206,12 +206,13 @@ object DesktopUpdateSource {
      * leaves the app open and says why. [run] runs it to the end and gives what it wrote to its status file (null when
      * nothing: then the app stays, since quitting with no helper would be the silent loop again).
      */
-    internal fun askAndHandOff(cmd: OsCommand, run: (OsCommand) -> String?): Boolean {
-        if (run(cmd)?.trim()?.removePrefix("\uFEFF")?.trim() != LAUNCH_STARTED) {
-            throw IllegalStateException(localized(Str.update_permission_declined))
+    internal fun askAndHandOff(cmd: OsCommand, run: (OsCommand) -> String?): Boolean =
+        when (run(cmd)?.trim()?.removePrefix("\uFEFF")?.trim()) {
+            LAUNCH_STARTED -> true
+            LAUNCH_DECLINED -> throw IllegalStateException(localized(Str.update_permission_declined))
+            // No answer at all: the launcher never ran (#172's dead conhost was one way). Not "declined": nobody was asked.
+            else -> throw IllegalStateException(localized(Str.update_launch_failed))
         }
-        return true
-    }
 
     /** Remember where this install's helper writes its answer (#172), with no stale answer left there. */
     private fun expectResult(installer: File) {
@@ -242,8 +243,13 @@ object DesktopUpdateSource {
             val status = launchStatusFile(file)
             return askAndHandOff(cmd) { c ->
                 runCatching { status.delete() }
-                val p = c.start()
-                if (!p.waitFor(PERMISSION_PROMPT_MS, java.util.concurrent.TimeUnit.MILLISECONDS)) p.destroy()
+                // Stdin stays open while the launcher runs: its headless conhost ends PowerShell at once on EOF (#172).
+                val p = c.start(closeStdin = false)
+                try {
+                    if (!p.waitFor(PERMISSION_PROMPT_MS, java.util.concurrent.TimeUnit.MILLISECONDS)) p.destroy()
+                } finally {
+                    runCatching { p.outputStream.close() }
+                }
                 runCatching { status.takeIf { it.isFile }?.readText() }.getOrNull()
             }
         }

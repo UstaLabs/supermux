@@ -183,6 +183,7 @@
     <string name="update_failed">v%1$s wasn't installed, so this is still the old version. Try again, or download the installer and run it yourself.</string>
     <string name="update_download_installer">Download the installer</string>
     <string name="update_permission_declined">Windows didn't give permission to install the update (the prompt was cancelled, or this account needs an administrator). supermux stays as it is. Try again and choose Yes, or download the installer and run it yourself.</string>
+    <string name="update_launch_failed">The update couldn't start, so supermux stays as it is. Try again, or download the installer and run it yourself.</string>
     <string name="update_card_caption_apk">Downloads the new APK and installs it over this build.</string>
     <string name="update_card_caption">Downloads the new version and opens the installer.</string>
     <string name="update_card_caption_kind">Downloads the new .%1$s and opens it.</string>

@@ -126,7 +126,8 @@ class WindowsInstallerTest {
     @Test fun aDeclinedPromptLeavesTheAppOpenAndSaysWhy() {
         val e = assertFailsWith<IllegalStateException> { DesktopUpdateSource.askAndHandOff(update()) { DesktopUpdateSource.LAUNCH_DECLINED } }
         assertTrue(!e.message.isNullOrBlank())
-        assertFailsWith<IllegalStateException>("no word from the launcher: stay open") { DesktopUpdateSource.askAndHandOff(update()) { null } }
+        val silent = assertFailsWith<IllegalStateException>("no word from the launcher: stay open") { DesktopUpdateSource.askAndHandOff(update()) { null } }
+        assertTrue(silent.message != e.message, "a launcher that never ran is not a declined prompt")
         assertTrue(DesktopUpdateSource.askAndHandOff(update()) { "\uFEFFstarted\r\n" }, "accepted: the app quits for the helper")
     }
 
