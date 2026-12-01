@@ -76,6 +76,8 @@ export interface TgSendInput {
   replyTo?: string
   /** Local paths or http(s) URLs. The first file carries the text as its caption when it fits. */
   files?: string[]
+  /** Files whose kind the caller already knows (the broker's FileKind); the kind picks the Bot API method. */
+  filesWithKind?: Array<{ path: string; kind: string; name?: string }>
   format?: "text" | "markdownv2" | "html"
   silent?: boolean
 }
@@ -115,7 +117,7 @@ interface Account {
   businessRights: Map<string, { enabled: boolean; canReply: boolean; canDeleteSent: boolean }>
 }
 
-export class TelegramConnector {
+export class TelegramBots {
   readonly service = "telegram"
   private readonly accounts = new Map<string, Account>()
   private eventHandlers: Array<(e: TgEventEnvelope) => void | Promise<void>> = []
@@ -268,22 +270,24 @@ export class TelegramConnector {
     const acc = this.must(accountId)
     const room = this.room(input.roomKey)
     const text = input.text ?? ""
-    const files = input.files ?? []
+    const files: Array<{ path: string; kind?: string }> = [...(input.files ?? []).map((path) => ({ path })), ...(input.filesWithKind ?? [])]
     if (!text.trim() && files.length === 0) throw new TgConnectorError("failed", "Nothing to send.")
     const ids: string[] = []
     const base = this.baseParams(room, input)
     let replyTo = input.replyTo ? parseMessageId(input.replyTo) : undefined
     const replyParams = () => (replyTo !== undefined ? { reply_parameters: { message_id: replyTo, allow_sending_without_reply: true } } : {})
-    const captionFits = text.length <= TG_CAPTION_LIMIT
-    if (files.length && !captionFits) {
+    const pick = (f: { path: string; kind?: string }) => (f.kind ? methodForKind(f.kind, f.path) : methodFor(f.path))
+    // A sticker takes no caption, and a caption has its own (smaller) limit: then the text goes first, on its own.
+    const captionFits = text.length <= TG_CAPTION_LIMIT && (files.length === 0 || pick(files[0]!).method !== "sendSticker")
+    if (files.length && !captionFits && text.trim()) {
       for (const chunk of splitText(text, TG_TEXT_LIMIT)) {
         ids.push(await this.sendOne(acc, room, "sendMessage", { ...base, text: chunk, ...replyParams() }))
         replyTo = undefined
       }
     }
     for (let i = 0; i < files.length; i++) {
-      const path = files[i]!
-      const { method, field } = methodFor(path)
+      const { path } = files[i]!
+      const { method, field } = pick(files[i]!)
       const caption = i === 0 && captionFits && text ? { caption: text } : {}
       const file: TgInputFile = /^https?:\/\//.test(path) ? { url: path } : { path }
       ids.push(await this.sendOne(acc, room, method, { ...base, ...caption, ...replyParams() }, { [field]: file }))
@@ -348,9 +352,9 @@ export class TelegramConnector {
    * Fetch an attachment the router decided to keep (nothing is downloaded for messages outside a room). Returns a
    * private local file the caller moves into the file store.
    */
-  async download(accountId: string, ref: string, hint: { name?: string } = {}): Promise<{ path: string; size: number }> {
+  async download(accountId: string, ref: string, hint: { name?: string } = {}, intoDir?: string): Promise<{ path: string; size: number }> {
     const acc = this.must(accountId)
-    const dir = this.o.downloadDir
+    const dir = intoDir ?? this.o.downloadDir
     if (!dir) throw new TgConnectorError("failed", "The connector has no download folder.")
     try {
       const meta = await acc.api.getFile(ref)
@@ -514,6 +518,17 @@ export function methodFor(path: string): { method: string; field: string } {
   if (AUDIO_EXT.has(ext)) return { method: "sendAudio", field: "audio" }
   if (VIDEO_EXT.has(ext)) return { method: "sendVideo", field: "video" }
   return { method: "sendDocument", field: "document" }
+}
+
+export function methodForKind(kind: string, path: string): { method: string; field: string } {
+  switch (kind) {
+    case "photo": return extname(path).toLowerCase() === ".gif" ? { method: "sendAnimation", field: "animation" } : { method: "sendPhoto", field: "photo" }
+    case "voice": return { method: "sendVoice", field: "voice" }
+    case "audio": return { method: "sendAudio", field: "audio" }
+    case "video": return { method: "sendVideo", field: "video" }
+    case "sticker": return { method: "sendSticker", field: "sticker" }
+    default: return { method: "sendDocument", field: "document" }
+  }
 }
 
 /** Split text at a limit, preferring a paragraph, then a line, then a space; never inside a surrogate pair. */

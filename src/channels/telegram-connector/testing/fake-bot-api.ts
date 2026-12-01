@@ -118,7 +118,7 @@ export class FakeBotApi {
         const f = this.files.get(String(params.file_id))
         return f ? this.ok({ file_id: params.file_id, file_unique_id: `u${params.file_id}`, file_size: f.bytes.length, file_path: f.path }) : this.err(400, "Bad Request: invalid file_id")
       }
-      case "sendMessage": case "sendPhoto": case "sendDocument": case "sendVoice": case "sendAudio": case "sendVideo": case "sendAnimation": {
+      case "sendMessage": case "sendSticker": case "sendPhoto": case "sendDocument": case "sendVoice": case "sendAudio": case "sendVideo": case "sendAnimation": {
         const chat = String(params.chat_id)
         if (chat.startsWith("-999")) return this.err(403, "Forbidden: bot was kicked from the group chat")
         if (method === "sendMessage" && String(params.text ?? "").length > 4096) return this.err(400, "Bad Request: message is too long")

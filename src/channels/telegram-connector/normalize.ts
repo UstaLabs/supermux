@@ -57,6 +57,9 @@ export interface TgMessageEvent {
   /** A private chat with the bot: every message is addressed to it. */
   direct: boolean
   mentionsAccount: boolean
+  /** Every native mention in the message. `ref` is the user id (text_mention, or the bot itself) or the lowercased
+   * @handle (a `mention` entity carries no id). is_self = it names this bot. */
+  mentions: Array<{ ref: string; name?: string; is_self: boolean }>
   repliesToAccount: boolean
   /** A bot command addressed to this bot (/start, /help@thisbot). */
   command?: { name: string; args: string }
@@ -172,25 +175,34 @@ function pickAttachments(m: any): TgAttachmentRef[] {
 }
 
 /** Mentions and commands, read from the entities only. */
-export function readAddressing(text: string, entities: Array<Record<string, any>>, bot: TgBotIdentity, chatType: TgChatType): { mentioned: boolean; command?: { name: string; args: string } } {
+export function readAddressing(text: string, entities: Array<Record<string, any>>, bot: TgBotIdentity, chatType: TgChatType): { mentioned: boolean; mentions: TgMessageEvent["mentions"]; command?: { name: string; args: string } } {
   const me = bot.username.toLowerCase()
+  const self = String(bot.id)
   let mentioned = false
   let command: { name: string; args: string } | undefined
+  const mentions: TgMessageEvent["mentions"] = []
+  const add = (m: TgMessageEvent["mentions"][number]) => { if (!mentions.some((x) => x.ref === m.ref)) mentions.push(m) }
   for (const e of entities) {
     const slice = text.slice(e.offset, e.offset + e.length)
-    if (e.type === "mention" && slice.toLowerCase() === `@${me}`) mentioned = true
-    else if (e.type === "text_mention" && Number(e.user?.id) === bot.id) mentioned = true
-    else if (e.type === "bot_command" && e.offset === 0 && !command) {
+    if (e.type === "mention") {
+      const isSelf = slice.toLowerCase() === `@${me}`
+      if (isSelf) mentioned = true
+      add(isSelf ? { ref: self, name: slice, is_self: true } : { ref: slice.toLowerCase(), name: slice, is_self: false })
+    } else if (e.type === "text_mention" && e.user) {
+      const isSelf = Number(e.user.id) === bot.id
+      if (isSelf) mentioned = true
+      add({ ref: String(e.user.id), name: [e.user.first_name, e.user.last_name].filter(Boolean).join(" ") || slice, is_self: isSelf })
+    } else if (e.type === "bot_command" && e.offset === 0 && !command) {
       const m = /^\/([A-Za-z0-9_]{1,64})(?:@([A-Za-z0-9_]+))?$/.exec(slice)
       if (!m) continue
       const target = m[2]?.toLowerCase()
       if (target === me || (!target && chatType === "private")) {
         command = { name: m[1]!.toLowerCase(), args: text.slice(e.length).trim() }
-        if (target === me) mentioned = true
+        if (target === me) { mentioned = true; add({ ref: self, name: `@${bot.username}`, is_self: true }) }
       }
     }
   }
-  return { mentioned, ...(command ? { command } : {}) }
+  return { mentioned, mentions, ...(command ? { command } : {}) }
 }
 
 export function normalizeMessage(m: any, bot: TgBotIdentity, opts: { edited: boolean; business?: { connectionId: string; ownerId?: string } }): TgMessageEvent {
@@ -223,6 +235,7 @@ export function normalizeMessage(m: any, bot: TgBotIdentity, opts: { edited: boo
     entities,
     direct: chatType === "private" && !opts.business,
     mentionsAccount: addr.mentioned,
+    mentions: addr.mentions,
     repliesToAccount,
     ...(addr.command ? { command: addr.command } : {}),
     ...(realReply ? { replyTo: { messageId: String(realReply.message_id), ...(realReply.from ? { fromId: String(realReply.from.id) } : {}), ...((realReply.text ?? realReply.caption) ? { text: realReply.text ?? realReply.caption } : {}) } } : {}),

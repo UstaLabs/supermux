@@ -81,7 +81,10 @@ export class TgPoller {
     while (!signal.aborted) {
       let updates: TgUpdate[]
       try {
-        updates = await this.o.api.getUpdates({ offset: this.offset, timeout: this.o.timeoutSec ?? 25, allowed_updates: this.o.allowedUpdates }, signal)
+        // The first call (and the first after any failure) doesn't wait, so "connected" or a 409 shows at once
+        // instead of after a full long-poll.
+        const healthy = this.lastState.state === "polling"
+        updates = await this.o.api.getUpdates({ offset: this.offset, timeout: healthy ? (this.o.timeoutSec ?? 25) : 0, allowed_updates: this.o.allowedUpdates }, signal)
       } catch (err: any) {
         if (signal.aborted || err?.name === "AbortError") break
         if (err instanceof TgApiError && err.isUnauthorized) {

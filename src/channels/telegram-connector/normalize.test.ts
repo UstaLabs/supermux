@@ -140,3 +140,18 @@ describe("room key codec", () => {
     expect(() => decodeRoomKey("chat:abc")).toThrow()
   })
 })
+
+describe("native mention list", () => {
+  test("the bot's @handle is is_self with the bot's id; others keep their handle", () => {
+    expect(msg(fx.group_mention).mentions).toEqual([{ ref: "7700000001", name: "@misohelperbot", is_self: true }])
+    expect(msg(fx.group_mention_other).mentions).toEqual([
+      { ref: "@ayse", name: "@ayse", is_self: false },
+      { ref: "@misohelperbotx", name: "@MisoHelperBotX", is_self: false },
+    ])
+  })
+  test("text_mention carries the user id; /cmd@bot adds the bot", () => {
+    expect(msg(fx.group_text_mention).mentions).toEqual([{ ref: "7700000001", name: "Miso", is_self: true }])
+    expect(msg(fx.group_command_at_bot).mentions).toEqual([{ ref: "7700000001", name: "@MisoHelperBot", is_self: true }])
+    expect(msg(fx.group_name_as_text).mentions).toEqual([])
+  })
+})

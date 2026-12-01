@@ -3,7 +3,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "fs"
 import { join } from "path"
 import fx from "./fixtures/updates.json"
 import { FakeBotApi } from "./testing/fake-bot-api"
-import { TelegramConnector, TgConnectorError, splitText, type TgEventEnvelope } from "./connector"
+import { TelegramBots, TgConnectorError, splitText, type TgEventEnvelope } from "./connector"
 import { TgApi } from "./api"
 import type { PollerState } from "./poller"
 
@@ -13,10 +13,10 @@ const RC_TOKEN = "7700000009:AAH-fake-remote-control-token_ccccccc"
 
 let fake: FakeBotApi
 let dir: string
-let conns: TelegramConnector[] = []
+let conns: TelegramBots[] = []
 
-function connector(extra: Partial<ConstructorParameters<typeof TelegramConnector>[0]> = {}) {
-  const c = new TelegramConnector({
+function connector(extra: Partial<ConstructorParameters<typeof TelegramBots>[0]> = {}) {
+  const c = new TelegramBots({
     apiRoot: fake.url,
     downloadDir: join(dir, "dl"),
     remoteControlToken: () => RC_TOKEN,
@@ -187,7 +187,7 @@ describe("polling", () => {
 })
 
 describe("outbound", () => {
-  let c: TelegramConnector
+  let c: TelegramBots
   beforeEach(async () => {
     c = connector()
     await c.addAccount({ accountId: "a1", token: TOKEN })
