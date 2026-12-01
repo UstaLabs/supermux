@@ -212,7 +212,7 @@ import { followAdapterModels, LearnedModels } from "./core/models/learned"
 import { discoverGrokModels } from "./core/agents/grok/model-discovery"
 import { grokHasScheduledTasks } from "./core/agents/grok/scheduled-tasks"
 import { keeperAgentRunning, keeperInfoOf } from "../packages/supermux-core/src/keeper/index.js"
-import { checkOperator, checkPeer } from "./core/session-manager/peer-identity"
+import { checkPeer, operatorCheck } from "./core/session-manager/peer-identity"
 import { userInfo } from "node:os"
 import { discoverAntigravityModels } from "./core/agents/antigravity/model-discovery"
 import { refreshModelCache, seedModelCache, SharedRefreshes, type ModelDiscoverers } from "./core/models/refresh"
@@ -4207,22 +4207,15 @@ if (muxShimMode() === "host") {
   }, 2_000).unref()
 }
 
-/**
- * #156: the session whose root process (its keeper, or a persistent-runtime session's own pid) `pid` is, if any. A
- * snapshot reused for 5 s: one operator command walks a handful of pids.
- */
-let rootPids: { at: number; map: Map<number, string> } | undefined
-function sessionOfRootPid(pid: number): string | undefined {
-  if (!rootPids || Date.now() - rootPids.at > 5000) {
-    const map = new Map<number, string>()
-    for (const s of registry.list()) {
-      if (s.status === "archived") continue
-      const root = isPersistentRuntimeSession(s) ? s.pid || undefined : keeperInfoOf(join(STATE_DIR, "core", s.agent), s.id)?.pid
-      if (root) map.set(root, s.name)
-    }
-    rootPids = { at: Date.now(), map }
+/** #156: every live session's root process (its keeper, or a persistent-runtime session's own pid) → its name, now. */
+function sessionRootPids(): Map<number, string> {
+  const map = new Map<number, string>()
+  for (const s of registry.list()) {
+    if (s.status === "archived") continue
+    const root = isPersistentRuntimeSession(s) ? s.pid || undefined : keeperInfoOf(join(STATE_DIR, "core", s.agent), s.id)?.pid
+    if (root) map.set(root, s.name)
   }
-  return rootPids.map.get(pid)
+  return map
 }
 
 const server = await startSocketServer({
@@ -4253,7 +4246,7 @@ const server = await startSocketServer({
   // #156: `supermux` from outside any session (a timer, a script, a terminal) acts as the machine's OWNER: recorded as
   // the OS user (team-ready), shown to the user as "You (from a script)". A session's own process is refused there.
   operator: {
-    check: (socket) => checkOperator(socket, sessionOfRootPid),
+    check: operatorCheck(sessionRootPids),
     handle: (op, peer) => sessionManager.handleOperator(op, { id: `owner:${userInfo().username}`, name: "You (from a script)", pid: peer.pid, uid: peer.uid }),
   },
 })
