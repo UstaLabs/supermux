@@ -172,7 +172,8 @@ class DesktopAppUpdater(
         } catch (e: Throwable) {
             saveInstalling(null)
             val msg = e.message ?: "Could not open installer"
-            state.value = state.value.copy(phase = UpdatePhase.Failed, error = msg)
+            // #172: said with the way out (the installer from the browser), the app still open.
+            state.value = state.value.copy(phase = UpdatePhase.Failed, error = null, installFailure = msg)
             msg
         }
     }
@@ -227,7 +228,8 @@ class DesktopAppUpdater(
         /**
          * #172: why this launch is still [current] after an install was handed off for [pending]; null when it wasn't,
          * or it took. [result] is what the helper wrote: msiexec's exit code on Windows (1602 and 1223: the permission
-         * prompt was cancelled or timed out; 1625: policy forbids it; 3010/1641: done, Windows must restart), `swap` when
+         * prompt was cancelled or timed out, from an older helper; 1625: policy forbids it; 3010/1641: done, Windows must
+         * restart; `changed`: the MSI was swapped before the elevated helper ran), `swap` when
          * macOS couldn't put the new app in place, null when nothing was written (an older helper, or none ran).
          */
         internal fun failedInstallMessage(pending: String?, current: String, result: String?): String? {
@@ -237,7 +239,8 @@ class DesktopAppUpdater(
                 "1625" -> localized(Str.update_failed_policy, pending)
                 "3010", "1641" -> localized(Str.update_failed_reboot, pending)
                 "swap" -> localized(Str.update_failed_swap, pending)
-                null, "0", "not-started" -> localized(Str.update_failed, pending)
+                // `changed`: the MSI was not the one handed over, so nothing was installed.
+                null, "0", "not-started", "changed" -> localized(Str.update_failed, pending)
                 else -> localized(Str.update_failed_code, pending, result)
             }
         }

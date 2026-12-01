@@ -289,7 +289,7 @@ class DesktopAppUpdaterTest {
         val err = updater.install(DownloadedInstaller("/nonexistent/supermux/nope.deb", "deb"))
         assertNotNull(err)
         assertEquals(UpdatePhase.Failed, updater.status.value.phase)
-        assertEquals(err, updater.status.value.error)
+        assertEquals(err, updater.status.value.installFailure, "#172: said with the way out")
     }
 
     @Test

@@ -5,6 +5,8 @@ import dev.supermux.desktop.platform.OsCommand
 import dev.supermux.desktop.platform.openCommand
 import dev.supermux.desktop.platform.windowsPowerShell
 import dev.supermux.fs.hostParent
+import dev.supermux.ui.i18n.Str
+import dev.supermux.ui.i18n.localized
 import dev.supermux.update.ClientPlatform
 import dev.supermux.update.ClientUpdateChecker
 import dev.supermux.update.ClientUpdateStatus
@@ -46,37 +48,44 @@ object DesktopUpdateSource {
         )
     }
 
-    private const val UPDATE_MSIEXEC = "SUPERMUX_UPDATE_MSIEXEC"
-    private const val UPDATE_MSIEXEC_ARGS = "SUPERMUX_UPDATE_MSIEXEC_ARGS"
-    private const val UPDATE_APP = "SUPERMUX_UPDATE_APP"
-    private const val UPDATE_APP_PID = "SUPERMUX_UPDATE_APP_PID"
+    private const val UPDATE_ELEVATE_EXE = "SUPERMUX_UPDATE_ELEVATE_EXE"
+    private const val UPDATE_ELEVATE_ARGS = "SUPERMUX_UPDATE_ELEVATE_ARGS"
+    private const val UPDATE_LAUNCH_STATUS = "SUPERMUX_UPDATE_LAUNCH_STATUS"
 
-    /**
-     * #172: where the install helper writes what the install answered (msiexec's exit code, or the macOS swap's
-     * outcome), so the reopened app can say why it is still the old version instead of offering the same update again.
-     */
+    /** Where the macOS swap helper writes its outcome (#172); the Windows helper gets the path inside its script. */
     private const val UPDATE_RESULT = "SUPERMUX_UPDATE_RESULT"
 
-    /** The result file for an install of [installer]: next to it, in the update's own temp folder. */
+    /**
+     * What the launcher writes to its status file: the elevated helper [LAUNCH_STARTED], or the prompt [LAUNCH_DECLINED]
+     * (cancelled, timed out, or an account that needs an administrator). A file, not an exit code: the headless conhost
+     * that keeps the launcher windowless always exits 0, whatever PowerShell inside it answered (seen on the VM).
+     */
+    internal const val LAUNCH_STARTED = "started"
+    internal const val LAUNCH_DECLINED = "declined"
+
+    /** The launcher's status file for an install of [installer] (#172). */
+    internal fun launchStatusFile(installer: File): File = File(installer.absoluteFile.parentFile, "launch-status.txt")
+
+    /** The result file for an install of [installer]: next to it, in the update's own temp folder (#172). */
     internal fun resultFile(installer: File): File = File(installer.absoluteFile.parentFile, "install-result.txt")
 
     /**
-     * The quiet Windows update's helper (#113): wait for this app to exit (Windows Installer replaces its files only once
-     * they are free), run msiexec with a progress bar only and wait for it, write its exit code to the result file
-     * (#172), then start the app again, whatever the install answered. Its paths come in the environment, never as code;
-     * no double quote anywhere, since Java can't escape one inside a Windows argument. This is the only start after an
-     * update: the MSI's own "Launch supermux" (#136) sits on the wizard's last page, which /passive never shows.
+     * #172 (Ahmet chose this): the Windows update asks for permission BEFORE the app quits. The MSI installs per machine
+     * (Program Files), so msiexec needs UAC. #113's helper asked for it only after the app had gone: a prompt that came
+     * late, could sit behind other windows or in the taskbar, and when it was declined or timed out (msiexec 1602) the
+     * app reopened on the old version without a word, and the same update was offered again: the loop.
      *
-     * #172: the MSI installs per machine (Program Files), so msiexec asks Windows for permission (UAC). When that is
-     * cancelled or times out it answers 1602, and the app used to reopen on the old version without a word: the loop.
+     * Now the app, still in front right after the click, runs this launcher, which starts the elevated helper through
+     * ShellExecute's `runas` (one UAC prompt, in front). Declined: Start-Process throws (or returns nothing) and the
+     * launcher writes [LAUNCH_DECLINED]; the app stays open and says so. Accepted: it writes [LAUNCH_STARTED] and the
+     * app quits; the helper ([windowsElevatedHelper]) does the rest. The launcher is a constant, its data rides in the
+     * environment, never as code; `-ErrorAction Stop` because a declined prompt is a NON-terminating error otherwise.
      */
-    internal const val WINDOWS_UPDATE_SCRIPT =
-        "try { Wait-Process -Id ([int]\$env:$UPDATE_APP_PID) -Timeout 120 -ErrorAction SilentlyContinue } catch {}; " +
-            "\$r = 'not-started'; " +
-            "try { \$p = Start-Process -FilePath \$env:$UPDATE_MSIEXEC -ArgumentList \$env:$UPDATE_MSIEXEC_ARGS -Wait -PassThru; " +
-            "\$r = [string]\$p.ExitCode } catch {}; " +
-            "if (\$env:$UPDATE_RESULT) { try { Set-Content -LiteralPath \$env:$UPDATE_RESULT -Value \$r } catch {} }; " +
-            "if (\$env:$UPDATE_APP -and (Test-Path -LiteralPath \$env:$UPDATE_APP)) { Start-Process -FilePath \$env:$UPDATE_APP }"
+    internal const val WINDOWS_ELEVATE_SCRIPT =
+        "\$env:PSModulePath = \$PSHOME + '\\Modules'; \$s = '$LAUNCH_DECLINED'; " +
+            "try { \$p = Start-Process -FilePath \$env:$UPDATE_ELEVATE_EXE -ArgumentList \$env:$UPDATE_ELEVATE_ARGS " +
+            "-Verb RunAs -WindowStyle Hidden -PassThru -ErrorAction Stop; if (\$p) { \$s = '$LAUNCH_STARTED' } } catch {}; " +
+            "Set-Content -LiteralPath \$env:$UPDATE_LAUNCH_STATUS -Value \$s"
 
     /**
      * msiexec's own command line for [msi]: `/passive` (a progress bar, no wizard, no folder or files-in-use question),
@@ -89,37 +98,81 @@ object DesktopUpdateSource {
         append(" /l*v \"${log.absolutePath}\"")
     }
 
+    private fun base64(text: String): String = java.util.Base64.getEncoder().encodeToString(text.toByteArray(Charsets.UTF_8))
+
     /**
-     * Windows MSI: the hidden helper that updates the app in place and starts it again ([WINDOWS_UPDATE_SCRIPT] in
-     * Windows PowerShell under a headless conhost, so no window opens). [app] is the running app's launcher
-     * (jpackage's `jpackage.app-path`), [appPid] this process. Tools are named by their System32 paths ([systemRoot],
-     * `%SystemRoot%`): a bare name is looked up in the app's folder and the PATH first. Null elsewhere: the OS opens
-     * the installer.
+     * The elevated helper (#172), run as `-EncodedCommand`: wait for the app to exit (Windows Installer replaces its
+     * files only once they are free), check the MSI is the one the app handed over ([sha256], so nothing swapped it in
+     * the user's temp folder meanwhile), run msiexec with a progress bar only (#113's `/passive INSTALLDIR`; already
+     * elevated, so no second prompt), write its exit code to [result], then start the app again UNELEVATED through
+     * explorer.exe (the user's own shell starts it; an app started from here would run as admin), whatever the install
+     * answered. Every path rides as base64 decoded in the helper's memory: data never becomes code, and no file in
+     * between that a user-level process could swap after the prompt was answered.
+     */
+    internal fun windowsElevatedHelper(
+        msi: File, installDir: String?, app: String?, appPid: Long, sha256: String, result: File, root: String,
+    ): String {
+        require(sha256.matches(Regex("[0-9A-Fa-f]{64}"))) { "not a sha256: $sha256" }
+        val log = File(msi.absoluteFile.parentFile, msi.nameWithoutExtension + ".log")
+        fun d(value: String) = "(D '${base64(value)}')"
+        return "\$ErrorActionPreference = 'Continue'; \$env:PSModulePath = \$PSHOME + '\\Modules'; " +
+            "function D([string]\$s) { [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String(\$s)) }; " +
+            "\$msi = ${d(msi.absolutePath)}; \$app = ${d(app ?: "")}; \$result = ${d(result.absolutePath)}; " +
+            "try { Wait-Process -Id $appPid -Timeout 120 -ErrorAction SilentlyContinue } catch {}; " +
+            "\$r = 'not-started'; " +
+            "try { if ((Get-FileHash -LiteralPath \$msi -Algorithm SHA256).Hash -ne '${sha256.uppercase()}') { \$r = 'changed' } " +
+            "else { \$p = Start-Process -FilePath ${d("$root\\System32\\msiexec.exe")} -ArgumentList ${d(msiexecArguments(msi, installDir, log))} -Wait -PassThru; " +
+            "\$r = [string]\$p.ExitCode } } catch {}; " +
+            "try { Set-Content -LiteralPath \$result -Value \$r } catch {}; " +
+            "if (\$app -and (Test-Path -LiteralPath \$app)) { Start-Process -FilePath ${d("$root\\explorer.exe")} -ArgumentList ([string][char]34 + \$app + [char]34) }"
+    }
+
+    /** PowerShell's `-EncodedCommand`: the script as base64 of its UTF-16LE bytes. No quote of it reaches a command line. */
+    internal fun encodedCommand(script: String): String = java.util.Base64.getEncoder().encodeToString(script.toByteArray(Charsets.UTF_16LE))
+
+    /**
+     * Windows MSI: the launcher ([WINDOWS_ELEVATE_SCRIPT] in Windows PowerShell under a headless conhost, so no window
+     * opens) that asks for permission and starts the elevated helper. [app] is the running app's launcher (jpackage's
+     * `jpackage.app-path`), [appPid] this process, [sha256] the MSI's. Tools are named by their System32 paths
+     * ([systemRoot], `%SystemRoot%`): a bare name is looked up in the app's folder and the PATH first. Null elsewhere:
+     * the OS opens the installer.
      */
     internal fun windowsUpdateCommand(
         os: DesktopOs,
         msi: File,
         app: String?,
         appPid: Long,
+        sha256: String = "0".repeat(64),
         systemRoot: String? = System.getenv("SystemRoot"),
     ): OsCommand? {
         if (os != DesktopOs.WINDOWS || !msi.name.endsWith(".msi", ignoreCase = true)) return null
         val root = systemRoot?.takeIf { it.isNotBlank() }?.trimEnd('\\', '/') ?: "C:\\Windows"
-        val log = File(msi.absoluteFile.parentFile, msi.nameWithoutExtension + ".log")
         val installDir = app?.takeIf { it.isNotBlank() }?.let(::hostParent)
+        val helper = windowsElevatedHelper(msi, installDir, app?.takeIf { it.isNotBlank() }, appPid, sha256, resultFile(msi), root)
         return OsCommand(
             listOf(
                 "$root\\System32\\conhost.exe", "--headless", windowsPowerShell(root),
-                "-NoLogo", "-NoProfile", "-NonInteractive", "-Command", WINDOWS_UPDATE_SCRIPT,
+                "-NoLogo", "-NoProfile", "-NonInteractive", "-Command", WINDOWS_ELEVATE_SCRIPT,
             ),
             mapOf(
-                UPDATE_MSIEXEC to "$root\\System32\\msiexec.exe",
-                UPDATE_MSIEXEC_ARGS to msiexecArguments(msi, installDir, log),
-                UPDATE_APP to (app ?: ""),
-                UPDATE_APP_PID to appPid.toString(),
-                UPDATE_RESULT to resultFile(msi).absolutePath,
+                UPDATE_ELEVATE_EXE to windowsPowerShell(root),
+                UPDATE_ELEVATE_ARGS to "-NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden " +
+                    "-EncodedCommand ${encodedCommand(helper)}",
+                UPDATE_LAUNCH_STATUS to launchStatusFile(msi).absolutePath,
             ),
         )
+    }
+
+    /**
+     * Run the launcher and wait for the prompt's answer: true (the helper runs, the app must quit) or a throw that
+     * leaves the app open and says why. [run] runs it to the end and gives what it wrote to its status file (null when
+     * nothing: then the app stays, since quitting with no helper would be the silent loop again).
+     */
+    internal fun askAndHandOff(cmd: OsCommand, run: (OsCommand) -> String?): Boolean {
+        if (run(cmd)?.trim()?.removePrefix("\uFEFF")?.trim() != LAUNCH_STARTED) {
+            throw IllegalStateException(localized(Str.update_permission_declined))
+        }
+        return true
     }
 
     /** Remember where this install's helper writes its answer (#172), with no stale answer left there. */
@@ -145,10 +198,16 @@ object DesktopUpdateSource {
      * [DesktopAppUpdater] splits the old download-and-open into the two halves the shared `AppUpdater` seam exposes.
      */
     fun openInstaller(file: File): Boolean {
-        windowsUpdateCommand(DesktopOs.current, file, System.getProperty("jpackage.app-path"), ProcessHandle.current().pid())?.let { cmd ->
+        if (DesktopOs.current == DesktopOs.WINDOWS && file.name.endsWith(".msi", ignoreCase = true)) {
+            val cmd = windowsUpdateCommand(DesktopOs.current, file, System.getProperty("jpackage.app-path"), ProcessHandle.current().pid(), sha256(file))!!
             expectResult(file)
-            cmd.start()
-            return true
+            val status = launchStatusFile(file)
+            return askAndHandOff(cmd) { c ->
+                runCatching { status.delete() }
+                val p = c.start()
+                if (!p.waitFor(PERMISSION_PROMPT_MS, java.util.concurrent.TimeUnit.MILLISECONDS)) p.destroy()
+                runCatching { status.takeIf { it.isFile }?.readText() }.getOrNull()
+            }
         }
         val app = System.getProperty("jpackage.app-path")
         if (file.name.endsWith(".deb") && linuxRestarts(DesktopOs.current, app, File(PKEXEC).canExecute())) {
@@ -171,6 +230,22 @@ object DesktopUpdateSource {
         }
         openCommand(file.absolutePath).start(ProcessBuilder.Redirect.INHERIT)
         return false
+    }
+
+    /** How long Windows' permission prompt may stay open before the update gives up (#172). */
+    private const val PERMISSION_PROMPT_MS = 10 * 60_000L
+
+    private fun sha256(file: File): String {
+        val digest = java.security.MessageDigest.getInstance("SHA-256")
+        file.inputStream().use { input ->
+            val buf = ByteArray(1 shl 16)
+            while (true) {
+                val n = input.read(buf)
+                if (n < 0) break
+                digest.update(buf, 0, n)
+            }
+        }
+        return digest.digest().joinToString("") { "%02X".format(it) }
     }
 
     // ── Linux (#113): "Restart to update" ──

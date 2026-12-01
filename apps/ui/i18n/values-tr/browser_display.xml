@@ -182,6 +182,7 @@
     <string name="update_failed_swap">v%1$s, uygulamayı bulunduğu klasörde değiştiremedi. Yeniden deneyin ya da indirip Uygulamalar klasörüne kendiniz sürükleyin.</string>
     <string name="update_failed">v%1$s kurulmadı, bu yüzden hâlâ eski sürüm açık. Yeniden deneyin ya da yükleyiciyi indirip kendiniz çalıştırın.</string>
     <string name="update_download_installer">Yükleyiciyi indir</string>
+    <string name="update_permission_declined">Windows güncellemeyi kurmak için izin vermedi (pencere iptal edildi ya da bu hesap için bir yönetici gerekiyor). supermux olduğu gibi kalır. Yeniden deneyip Evet'i seçin ya da yükleyiciyi indirip kendiniz çalıştırın.</string>
     <string name="update_card_caption_apk">Yeni APK'yı indirir ve bu derlemenin üzerine kurar.</string>
     <string name="update_card_caption">Yeni sürümü indirir ve yükleyiciyi açar.</string>
     <string name="update_card_caption_kind">Yeni .%1$s dosyasını indirir ve açar.</string>
