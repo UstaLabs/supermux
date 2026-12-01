@@ -62,6 +62,7 @@ import m054 from "./054_applets.sql" with { type: "text" }
 import m055 from "./055_notifications.sql" with { type: "text" }
 import m056 from "./056_session_imports.sql" with { type: "text" }
 import m057 from "./057_session_agent_ids.sql" with { type: "text" }
+import m058 from "./058_channels.sql" with { type: "text" }
 
 export const MIGRATIONS: Migration[] = [
   { version: 1, name: "001_init", sql: m001 },
@@ -120,4 +121,5 @@ export const MIGRATIONS: Migration[] = [
   { version: 55, name: "055_notifications", sql: m055 },
   { version: 56, name: "056_session_imports", sql: m056 },
   { version: 57, name: "057_session_agent_ids", sql: m057 },
+  { version: 58, name: "058_channels", sql: m058 },
 ].sort((a, b) => a.version - b.version)
