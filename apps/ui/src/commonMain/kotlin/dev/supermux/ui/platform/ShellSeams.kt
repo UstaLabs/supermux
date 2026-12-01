@@ -65,6 +65,11 @@ data class UpdateStatus(
     val background: Boolean = false,
     /** Desktop (#113): a newer release already downloaded in the background, ready for [AppUpdater.install]. */
     val ready: DownloadedInstaller? = null,
+    /**
+     * Desktop (#172): the app's own install of a newer release did not take — this launch is still the old version —
+     * and why, in words. Shown on the page, the card and once as a notice, with [AppUpdater.openInstallerDownload].
+     */
+    val installFailure: String? = null,
 ) {
     /** True while a download/install round trip is in flight — both CTAs disable on it. */
     val busy: Boolean get() = phase == UpdatePhase.Downloading || phase == UpdatePhase.Installing
@@ -158,6 +163,12 @@ interface AppUpdater {
 
     /** The update was announced ([justUpdatedTo]): forget it. */
     fun acknowledgeUpdated() {}
+
+    /** Desktop (#172): the line under "Restart to update" where this host's own wording differs (Windows asks permission). */
+    val restartCaption: String? get() = null
+
+    /** Desktop (#172): open the newest installer's download in the browser, the way out when the app's own install fails. */
+    fun openInstallerDownload() {}
 }
 
 // ── OS notifications ──────────────────────────────────────────────────────────

@@ -77,7 +77,8 @@ class MacInstallerTest {
             setExecutable(true)
         }
         val running = ProcessBuilder("sleep", "1").start()
-        val cmd = DesktopUpdateSource.macSwapCommand(bundle, running.pid(), opener = opener.absolutePath)
+        val result = File(createTempDirectory().toFile(), "install-result.txt")
+        val cmd = DesktopUpdateSource.macSwapCommand(bundle, running.pid(), opener = opener.absolutePath, result = result)
         assertFalse(cmd.argv.any { it.contains(apps.absolutePath) }, "data never becomes code")
         val helper = ProcessBuilder(cmd.argv).also { it.environment().putAll(cmd.env) }.start()
         assertTrue(helper.waitFor(10, TimeUnit.SECONDS))
@@ -85,5 +86,25 @@ class MacInstallerTest {
         assertEquals("new", File(bundle, "version").readText())
         assertEquals(listOf("Supermux Desktop.app", "opened"), apps.list()!!.sorted(), "no copy left behind")
         assertEquals(bundle.absolutePath, opened.readText().trim())
+        assertEquals("0", result.readText().trim(), "#172: the swap says it took")
+    }
+
+    // #172: a swap that can't happen (no new bundle staged) keeps the old app, opens it, and says so for the next launch.
+    @Test fun aSwapThatFailsKeepsTheOldAppAndSaysSo() {
+        if (DesktopOs.current == DesktopOs.WINDOWS) return
+        val apps = createTempDirectory().toFile()
+        val bundle = File(apps, "Supermux Desktop.app").apply { mkdirs(); File(this, "version").writeText("old") }
+        val opened = File(apps, "opened")
+        val opener = File(createTempDirectory().toFile(), "open").apply {
+            writeText("#!/bin/sh\necho \"$@\" > '${opened.absolutePath}'\n")
+            setExecutable(true)
+        }
+        val result = File(createTempDirectory().toFile(), "install-result.txt")
+        val cmd = DesktopUpdateSource.macSwapCommand(bundle, ProcessHandle.current().pid() + 999_999, opener = opener.absolutePath, result = result)
+        val helper = ProcessBuilder(cmd.argv).also { it.environment().putAll(cmd.env) }.start()
+        assertTrue(helper.waitFor(10, TimeUnit.SECONDS))
+        for (i in 1..50) { if (opened.exists()) break; Thread.sleep(100) }
+        assertEquals("old", File(bundle, "version").readText())
+        assertEquals("swap", result.readText().trim())
     }
 }

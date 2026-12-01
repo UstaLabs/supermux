@@ -143,6 +143,20 @@ class DesktopOsTest {
         }
     }
 
+    // #172: a headless conhost ends its client on EOF at stdin, so the update launcher's caller keeps it open.
+    @Test
+    fun `start can leave stdin open for the caller to close`() {
+        assumeTrue("needs /bin/sh", DesktopOs.current != DesktopOs.WINDOWS)
+        val p = OsCommand(listOf("/bin/sh", "-c", "cat")).start(closeStdin = false)
+        try {
+            assertFalse(p.waitFor(500, TimeUnit.MILLISECONDS), "stdin was closed: the child already saw EOF")
+            p.outputStream.close()
+            assertTrue(p.waitFor(20, TimeUnit.SECONDS), "closing it ends the child")
+        } finally {
+            p.destroyForcibly()
+        }
+    }
+
     @Test
     fun `PowerShell speaks the text literally`() {
         val ps = powerShellHere()
