@@ -162,6 +162,8 @@ data class LogEntry(
     @SerialName("from_card") val fromCard: FromCardDto? = null,
     /** #144: the "Compacted" line (op "compaction"): how it went, the context before → after, Claude's summary. */
     val compaction: CompactionDto? = null,
+    /** #183 Channels: a room turn in an Agent's chat (woke · sent · draft · draft_result · edited · summary · request). */
+    val room_card: RoomCard? = null,
 )
 
 /**
