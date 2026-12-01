@@ -1451,13 +1451,15 @@ jobs:
         # kotlinx-io joined the framework: one worker now, so the link is the only compiler heap
         # live, and it may take 8g (past the 7 GB of RAM; macOS swaps rather than kills). The
         # user-home gradle.properties outranks the project's, so this applies to this runner only.
+        # 2026-12-01 (Ahmet): 10g. The link's live heap reached ~7.3 GB (measured on the Mac, 2026-11-29), so 8g
+        # OOMs in DevirtualizationAnalysis; 10g swaps on the 7 GB runner but fits. Proper fix: a 14 GB runner or a smaller export.
         run: |
           mkdir -p ~/.gradle
           {
             echo "org.gradle.jvmargs=-Xmx2g"
             echo "org.gradle.workers.max=1"
             echo "kotlin.native.disableCompilerDaemon=true"
-            echo "kotlin.native.jvmArgs=-Xmx8g"
+            echo "kotlin.native.jvmArgs=-Xmx10g"
           } >> ~/.gradle/gradle.properties
       - name: Validate compile (unsigned)
         # Dry runs and secret-less tag builds stop here: a device build with signing off
