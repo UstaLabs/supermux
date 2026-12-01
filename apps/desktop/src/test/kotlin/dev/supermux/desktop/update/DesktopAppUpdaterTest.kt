@@ -73,6 +73,7 @@ class DesktopAppUpdaterTest {
             HttpClient(engine), currentVersion = "1.0.0",
             loadBackground = { savedBackground ?: true }, saveBackground = { savedBackground = it }, restartsToUpdate = restarts,
             loadInstalling = { installing }, saveInstalling = { installing = it }, openInstaller = { require(it.isFile) { "no installer at $it" }; handedOff += it; false },
+            loadInstallResult = { null }, windows = false,
         )
     }
 
@@ -127,7 +128,9 @@ class DesktopAppUpdaterTest {
         val reopened = DesktopAppUpdater(
             HttpClient(MockEngine { respond("", HttpStatusCode.NotFound) }), currentVersion = "9.9.9",
             loadBackground = { true }, saveBackground = {}, loadInstalling = { installing }, saveInstalling = { installing = it },
+            loadInstallResult = { "0" },
         )
+        assertNull(reopened.status.value.installFailure)
         assertEquals("9.9.9", reopened.justUpdatedTo)
         reopened.acknowledgeUpdated()
         assertNull(installing)
@@ -140,10 +143,68 @@ class DesktopAppUpdaterTest {
         val updater = DesktopAppUpdater(
             HttpClient(MockEngine { respond("", HttpStatusCode.NotFound) }), currentVersion = "1.0.0",
             loadBackground = { true }, saveBackground = {}, loadInstalling = { installing }, saveInstalling = { installing = it },
-            openInstaller = { error("no installer") },
+            openInstaller = { error("no installer") }, loadInstallResult = { null },
         )
         assertNotNull(updater.install(DownloadedInstaller("/tmp/x.msi", "msi")))
         assertNull(installing)
+    }
+
+    // ── #172: an install that didn't take is said, never a silent reopen on the old version ──
+
+    private fun reopenedAfter(result: String?, current: String = "1.0.0", opened: MutableList<String> = mutableListOf()) = DesktopAppUpdater(
+        HttpClient(MockEngine { respond("", HttpStatusCode.NotFound) }), currentVersion = current,
+        loadBackground = { true }, saveBackground = {}, loadInstalling = { installing }, saveInstalling = { installing = it },
+        loadInstallResult = { result }, windows = true, openUrl = { opened += it }, openInstaller = { false },
+    )
+
+    @Test
+    fun `a declined Windows permission prompt is said once the app reopens on the old version, with a way out`() = runTest {
+        installing = "9.9.9"
+        val opened = mutableListOf<String>()
+        val updater = reopenedAfter("1602", opened = opened)
+        val failure = assertNotNull(updater.status.value.installFailure)
+        assertTrue("9.9.9" in failure, failure)
+        assertEquals(DesktopAppUpdater.failedInstallMessage("9.9.9", "1.0.0", "1602"), failure)
+        assertNull(installing, "said once: the next launch is clean")
+        assertNull(updater.justUpdatedTo)
+        updater.openInstallerDownload()
+        assertEquals(listOf(DesktopAppUpdater.LATEST_RELEASE_URL), opened)
+    }
+
+    @Test
+    fun `the failure outlives a check that still finds the update, and a new install clears it`() = runTest {
+        installing = "9.9.9"
+        val updater = reopenedAfter(null)
+        updater.check() // the feed is down here: a failed check keeps it
+        assertNotNull(updater.status.value.installFailure)
+        updater.install(DownloadedInstaller("/tmp/x.msi", "msi"))
+        assertNull(updater.status.value.installFailure)
+    }
+
+    @Test
+    fun `an install that took, or none at all, says no failure`() {
+        installing = "1.0.0"
+        assertNull(reopenedAfter("0").status.value.installFailure)
+        installing = null
+        assertNull(reopenedAfter(null).status.value.installFailure)
+        installing = "9.9.9"
+        assertNull(reopenedAfter("1602", current = "dev").status.value.installFailure, "a local build never updates")
+    }
+
+    @Test
+    fun `each answer has its own words`() {
+        val m = { r: String? -> DesktopAppUpdater.failedInstallMessage("9.9.9", "1.0.0", r)!! }
+        assertEquals(m("1602"), m("1223"))
+        val distinct = listOf(m("1602"), m("1625"), m("3010"), m("swap"), m(null), m("1603"))
+        assertEquals(distinct.size, distinct.toSet().size, distinct.toString())
+        assertEquals(m(null), m("0"))
+        assertTrue("1603" in m("1603"))
+    }
+
+    @Test
+    fun `Windows says it will ask permission before the app quits`() {
+        assertNotNull(reopenedAfter(null).restartCaption)
+        assertNull(updater().restartCaption, "elsewhere the shared caption stands")
     }
 
     @Test

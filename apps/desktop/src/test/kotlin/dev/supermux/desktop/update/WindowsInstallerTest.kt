@@ -52,6 +52,17 @@ class WindowsInstallerTest {
         assertTrue(script.substring(install, relaunch).contains("-Wait"), script)
     }
 
+    // #172: a cancelled or timed-out permission prompt (msiexec 1602) reopened the old app without a word: the loop.
+    @Test fun theHelperWritesWhatMsiexecAnsweredBeforeItStartsTheAppAgain() {
+        assertEquals(File(msi.parentFile, "install-result.txt").absolutePath, update().env["SUPERMUX_UPDATE_RESULT"])
+        val script = DesktopUpdateSource.WINDOWS_UPDATE_SCRIPT
+        val install = script.indexOf("Start-Process -FilePath \$env:SUPERMUX_UPDATE_MSIEXEC")
+        val write = script.indexOf("Set-Content -LiteralPath \$env:SUPERMUX_UPDATE_RESULT")
+        val relaunch = script.indexOf("Start-Process -FilePath \$env:SUPERMUX_UPDATE_APP")
+        assertTrue(install in 0 until write && write < relaunch, script)
+        assertTrue(script.substring(install, write).contains("-PassThru") && script.contains("\$p.ExitCode"), script)
+    }
+
     @Test fun withoutAKnownAppFolderTheInstallKeepsItsOwnFolderAndNothingIsRelaunched() {
         val env = update(app = null).env
         assertFalse(env.getValue("SUPERMUX_UPDATE_MSIEXEC_ARGS").contains("INSTALLDIR"))

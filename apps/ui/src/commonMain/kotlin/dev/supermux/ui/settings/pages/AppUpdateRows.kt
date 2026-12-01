@@ -162,7 +162,8 @@ fun AppUpdateRows(
             )
             s != null && s.updateAvailable -> {
                 when {
-                    ready != null -> if (restarts) KitNote(RESTART_CAPTION)
+                    update.installFailure != null -> Unit
+                    ready != null -> if (restarts) KitNote(updater.restartCaption ?: RESTART_CAPTION)
                     installable -> KitNote(installCaption(installerKindFrom(s.downloadUrl)))
                     // Deliberately installer-agnostic: this fires on every host, and only one of them ships an APK.
                     else -> KitNote(localized(Str.settings_update_no_installer))
@@ -186,6 +187,16 @@ fun AppUpdateRows(
                     )
                 }
             }
+        }
+        // #172: the last install didn't take. Why, and the way out that needs nothing from this app: the installer
+        // from the browser. Try again is the row's own Install button.
+        update.installFailure?.let { failure ->
+            Text(failure, fontSize = 12.sp, lineHeight = 18.sp, color = c.danger, modifier = Modifier.padding(top = 2.dp).testTag("app_update_install_failed"))
+            KitTextAction(
+                localized(Str.update_download_installer),
+                onClick = { updater.openInstallerDownload() },
+                modifier = Modifier.testTag("app_update_download_installer"),
+            )
         }
         // The permission row below already IS the error text, and a failed check said it above: never twice.
         val error = update.error

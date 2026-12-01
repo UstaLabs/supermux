@@ -174,6 +174,14 @@
     <string name="update_finishing_upload">Finishing upload…</string>
     <string name="update_finishing_recording">Finishing recording…</string>
     <string name="update_restart_caption">Restart to update: supermux closes, installs it and opens again. Your sessions carry on.</string>
+    <string name="update_restart_caption_windows">Restart to update: supermux closes and Windows asks for permission to install it. Choose Yes, and it opens again, updated. Your sessions carry on.</string>
+    <string name="update_failed_declined">v%1$s wasn't installed: Windows asked for permission and didn't get it (the prompt was cancelled or timed out). Try again and choose Yes, or download the installer and run it yourself.</string>
+    <string name="update_failed_policy">v%1$s wasn't installed: Windows doesn't let this account install apps. Ask an administrator to run the installer.</string>
+    <string name="update_failed_reboot">v%1$s is installed but needs Windows to restart to finish.</string>
+    <string name="update_failed_code">v%1$s wasn't installed (Windows Installer error %2$s). Try again, or download the installer and run it yourself.</string>
+    <string name="update_failed_swap">v%1$s couldn't replace the app in its folder. Try again, or download it and drag it into Applications yourself.</string>
+    <string name="update_failed">v%1$s wasn't installed, so this is still the old version. Try again, or download the installer and run it yourself.</string>
+    <string name="update_download_installer">Download the installer</string>
     <string name="update_card_caption_apk">Downloads the new APK and installs it over this build.</string>
     <string name="update_card_caption">Downloads the new version and opens the installer.</string>
     <string name="update_card_caption_kind">Downloads the new .%1$s and opens it.</string>

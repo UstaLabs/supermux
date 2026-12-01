@@ -25,6 +25,7 @@ object DesktopUpdateSource {
     private const val KEY_DISMISSED = "dismissed_latest"
     private const val KEY_BACKGROUND = "background_updates"
     private const val KEY_INSTALLING = "installing_version"
+    private const val KEY_RESULT = "install_result_file"
 
     internal fun platform(os: DesktopOs = DesktopOs.current): ClientPlatform = when (os) {
         DesktopOs.WINDOWS -> ClientPlatform.DESKTOP_WINDOWS
@@ -51,15 +52,30 @@ object DesktopUpdateSource {
     private const val UPDATE_APP_PID = "SUPERMUX_UPDATE_APP_PID"
 
     /**
+     * #172: where the install helper writes what the install answered (msiexec's exit code, or the macOS swap's
+     * outcome), so the reopened app can say why it is still the old version instead of offering the same update again.
+     */
+    private const val UPDATE_RESULT = "SUPERMUX_UPDATE_RESULT"
+
+    /** The result file for an install of [installer]: next to it, in the update's own temp folder. */
+    internal fun resultFile(installer: File): File = File(installer.absoluteFile.parentFile, "install-result.txt")
+
+    /**
      * The quiet Windows update's helper (#113): wait for this app to exit (Windows Installer replaces its files only once
-     * they are free), run msiexec with a progress bar only and wait for it, then start the app again, whatever the
-     * install answered. Its paths come in the environment, never as code; no double quote anywhere, since Java can't
-     * escape one inside a Windows argument. This is the only start after an update: the MSI's own "Launch supermux"
-     * (#136) sits on the wizard's last page, which /passive never shows.
+     * they are free), run msiexec with a progress bar only and wait for it, write its exit code to the result file
+     * (#172), then start the app again, whatever the install answered. Its paths come in the environment, never as code;
+     * no double quote anywhere, since Java can't escape one inside a Windows argument. This is the only start after an
+     * update: the MSI's own "Launch supermux" (#136) sits on the wizard's last page, which /passive never shows.
+     *
+     * #172: the MSI installs per machine (Program Files), so msiexec asks Windows for permission (UAC). When that is
+     * cancelled or times out it answers 1602, and the app used to reopen on the old version without a word: the loop.
      */
     internal const val WINDOWS_UPDATE_SCRIPT =
         "try { Wait-Process -Id ([int]\$env:$UPDATE_APP_PID) -Timeout 120 -ErrorAction SilentlyContinue } catch {}; " +
-            "Start-Process -FilePath \$env:$UPDATE_MSIEXEC -ArgumentList \$env:$UPDATE_MSIEXEC_ARGS -Wait; " +
+            "\$r = 'not-started'; " +
+            "try { \$p = Start-Process -FilePath \$env:$UPDATE_MSIEXEC -ArgumentList \$env:$UPDATE_MSIEXEC_ARGS -Wait -PassThru; " +
+            "\$r = [string]\$p.ExitCode } catch {}; " +
+            "if (\$env:$UPDATE_RESULT) { try { Set-Content -LiteralPath \$env:$UPDATE_RESULT -Value \$r } catch {} }; " +
             "if (\$env:$UPDATE_APP -and (Test-Path -LiteralPath \$env:$UPDATE_APP)) { Start-Process -FilePath \$env:$UPDATE_APP }"
 
     /**
@@ -101,8 +117,26 @@ object DesktopUpdateSource {
                 UPDATE_MSIEXEC_ARGS to msiexecArguments(msi, installDir, log),
                 UPDATE_APP to (app ?: ""),
                 UPDATE_APP_PID to appPid.toString(),
+                UPDATE_RESULT to resultFile(msi).absolutePath,
             ),
         )
+    }
+
+    /** Remember where this install's helper writes its answer (#172), with no stale answer left there. */
+    private fun expectResult(installer: File) {
+        val result = resultFile(installer)
+        runCatching { result.delete() }
+        prefs.put(KEY_RESULT, result.absolutePath)
+    }
+
+    /** What the last install's helper answered (#172), read once: the file and the pref are gone afterwards. */
+    fun takeInstallResult(): String? {
+        val path = prefs.get(KEY_RESULT, null) ?: return null
+        prefs.remove(KEY_RESULT)
+        val file = File(path)
+        val text = runCatching { file.takeIf { it.isFile }?.readText() }.getOrNull()
+        runCatching { file.delete() }
+        return text?.trim()?.removePrefix("﻿")?.trim()?.takeIf { it.isNotEmpty() }
     }
 
     /**
@@ -112,6 +146,7 @@ object DesktopUpdateSource {
      */
     fun openInstaller(file: File): Boolean {
         windowsUpdateCommand(DesktopOs.current, file, System.getProperty("jpackage.app-path"), ProcessHandle.current().pid())?.let { cmd ->
+            expectResult(file)
             cmd.start()
             return true
         }
@@ -122,6 +157,7 @@ object DesktopUpdateSource {
         val bundle = macBundle(app)
         if (file.name.endsWith(".dmg") && bundle != null && macRestarts(DesktopOs.current, app) { it.canWrite() }) {
             val mount = java.nio.file.Files.createTempDirectory("supermux-update-mount").toFile()
+            expectResult(file)
             return installMacDmg(
                 file, bundle, ProcessHandle.current().pid(), mount,
                 run = { dev.supermux.desktop.host.SystemOsEnv.runResult(it, COPY_MS).exit },
@@ -211,21 +247,23 @@ object DesktopUpdateSource {
 
     /**
      * The swap helper: waits (up to ~2 min) for the app to exit, moves the installed bundle aside, the new one into its
-     * place, removes the old one and opens the new one. If the new one can't take its place the old one goes back.
-     * Its paths come in the environment, never as code.
+     * place, removes the old one and opens the new one. If the new one can't take its place the old one goes back, and
+     * the result file (#172) says so: `0` swapped, `swap` not. Its paths come in the environment, never as code.
      */
     internal const val MAC_SWAP_SCRIPT =
         "i=0; while kill -0 \"\$$UPDATE_RELAUNCH_PID\" 2>/dev/null && [ \$i -lt 600 ]; do sleep 0.2; i=\$((i+1)); done; " +
-            "old=\"\$$SWAP_BUNDLE.old\"; rm -rf \"\$old\"; " +
+            "old=\"\$$SWAP_BUNDLE.old\"; rm -rf \"\$old\"; r=swap; " +
             "if mv \"\$$SWAP_BUNDLE\" \"\$old\"; then " +
-            "if mv \"\$$SWAP_NEW\" \"\$$SWAP_BUNDLE\"; then rm -rf \"\$old\"; else mv \"\$old\" \"\$$SWAP_BUNDLE\"; fi; fi; " +
+            "if mv \"\$$SWAP_NEW\" \"\$$SWAP_BUNDLE\"; then rm -rf \"\$old\"; r=0; else mv \"\$old\" \"\$$SWAP_BUNDLE\"; fi; fi; " +
+            "[ -n \"\$$UPDATE_RESULT\" ] && echo \"\$r\" > \"\$$UPDATE_RESULT\"; " +
             "\"\$$SWAP_OPEN\" \"\$$SWAP_BUNDLE\" >/dev/null 2>&1 < /dev/null &"
 
-    internal fun macSwapCommand(bundle: File, appPid: Long, opener: String = "/usr/bin/open"): OsCommand = OsCommand(
+    internal fun macSwapCommand(bundle: File, appPid: Long, opener: String = "/usr/bin/open", result: File? = null): OsCommand = OsCommand(
         listOf("/bin/sh", "-c", MAC_SWAP_SCRIPT),
         mapOf(
             SWAP_BUNDLE to bundle.absolutePath, SWAP_NEW to macStaged(bundle).absolutePath,
             SWAP_OPEN to opener, UPDATE_RELAUNCH_PID to appPid.toString(),
+            UPDATE_RESULT to (result?.absolutePath ?: ""),
         ),
     )
 
@@ -251,7 +289,7 @@ object DesktopUpdateSource {
         } finally {
             run(listOf("/usr/bin/hdiutil", "detach", mount.absolutePath, "-quiet"))
         }
-        start(macSwapCommand(bundle, appPid))
+        start(macSwapCommand(bundle, appPid, result = resultFile(dmg)))
         return true
     }
 
