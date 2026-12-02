@@ -136,7 +136,7 @@ describe("Connector v2: inbound", () => {
     expect(r.ok).toBe(true)
     const path = (r as any).value.path as string
     expect(path.startsWith(join(dir, "a_1", "downloads"))).toBe(true)
-    expect(statSync(path).mode & 0o777).toBe(0o600)
+    if (process.platform !== "win32") expect(statSync(path).mode & 0o777).toBe(0o600) // Windows has no POSIX modes (reports 0666)
   })
 
   test("edits, reactions and Business deletions", async () => {

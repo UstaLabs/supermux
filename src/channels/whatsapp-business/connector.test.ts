@@ -215,7 +215,7 @@ describe("room picker, templates, files, state", () => {
     const p = (r as any).value.path as string
     expect(p.startsWith(acc.data_dir)).toBe(true)
     expect(Array.from(readFileSync(p))).toEqual([9, 9, 9])
-    expect(statSync(p).mode & 0o777).toBe(0o600)
+    if (process.platform !== "win32") expect(statSync(p).mode & 0o777).toBe(0o600) // Windows has no POSIX modes (reports 0666)
   })
   test("windows, names and our sent ids survive a restart (a reply after restart is still 'to us')", async () => {
     const { c, acc } = await open()
@@ -228,6 +228,6 @@ describe("room picker, templates, files, state", () => {
     expect(c2.window(acc.id, CUST).open).toBe(true)
     await post(c2, acc.id, fake.inboundText(CUST, "ok", { replyTo: (sent as any).value.ext_id }))
     expect(ev.at(-1).message.reply_to.sender_is_self).toBe(true)
-    expect(statSync(join(acc.data_dir, "state.json")).mode & 0o777).toBe(0o600)
+    if (process.platform !== "win32") expect(statSync(join(acc.data_dir, "state.json")).mode & 0o777).toBe(0o600) // Windows has no POSIX modes (reports 0666)
   })
 })
