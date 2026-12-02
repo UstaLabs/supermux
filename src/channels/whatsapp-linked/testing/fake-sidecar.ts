@@ -5,6 +5,8 @@
 //   op "slow"         never answer (timeouts)
 //   FAKE_PROTOCOL=2   answer hello with another protocol
 //   FAKE_DIE_AT_START=1  exit before the ready line
+export {}
+
 const proto = Number(process.env.FAKE_PROTOCOL ?? 1)
 if (process.env.FAKE_DIE_AT_START === "1") process.exit(7)
 const out = (o: unknown) => process.stdout.write(JSON.stringify(o) + "\n")

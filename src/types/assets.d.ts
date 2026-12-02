@@ -37,6 +37,17 @@ declare module "*/zmx/embedded/manifest" {
   export default path
 }
 
+// #184 The WhatsApp sidecar's committed slots (scripts/build-binary.sh fills them).
+declare module "*/whatsapp-linked/embedded/supermux-wa" {
+  const path: string
+  export default path
+}
+
+declare module "*/whatsapp-linked/embedded/manifest" {
+  const path: string
+  export default path
+}
+
 // Memory seed templates imported with `with { type: "text" }`. Bun returns
 // the file content as a string (source mode: reads the file; compiled: bundled
 // bytes). tsc has no built-in knowledge of the "text" import attribute.
