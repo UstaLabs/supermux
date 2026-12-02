@@ -83,6 +83,7 @@ import { PROJECT_IMAGE_MAX_BYTES } from "../../core/project/images"
 import { auditPushTargets } from "../../core/push/audit"
 import { PushRegistrationWatch } from "../../core/push/registration-watch"
 import { paths } from "@supermux/platform"
+import { CHANNELS_HOOK_PREFIX, matchChannelsHook } from "./channels-hook"
 
 const VALID_KINDS: AttachmentKind[] = ["photo", "document", "voice", "audio", "video", "video_note"]
 
@@ -597,6 +598,8 @@ export interface WebChannelOpts {
   proxyAuth?: (token: string) => boolean
   /** #117: the host's applets, served at /a/<name>/. */
   applets?: import("../../core/applets/service").AppletService
+  /** #79 Channels: a connector's public webhook. No device auth: the connector verifies the service's signature. */
+  channelsWebhook?: (service: string, account: string, req: Request) => Promise<Response>
   /** The base URL named proxies' links are built on (main.ts: the relay's, else MUX_WEB_PUBLIC_URL); GET /proxies/by-port builds on it too. Defaults to [publicUrl]. */
   proxyLinksBaseUrl?: () => string | undefined
   internalSecret?: string
@@ -1228,6 +1231,17 @@ export class WebChannel implements Channel {
       return new Response("bad origin", { status: 403 })
     }
     if (am) return this.handleAppletRoute(req, server)
+    // #79 Channels: Meta / Telegram call a connector back here, on the main host only.
+    if (this.opts.channelsWebhook && !sub && url.pathname.startsWith(CHANNELS_HOOK_PREFIX)) {
+      const hook = matchChannelsHook(url.pathname)
+      if (!hook) return new Response("not found", { status: 404 })
+      try {
+        return await this.opts.channelsWebhook(hook.service, hook.account, req)
+      } catch (err) {
+        log.error("channels_hook_threw", { service: hook.service, err: (err as Error)?.message ?? String(err) })
+        return new Response("error", { status: 500 })
+      }
+    }
     // #117: an applet's server or job calling supermux.* with its own token (never a device credential).
     if (this.opts.applets && url.pathname === "/applet-api/notify" && req.method === "POST") {
       const v = this.opts.applets.appletForToken(req.headers.get("x-supermux-applet-token") ?? "")
