@@ -24,6 +24,10 @@
     <string name="chagent_rooms">Odalar</string>
     <string name="chagent_next_summaries">Sıradaki özetler</string>
     <string name="chagent_about">Hakkında</string>
+    <string name="chagent_tpl_closed">24 saatlik süre doldu: yalnızca onaylı bir şablon gönderilebilir.</string>
+    <string name="chagent_tpl_none">Bu numaranın henüz onaylı şablonu yok. Meta'nın WhatsApp Yöneticisi'nden ekleyebilirsin.</string>
+    <string name="chagent_tpl_param">Değer {{%1$d}}</string>
+    <string name="chagent_tpl_send">%1$s gönder</string>
     <string name="chagent_notifications">Bildirimler</string>
     <string name="chagent_empty_title">Henüz oda yok</string>
     <string name="chagent_empty_body">%1$s yalnızca seni duyuyor. Hesaplarından birinden ona bir sohbet, bir grup ya da bir e-posta etiketi ver.</string>

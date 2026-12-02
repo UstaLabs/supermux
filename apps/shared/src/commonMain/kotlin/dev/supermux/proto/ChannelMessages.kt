@@ -210,7 +210,12 @@ data class OwnerSendBody(
     val react: OwnerReact? = null,
     val edit: OwnerEdit? = null,
     val delete: OwnerDelete? = null,
+    /** v2: an approved template (WhatsApp Business, outside the 24-hour window). */
+    val template: OwnerTemplate? = null,
 )
+
+@Serializable
+data class OwnerTemplate(val name: String, val language: String, val params: List<String>? = null)
 
 @Serializable
 data class OwnerReact(val message: String, val emoji: String)

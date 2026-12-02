@@ -24,6 +24,10 @@
     <string name="chagent_rooms">Rooms</string>
     <string name="chagent_next_summaries">Next summaries</string>
     <string name="chagent_about">About</string>
+    <string name="chagent_tpl_closed">The 24-hour window is closed: only an approved template can go out.</string>
+    <string name="chagent_tpl_none">This number has no approved templates yet. Add one in Meta's WhatsApp Manager.</string>
+    <string name="chagent_tpl_param">Value {{%1$d}}</string>
+    <string name="chagent_tpl_send">Send %1$s</string>
     <string name="chagent_notifications">Notifications</string>
     <string name="chagent_empty_title">No rooms yet</string>
     <string name="chagent_empty_body">%1$s only hears you. Give it a chat, a group or an email label from one of your accounts.</string>

@@ -48,6 +48,8 @@ class FakeChannelsAgentRepo(
     private val nowMs: () -> Long = { kotlin.time.Clock.System.now().toEpochMilliseconds() },
     /** The prototype's "Miso has": none · some (3 rooms) · many (8 rooms). */
     rooms: String = "some",
+    /** The Shop's 24-hour reply window: open (the prototype) or closed (only templates go out). */
+    private val businessWindowOpen: Boolean = true,
 ) : ChannelsAgentRepo {
     private val t0 = nowMs()
     private val dayStart: Long = run {
@@ -218,7 +220,7 @@ class FakeChannelsAgentRepo(
         pageFlow(roomId).value = RoomPage(
             roomId, list, _state.value.draftsIn(roomId), older = null,
             floor = floors[roomId] ?: (list.firstOrNull()?.at ?: ""),
-            window = if (roomId == "r3") RoomWindow(at(-1, 10, 24)) else null,
+            window = if (roomId == "r3") RoomWindow(if (businessWindowOpen) at(-1, 10, 24) else at(1, 10, 24)) else null,
             loaded = true,
         )
     }
@@ -309,6 +311,23 @@ class FakeChannelsAgentRepo(
     }
 
     override suspend fun upload(sessionId: String, file: dev.supermux.ui.platform.PickedFile): String? = "f_${++seq}"
+
+    override suspend fun templates(accountId: String) = if (accountId == "c2") {
+        listOf(
+            dev.supermux.net.ChannelTemplate("order_update", "en", "UTILITY", 2),
+            dev.supermux.net.ChannelTemplate("follow_up", "tr", "MARKETING", 1),
+        )
+    } else {
+        null
+    }
+
+    override suspend fun sendTemplate(roomId: String, t: dev.supermux.net.ChannelTemplate, params: List<String>, replyTo: String?): ChannelsResult {
+        val id = "u${++seq}"
+        val text = "[${t.name}] " + params.joinToString(" · ") // i18n-ok: the fake's rendering of a template
+        messages.update { it + (roomId to mergeMessage(it[roomId].orEmpty(), m(id, roomId, epochMillisToIso(nowMs()), text, MessageState.Sent, owner = true, replyTo = replyTo))) }
+        publish(roomId)
+        return ChannelsResult.Ok
+    }
 
     /**
      * The Agent's chat as the broker would store it: its own words plus the room cards (`room_card`). [agent] is one

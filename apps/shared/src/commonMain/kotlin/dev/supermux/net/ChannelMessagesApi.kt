@@ -88,3 +88,21 @@ suspend fun BrokerApi.agentChannels(): AgentChannelsSnapshot {
     snap.nextSummary = next?.rooms.orEmpty().mapNotNull { r -> r.next_summary?.let { r.id to it } }.toMap()
     return snap
 }
+
+/** An approved WhatsApp Business template: [params] is how many `{{n}}` it takes. */
+@kotlinx.serialization.Serializable
+data class ChannelTemplate(val name: String, val language: String, val category: String? = null, val params: Int = 0)
+
+@kotlinx.serialization.Serializable
+private data class TemplatesDto(val templates: List<ChannelTemplate> = emptyList())
+
+/** GET /channels/accounts/<id>/templates (WhatsApp Business; 422 elsewhere). */
+suspend fun BrokerApi.channelTemplates(accountId: String): List<ChannelTemplate> =
+    channelsJson.decodeFromString(TemplatesDto.serializer(), channelsText(HttpMethod.Get, "/channels/accounts/${enc(accountId)}/templates").ifBlank { "{}" }).templates
+
+/** Send an approved template, outside the 24-hour window; [replyTo] picks the conversation in an "anyone" room. */
+suspend fun BrokerApi.roomSendTemplate(roomId: String, name: String, language: String, params: List<String>, replyTo: String? = null): OwnerSendResult =
+    channelsCall(
+        HttpMethod.Post, "/channels/rooms/${enc(roomId)}/send",
+        channelsJson.encodeToString(OwnerSendBody.serializer(), OwnerSendBody(reply_to = replyTo, template = dev.supermux.proto.OwnerTemplate(name, language, params.ifEmpty { null }))),
+    )

@@ -9,6 +9,8 @@ import dev.supermux.channels.mergeMessage
 import dev.supermux.net.BrokerApi
 import dev.supermux.net.ChannelsApiException
 import dev.supermux.net.agentChannels
+import dev.supermux.net.channelTemplates
+import dev.supermux.net.roomSendTemplate
 import dev.supermux.net.draftDrop
 import dev.supermux.net.draftSend
 import dev.supermux.net.roomDelete
@@ -102,6 +104,10 @@ interface ChannelsAgentRepo {
     suspend fun dropDraft(draftId: String): ChannelsResult
     suspend fun approveRequest(requestId: String): ChannelsResult
     suspend fun ignoreRequest(requestId: String): ChannelsResult
+    /** The account's approved templates (WhatsApp Business); null when it has none or can't say. */
+    suspend fun templates(accountId: String): List<dev.supermux.net.ChannelTemplate>? = null
+    suspend fun sendTemplate(roomId: String, t: dev.supermux.net.ChannelTemplate, params: List<String>, replyTo: String? = null): ChannelsResult =
+        ChannelsResult.Refused("unsupported")
     /** Upload a file for the composer (POST /upload, under the room's Agent session); its file id, or null. */
     suspend fun upload(sessionId: String, file: dev.supermux.ui.platform.PickedFile): String?
 }
@@ -271,6 +277,14 @@ class LiveChannelsAgentRepo(
         refresh()
         return r
     }
+
+    override suspend fun templates(accountId: String): List<dev.supermux.net.ChannelTemplate>? {
+        val a = api() ?: return null
+        return try { a.channelTemplates(accountId) } catch (_: ChannelsApiException) { null }
+    }
+
+    override suspend fun sendTemplate(roomId: String, t: dev.supermux.net.ChannelTemplate, params: List<String>, replyTo: String?) =
+        act(roomId) { it.roomSendTemplate(roomId, t.name, t.language, params, replyTo).message }
 
     override suspend fun upload(sessionId: String, file: dev.supermux.ui.platform.PickedFile): String? {
         val a = api() ?: return null

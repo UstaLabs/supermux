@@ -217,6 +217,23 @@ class ChannelsAgentSideTest {
         onNodeWithText("Miso taslak yazdı · seni bekliyor").assertExists()
     }
 
+    @Test fun business_pastTheWindow_onlyATemplateGoesOut() = runComposeUiTest {
+        val repo = FakeChannelsAgentRepo(businessWindowOpen = false)
+        val u = ui()
+        setPlatformContent {
+            Providers(repo, u) { RoomViewPanel(FakeAgents.NOVA, "Nova", "r3", null, false, repo, u, phone = false, modifier = Modifier.size(452.dp, 900.dp)) }
+        }
+        waitForIdle()
+        onNodeWithTag("composer_input").assertDoesNotExist()
+        onNodeWithTag("composer_templates").assertExists()
+        onNodeWithTag("template_order_update").performClick()
+        onNodeWithTag("template_param_0").performTextInput("#4417")
+        onNodeWithTag("template_param_1").performTextInput("shipped")
+        onNodeWithTag("template_send").performClick()
+        waitForIdle()
+        assertEquals("[order_update] #4417 · shipped", repo.page("r3").value.messages.last { it.from.owner }.text)
+    }
+
     @Test fun panels_backFromARoomOpenedInTheDetails_returnsToThem() {
         val u = ChannelsUi()
         u.openDetails("a")

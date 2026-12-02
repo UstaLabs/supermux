@@ -185,7 +185,12 @@ internal fun RoomComposer(
                 }
             }
         }
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        // WhatsApp Business: past the customer's 24-hour window only an approved template can go out.
+        val windowClosed = account?.how == "business_api" && page.window != null &&
+            (dev.supermux.chat.parseChatTs(page.window.open_until) ?: Long.MAX_VALUE) < kotlin.time.Clock.System.now().toEpochMilliseconds()
+        if (windowClosed) {
+            TemplateComposer(room, account, page, vs, repo, palette)
+        } else Row(verticalAlignment = Alignment.CenterVertically) {
             val canAttach = canAttachOn(account) && vs.editing == null
             Box(
                 Modifier.size(36.dp).clip(CircleShape)
@@ -281,5 +286,75 @@ private fun TargetBar(glyph: androidx.compose.ui.graphics.vector.ImageVector, ti
             Text(text, fontSize = 12.5.sp, color = cs.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         Icon(ChannelGlyphs.Close, localized(Str.chagent_cancel), tint = cs.onSurfaceVariant, modifier = Modifier.size(20.dp).clip(CircleShape).clickable(onClick = onCancel).padding(3.dp).testTag("composer_cancel"))
+    }
+}
+
+/** The closed window's composer: pick an approved template, fill its {{n}} parameters, send. */
+@Composable
+private fun TemplateComposer(room: ChannelRoom, account: ChannelAccount, page: RoomPage, vs: RoomViewState, repo: ChannelsAgentRepo, palette: RoomPalette) {
+    val cs = MaterialTheme.colorScheme
+    val scope = rememberCoroutineScope()
+    var templates by remember(account.id) { mutableStateOf<List<dev.supermux.net.ChannelTemplate>?>(null) }
+    var loaded by remember(account.id) { mutableStateOf(false) }
+    androidx.compose.runtime.LaunchedEffect(account.id) { templates = repo.templates(account.id); loaded = true }
+    var picked by remember(room.id) { mutableStateOf<dev.supermux.net.ChannelTemplate?>(null) }
+    val params = remember(room.id, picked) { mutableStateListOf<String>().apply { repeat(picked?.params ?: 0) { add("") } } }
+    Column(Modifier.fillMaxWidth().testTag("composer_templates")) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(ChannelGlyphs.Clock, null, tint = Warn, modifier = Modifier.size(14.dp))
+            Spacer(Modifier.width(6.dp))
+            Text(localized(Str.chagent_tpl_closed), fontSize = 12.sp, color = cs.onSurface)
+        }
+        Spacer(Modifier.size(6.dp))
+        val list = templates
+        when {
+            !loaded -> Text(localized(Str.chagent_loading), fontSize = 12.sp, color = cs.onSurfaceVariant)
+            list.isNullOrEmpty() -> Text(localized(Str.chagent_tpl_none), fontSize = 12.sp, color = cs.onSurfaceVariant)
+            else -> androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                for (t in list) {
+                    val on = picked == t
+                    Text(
+                        "${t.name} · ${t.language}", // i18n-ok: a template's own name and language code
+                        fontSize = 12.sp,
+                        color = if (on) OnAccent else cs.onSurface,
+                        modifier = Modifier.clip(RoundedCornerShape(6.dp))
+                            .then(if (on) Modifier.background(palette.accent) else Modifier.border(1.dp, cs.outlineVariant, RoundedCornerShape(6.dp)))
+                            .clickable { picked = t }.pointerHoverIcon(PointerIcon.Hand)
+                            .padding(horizontal = 10.dp, vertical = 5.dp).testTag("template_${t.name}"),
+                    )
+                }
+            }
+        }
+        val t = picked
+        if (t != null) {
+            for (i in 0 until t.params) {
+                Spacer(Modifier.size(6.dp))
+                Box(
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).border(1.dp, cs.outlineVariant, RoundedCornerShape(8.dp)).padding(horizontal = 12.dp, vertical = 8.dp),
+                ) {
+                    if (params.getOrNull(i).isNullOrEmpty()) Text(localized(Str.chagent_tpl_param, i + 1), fontSize = 13.sp, color = cs.onSurfaceVariant)
+                    BasicTextField(
+                        value = params.getOrElse(i) { "" },
+                        onValueChange = { v -> if (i < params.size) params[i] = v },
+                        textStyle = TextStyle(fontSize = 13.sp, color = cs.onSurface),
+                        cursorBrush = SolidColor(palette.accent),
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth().testTag("template_param_$i"),
+                    )
+                }
+            }
+            Spacer(Modifier.size(8.dp))
+            val ready = params.all { it.isNotBlank() }
+            ChButton(
+                localized(Str.chagent_tpl_send, t.name),
+                {
+                    if (ready) scope.launch {
+                        val r = repo.sendTemplate(room.id, t, params.toList(), vs.replyTo ?: page.messages.lastOrNull { !it.from.owner && !it.from.agent }?.id)
+                        if (r is ChannelsResult.Refused) vs.error = r.message else { picked = null; vs.cancel() }
+                    }
+                },
+                accent = ready, glyph = ChannelGlyphs.Send, tag = "template_send",
+            )
+        }
     }
 }
