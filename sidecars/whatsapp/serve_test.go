@@ -2,6 +2,9 @@ package main
 
 import (
 	"bytes"
+
+	"go.mau.fi/whatsmeow/store"
+
 	"context"
 	"encoding/json"
 	"path/filepath"
@@ -65,3 +68,40 @@ not json
 		t.Fatalf("auto on an empty store gives a fresh, unlinked device: %+v", r)
 	}
 }
+
+// Two opens of the same account arriving together (the core opening on create while a restart re-opens) must
+// end with ONE account on ONE device, not a second, unlinked device replacing the first.
+func TestConcurrentOpensOfOneAccountAgree(t *testing.T) {
+	ctx := context.Background()
+	var out bytes.Buffer
+	s := newSidecar(ctx, newWire(&out), waLog.Noop)
+	store := filepath.Join(t.TempDir(), "session.db")
+	p := &Params{Account: "a_1", Store: store, DeviceJID: "auto"}
+	done := make(chan *store_dev, 8)
+	for i := 0; i < 8; i++ {
+		go func() {
+			_, err := s.open(ctx, p)
+			if err != nil {
+				t.Error(err)
+			}
+			a, _ := s.account("a_1")
+			_, d := a.client()
+			done <- &store_dev{d: d}
+		}()
+	}
+	var first *store_dev
+	for i := 0; i < 8; i++ {
+		d := <-done
+		if first == nil {
+			first = d
+		}
+	}
+	a, _ := s.account("a_1")
+	_, d := a.client()
+	if d != first.d {
+		// every open must have returned the account the first one created
+		t.Fatal("a later open replaced the account's device")
+	}
+}
+
+type store_dev struct{ d *store.Device }

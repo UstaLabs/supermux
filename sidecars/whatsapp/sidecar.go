@@ -47,6 +47,7 @@ type sidecar struct {
 	w   *wire
 	log waLog.Logger
 
+	openMu   sync.Mutex // open/close run one at a time: two opens of one account must not both pick a device
 	mu       sync.Mutex
 	stores   map[string]*storeEntry
 	accounts map[string]*account // by broker account id
@@ -138,6 +139,8 @@ func (s *sidecar) open(ctx context.Context, p *Params) (any, error) {
 	if p.Account == "" || p.Store == "" {
 		return nil, fail(ErrService, "account and store are required")
 	}
+	s.openMu.Lock()
+	defer s.openMu.Unlock()
 	s.mu.Lock()
 	if a, ok := s.accounts[p.Account]; ok {
 		s.mu.Unlock()
@@ -229,6 +232,8 @@ func (s *sidecar) pickDevice(ctx context.Context, st *storeEntry, storePath, wan
 }
 
 func (s *sidecar) close(ctx context.Context, p *Params) (any, error) {
+	s.openMu.Lock()
+	defer s.openMu.Unlock()
 	a, err := s.account(p.Account)
 	if err != nil {
 		if p.Forget {

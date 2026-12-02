@@ -105,7 +105,7 @@ export class WhatsAppConnector implements Connector {
     log.info(`starting ${describeSidecar(this.bin)}`)
     this.proc = new SidecarProcess({
       bin: this.bin.path,
-      args: this.opts.sidecarArgs ?? [],
+      args: this.opts.sidecarArgs ?? (process.env.MUX_WA_SIDECAR_LOG ? ["-log", process.env.MUX_WA_SIDECAR_LOG] : []),
       env: sidecarEnv(),
       requestTimeoutMs: this.opts.requestTimeoutMs,
       backoff: this.opts.backoff,

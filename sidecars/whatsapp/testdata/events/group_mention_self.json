@@ -1,0 +1,30 @@
+{
+  "data": {
+    "account": "a_test",
+    "chat": {
+      "ref": "120363000000000001@g.us",
+      "name": "Family",
+      "kind": "group"
+    },
+    "message": {
+      "ext_id": "3EB0group_mention_self",
+      "at": "2025-12-02T00:00:00Z",
+      "sender": {
+        "ref": "15550000002@s.whatsapp.net",
+        "name": "Someone",
+        "is_self": false
+      },
+      "text": "@90000000000001 can you check?",
+      "mentions": [
+        {
+          "ref": "15550000001@s.whatsapp.net",
+          "is_self": true
+        }
+      ],
+      "reply_to": null,
+      "thread": null,
+      "files": []
+    }
+  },
+  "event": "message"
+}
