@@ -82,6 +82,15 @@ class BrokerApiChannelsTest {
         assertEquals("""{"looks":"schedule","summary_at":["18:00"]}""", req.bodyText())
     }
 
+    @Test fun clearing_the_trigger_word_sends_null_not_an_empty_word() = runTest {
+        val sink = mutableListOf<HttpRequestData>()
+        api("{}", sink = sink).patchChannelRoom("r_1", RoomPatch(trigger_word = " "))
+        assertEquals("""{"trigger_word":null}""", sink.single().bodyText())
+        sink.clear()
+        api("{}", sink = sink).patchChannelRoom("r_1", RoomPatch(trigger_word = "Hey,"))
+        assertEquals("""{"trigger_word":"Hey,"}""", sink.single().bodyText())
+    }
+
     @Test fun a_picked_chat_becomes_a_room_with_its_agent() = runTest {
         val sink = mutableListOf<HttpRequestData>()
         api("""{"room":{}}""", sink = sink).addChannelRoom(NewRoom("123@g.us", "s1", "Ev 🏠", "group", 5, account_id = "a_1"))

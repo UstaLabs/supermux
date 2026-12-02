@@ -2638,7 +2638,17 @@ class BrokerApi(
 
     /** PATCH /channels/rooms/<id>: its Agent, when it looks, what it may do, who can wake it, its trigger word. */
     suspend fun patchChannelRoom(id: String, patch: RoomPatch) {
-        channelsCall<JsonObject>(HttpMethod.Patch, "/channels/rooms/${urlEncode(id)}", json.encodeToString(patch))
+        channelsCall<JsonObject>(HttpMethod.Patch, "/channels/rooms/${urlEncode(id)}", roomPatchJson(patch))
+    }
+
+    /**
+     * [patch] as the broker reads it. A null field is left out, except a cleared trigger word ("" here), which goes as
+     * JSON null: the broker's "back to the default". An empty string would be kept as the word and match every message.
+     */
+    internal fun roomPatchJson(patch: RoomPatch): String {
+        if (patch.trigger_word?.isBlank() != true) return json.encodeToString(patch)
+        val o = json.parseToJsonElement(json.encodeToString(patch.copy(trigger_word = null))).jsonObject
+        return JsonObject(o + ("trigger_word" to kotlinx.serialization.json.JsonNull)).toString()
     }
 
     /** DELETE /channels/rooms/<id>: the Agent stops reading it. */
