@@ -371,7 +371,9 @@ export class ChannelsCore {
   private knock(a: AccountRow, chat: { ref: string; name: string }, msg: InboundRoomMessage, sref: string, anyone: RoomRow | null): void {
     const open = this.store.openRequest(a.id, sref)
     if (open) { this.store.holdOnRequest(open.id, [...open.held, msg].slice(-20)); return }
-    const agent = anyone?.agent ?? this.store.rooms({ account: a.id })[0]?.agent ?? this.ports.sessions.agents()[0]?.id ?? ""
+    // Only an "anyone who writes in" room names the Agent up front; otherwise the request belongs to no Agent until the
+    // owner picks one when he lets them in (Ahmet, 2 Dec: a random first Agent got the card and the notification).
+    const agent = anyone?.agent ?? ""
     const now = this.now()
     const q = this.store.createRequest({
       id: newId("q"), account_id: a.id, chat_ref: chat.ref, sender: { ref: sref, name: msg.sender.name },
@@ -381,9 +383,11 @@ export class ChannelsCore {
     })
     const pub = this.publicRequest(q)
     this.ports.broadcast({ type: "channels_request", request: pub })
-    const agentName = this.ports.sessions.get(agent)?.name ?? "an Agent"
+    const agentName = agent ? this.ports.sessions.get(agent)?.name : undefined
     this.ports.needsYou({
-      key: `request:${q.id}`, title: `${msg.sender.name} wants to talk to ${agentName}`, body: `On ${SERVICE_NAME[a.service]} · ${a.label}: "${msg.text.slice(0, 140)}"`,
+      key: `request:${q.id}`,
+      title: agentName ? `${msg.sender.name} wants to talk to ${agentName}` : `${msg.sender.name} wants to talk on ${SERVICE_NAME[a.service]} · ${a.label}`,
+      body: agentName ? `On ${SERVICE_NAME[a.service]} · ${a.label}: "${msg.text.slice(0, 140)}"` : `"${msg.text.slice(0, 140)}"`,
       agent: agent || null, actions: [{ id: "approve", label: "Let them in" }, { id: "ignore", label: "Ignore" }],
     })
     if (agent) this.ports.note(agent, `${msg.sender.name} wants to talk to you on ${SERVICE_NAME[a.service]} · ${a.label}. Only the owner can let them in.`, { kind: "request", request_id: q.id, account_id: a.id, lands_in: anyone?.name ?? "a new direct room" })
@@ -1232,7 +1236,8 @@ export class ChannelsCore {
     let convo: string | null = null
     if (room) convo = q.chat_ref
     else {
-      const agentId = agentOverride ?? q.lands.agent
+      const agentId = agentOverride || q.lands.agent
+      if (!agentId) return fail("usage", "pick the Agent who answers them", "approve with an agent")
       const s = this.ports.sessions.get(agentId)
       if (!s || !s.isAgent) return fail("not_an_agent", "pick an Agent for them")
       const made = this.createRoom({ account_id: a.id, chat_ref: q.chat_ref, agent: agentId, name: q.sender.name, kind: "direct" }, by)

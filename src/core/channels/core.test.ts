@@ -512,3 +512,40 @@ describe("a spare linked number", () => {
     expect(t.core.store.db.query("SELECT COUNT(*) AS n FROM channel_messages").get()).toEqual({ n: 0 })
   })
 })
+
+describe("a request without an 'anyone' room belongs to no Agent (decision A, 2 Dec)", () => {
+  test("no Agent gets the card; the notification names the account; approve needs an Agent", async () => {
+    const t = setup()
+    await t.core.start({ tickMs: 0 })
+    const acc = await t.core.createAccount({ service: "loopback", how: "loopback", label: "Bot" }, OWNER)
+    if (!acc.ok) throw new Error()
+    t.core.store.updateAccount(acc.value.id, { how: "bot" }, OWNER)
+    // An Agent that already has a room on this account must NOT get it either.
+    t.core.createRoom({ account_id: acc.value.id, chat_ref: "g1", agent: "s-miso", name: "Group", kind: "group" }, OWNER)
+    t.lb.addChat(acc.value.id, { chat_ref: "dm-1", name: "Deniz", kind: "direct", people_count: 2, last_activity: null })
+    t.lb.inject(acc.value.id, "dm-1", { text: "hello?", sender: { ref: "u1", name: "Deniz", is_self: false } }); await t.core.idle()
+    const q = t.core.snapshot().requests[0]!
+    expect(q.lands).toEqual({ new_direct: true, agent: "" })
+    expect(t.notes.filter((n) => n.card.kind === "request")).toHaveLength(0)
+    expect(t.needs.at(-1)).toMatchObject({ title: "Deniz wants to talk on Loopback · Bot", agent: null })
+    expect(await t.core.requestApprove(q.id, undefined, OWNER)).toMatchObject({ ok: false, code: "usage" })
+    const ok = await t.core.requestApprove(q.id, "s-nova", OWNER)
+    expect(ok.ok && ok.value.room.agent).toBe("s-nova")
+    expect(t.wakes.at(-1)!.agent).toBe("s-nova")
+  })
+  test("with an 'anyone who writes in' room, the request still names that room's Agent", async () => {
+    const t = setup()
+    await t.core.start({ tickMs: 0 })
+    const acc = await t.core.createAccount({ service: "loopback", how: "loopback", label: "Shop" }, OWNER)
+    if (!acc.ok) throw new Error()
+    t.core.store.updateAccount(acc.value.id, { how: "business_api" }, OWNER)
+    const any = t.core.createRoom({ account_id: acc.value.id, chat_ref: "*", kind: "anyone", agent: "s-miso" }, OWNER)
+    if (!any.ok) throw new Error()
+    t.lb.addChat(acc.value.id, { chat_ref: "c1", name: "Cust", kind: "direct", people_count: 2, last_activity: null })
+    t.lb.inject(acc.value.id, "c1", { text: "price?", sender: { ref: "c", name: "Cust", is_self: false } }); await t.core.idle()
+    const q = t.core.snapshot().requests[0]!
+    expect(q.lands).toEqual({ room_id: any.value.id, agent: "s-miso" })
+    expect(t.needs.at(-1)!.title).toBe("Cust wants to talk to Miso")
+    expect(t.notes.some((n) => n.card.kind === "request")).toBe(true)
+  })
+})
