@@ -91,7 +91,7 @@ internal fun DraftButtons(onSend: () -> Unit, onEdit: () -> Unit, onDrop: () -> 
 
 /** The line a room card starts with: the service, the room, its account, and "Open room ›". */
 @Composable
-internal fun OriginLine(service: String?, roomName: String, accountTitle: String, extra: (@Composable () -> Unit)? = null, onOpen: () -> Unit) {
+internal fun OriginLine(service: String?, roomName: String, accountTitle: String, extra: (@Composable () -> Unit)? = null, address: String? = null, onOpen: () -> Unit) {
     val cs = MaterialTheme.colorScheme
     Row(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(4.dp)).clickable(onClick = onOpen).pointerHoverIcon(PointerIcon.Hand).padding(bottom = 6.dp).testTag("room_card_origin"),
@@ -99,7 +99,7 @@ internal fun OriginLine(service: String?, roomName: String, accountTitle: String
     ) {
         // The room, its account and any extra hug the left in the space left over; "Open room ›" keeps the right edge.
         Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
-            ServiceTile(service, 14.dp)
+            ServiceTile(service, 14.dp, address = address)
             Spacer(Modifier.width(6.dp))
             Text(roomName, fontSize = 11.5.sp, fontWeight = FontWeight.Medium, color = cs.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
             if (accountTitle.isNotEmpty()) {
@@ -226,7 +226,7 @@ internal fun RequestCard(q: ChannelRequest, state: AgentChannels, repo: Channels
             )
         }
         Row(indent.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            ServiceTile(acct?.service, 14.dp)
+            ServiceTile(acct?.service, 14.dp, how = acct?.how, address = acct?.address_masked)
             Spacer(Modifier.width(6.dp))
             val line = when {
                 landsRoom != null && landsName != null -> localized(Str.chagent_req_lands_room, landsRoom.name, landsName, shortMode(landsRoom))

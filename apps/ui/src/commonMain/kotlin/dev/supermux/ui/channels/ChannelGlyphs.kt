@@ -116,14 +116,11 @@ enum class ServiceMarks(val wire: String, val color: Color, private val d: List<
     }
 }
 
-/** A service's tile: its colour behind its white mark. Shared by Settings ▸ Channels and the Agent side. */
+/**
+ * A service's mark, the same one Settings ▸ Channels shows: the real logo where there is one (WhatsApp, Telegram, Gmail,
+ * Discord), a glyph tile otherwise ([ChannelBrandIcon], BrandMarks.kt). [address] tells a Gmail mailbox from IMAP.
+ */
 @Composable
-fun ServiceTile(service: String?, size: Dp, modifier: Modifier = Modifier) {
-    val m = ServiceMarks.of(service)
-    Box(
-        modifier.size(size).background(m.color, RoundedCornerShape(size * 0.28f)),
-        contentAlignment = Alignment.Center,
-    ) {
-        Icon(m.glyph, contentDescription = null, tint = Color.White, modifier = Modifier.size(size * 0.66f))
-    }
+fun ServiceTile(service: String?, size: Dp, modifier: Modifier = Modifier, how: String? = null, address: String? = null) {
+    ChannelBrandIcon(ChannelBrand.of(service, how, address), size, modifier)
 }

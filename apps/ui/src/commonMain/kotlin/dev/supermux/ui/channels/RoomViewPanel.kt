@@ -235,7 +235,7 @@ internal fun RoomViewPanel(
             phone = phone,
             onBack = { if (backIsBack) ui.back(sessionId) else ui.close(sessionId) },
             background = palette.header,
-            leading = { ServiceTile(account?.service, 30.dp) },
+            leading = { ServiceTile(account?.service, 30.dp, how = account?.how, address = account?.address_masked) },
             trailing = if (ui.openSettings != null) {
                 {
                     Box(
