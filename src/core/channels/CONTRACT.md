@@ -18,7 +18,7 @@ Owner: **Channels Core** (cards #176–#181). Ask Core before changing anything 
 - `may` binds the Agent only. The owner writes in any room (composer); only the service's own limits bind him.
 - Every row has `owner`; every write records an `Actor` JSON (`owner` / `session` / `connector` / `system`).
 - Account secrets live in a `fileVault` (packages/supermux-core, 0600 per secret) at `<STATE_DIR>/channels/secrets/`,
-  keyed `<account id>.<key>`, never in rows; per-account private data dirs are `<STATE_DIR>/channels/accounts/<id>/`; `chat_ref` and sender ids never reach
+  keyed `<account id>__<key>`, never in rows; per-account private data dirs are `<STATE_DIR>/channels/accounts/<id>/`; `chat_ref` and sender ids never reach
   an Agent (they see `m_`/`r_` ids, display names and masked addresses only).
 
 ## Connectors (who implements what)

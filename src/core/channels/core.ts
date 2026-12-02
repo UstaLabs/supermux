@@ -65,7 +65,8 @@ export interface ChannelsCoreOpts {
   batchMs?: number
 }
 
-const SECRET_PREFIX = (account: string, key: string) => `${account}.${key.replace(/[^a-zA-Z0-9_-]/g, "_")}`
+/** Vault ids are [a-zA-Z0-9_-]: "<account>__<key>". */
+const SECRET_PREFIX = (account: string, key: string) => `${account}__${key.replace(/[^a-zA-Z0-9_-]/g, "_")}`
 
 export class ChannelsCore {
   readonly store: ChannelsStore
