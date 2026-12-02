@@ -824,6 +824,7 @@ type chatInfo struct {
 	Kind         string  `json:"kind"`
 	PeopleCount  *int    `json:"people_count"`
 	LastActivity *string `json:"last_activity"`
+	IsSelf       bool    `json:"is_self,omitempty"` // the account's own "Message yourself" chat
 }
 
 // chats lists what the room picker may offer: the account's own "Message yourself" chat first, then its groups and
@@ -841,7 +842,7 @@ func (s *sidecar) chats(ctx context.Context, p *Params) (any, error) {
 		return nil, fail(ErrService, "could not read the chat list: "+err.Error())
 	}
 	one := 1
-	self := chatInfo{ChatRef: dev.ID.ToNonAD().String(), Name: "Message yourself", Kind: "direct", PeopleCount: &one}
+	self := chatInfo{ChatRef: dev.ID.ToNonAD().String(), Name: "Message yourself", Kind: "direct", PeopleCount: &one, IsSelf: true}
 	groups, err := cli.GetJoinedGroups(ctx)
 	if err != nil {
 		return nil, fail(ErrService, "could not list groups: "+err.Error())
