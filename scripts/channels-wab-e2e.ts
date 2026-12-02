@@ -102,6 +102,10 @@ try {
   step("masked number, never the full one", typeof a1?.address_masked === "string" && !a1.address_masked.includes("0783"), a1?.address_masked)
   step("Graph saw the phone-number lookup with our bearer", fake.requests.some((r) => r.method === "GET" && r.path.startsWith(`/v27.0/${PN}?`) && r.auth === `Bearer ${TOKEN}`))
 
+  // 1b. What Settings shows for Meta: the callback URL on the public origin and the verify token.
+  const setup = await api("GET", `/channels/accounts/${acc}/setup`)
+  step("setup gives the callback URL and verify token to paste into Meta", setup.json?.setup?.callback_url === `${url}/channels/hooks/whatsapp_business/${acc}` && setup.json?.setup?.verify_token === VERIFY && setup.json?.setup?.fields?.[0] === "messages", setup)
+
   // 2. Meta's handshake, through the broker's public route (no device auth).
   const hook = `${url}/channels/hooks/whatsapp_business/${acc}`
   const hs = await fetch(`${hook}?hub.mode=subscribe&hub.verify_token=${VERIFY}&hub.challenge=8675309`)
