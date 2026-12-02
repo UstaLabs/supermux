@@ -430,7 +430,12 @@ fun SettingsHub(
      */
     fun leave() {
         val fromComputerCard = computerCard && place.sub == MachineSub.COMPUTER
-        if (place.sub != null && !fromComputerCard) {
+        val shownPage = (if (compact) phonePage else widePage) as? HubTarget.Sec
+        val parentSub = shownPage?.let { settingsParentSub(it.section, place.sub) }
+        if (place.sub != null && !fromComputerCard && shownPage != null && parentSub != null) {
+            // A third-level page (a Channels room) goes back to its own parent page, not to the section's page.
+            open(shownPage, sub = parentSub)
+        } else if (place.sub != null && !fromComputerCard) {
             // The page's forms belong to the page, so going back to it is not a new opening.
             guard {
                 toPage()
@@ -699,12 +704,13 @@ fun SettingsHub(
                 },
             ) {
                 if (target != null) {
-                    CompositionLocalProvider(LocalIosBackSwipe provides detailSwipe, LocalRetainedPage provides pageKey) {
+                    val barTitle = remember(target, place.sub) { SettingsBarTitle() }
+                    CompositionLocalProvider(LocalIosBackSwipe provides detailSwipe, LocalRetainedPage provides pageKey, LocalSettingsBarTitle provides barTitle) {
                         // The hub ALWAYS paints the pushed page's bar: every page reads `topBarShown` and draws none,
                         // so a phone gets exactly one bar per page and the hub's back handlers own Back.
                         Column(Modifier.fillMaxSize().background(c.pane)) {
                             KitTopBar(
-                                title = when (target) {
+                                title = barTitle.title ?: when (target) {
                                     is HubTarget.Sec -> localizedSettingsTitle(placeOf(target), machines?.current?.name, labs)
                                 },
                                 onBack = { leave() },
@@ -931,6 +937,7 @@ private fun railSections(hardwareKeyboard: Boolean): List<SettingsSection> = Set
 internal fun SettingsSection.glyph(): ImageVector = when (this) {
     SettingsSection.General -> KitGlyphs.Sliders
     SettingsSection.Notifications -> KitGlyphs.Bell
+    SettingsSection.Channels -> dev.supermux.ui.settings.channels.ChannelGlyphs.Plug
     SettingsSection.KeyboardShortcuts -> KitGlyphs.Keyboard
     SettingsSection.Providers -> KitGlyphs.Bot
     SettingsSection.Voice -> KitGlyphs.Mic
@@ -944,6 +951,7 @@ internal fun SettingsSection.glyph(): ImageVector = when (this) {
 internal fun SettingsSection.descRes(labs: Boolean): StringKey = when (this) {
     SettingsSection.General -> Str.settings_desc_general
     SettingsSection.Notifications -> Str.settings_desc_notifications
+    SettingsSection.Channels -> Str.settings_desc_channels
     SettingsSection.KeyboardShortcuts -> Str.settings_desc_shortcuts
     SettingsSection.Providers -> Str.settings_desc_providers
     SettingsSection.Voice -> Str.settings_desc_voice

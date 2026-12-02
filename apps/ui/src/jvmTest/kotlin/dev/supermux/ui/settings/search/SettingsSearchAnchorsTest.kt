@@ -168,6 +168,9 @@ class SettingsSearchAnchorsTest {
                 ),
                 anchor = a,
             )
+            SettingsSection.Channels -> dev.supermux.ui.settings.channels.ChannelsSettings(
+                dev.supermux.ui.settings.channels.FakeChannelsRepository(), sub = null, onOpen = {}, onBack = {}, anchor = a,
+            )
             SettingsSection.KeyboardShortcuts -> KeyboardShortcutsPage(anchor = a)
             SettingsSection.Providers -> ProvidersListHarness(agents, anchor = a)
             SettingsSection.Voice -> VoicePage(voice, anchor = a)

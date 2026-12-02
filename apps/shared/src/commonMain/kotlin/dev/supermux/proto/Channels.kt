@@ -335,6 +335,8 @@ data class AccountPatch(
     val scope: String? = null,
     val sign_replies: Boolean? = null,
     val read_receipts: Boolean? = null,
+    /** Whether the number or mailbox is the owner's own (set once while connecting: "Whose number is it?"). */
+    val own_identity: Boolean? = null,
     /** "disabled" pauses it, "connected" resumes it. */
     val status: String? = null,
 )

@@ -1,0 +1,253 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- #79 / #182: Settings › Channels — connected messaging accounts, the rooms each Agent reads, requests from
+     strangers, and the add-an-account flow. The approved prototype's words (~/.mux/prototypes/79-channels). -->
+<resources>
+    <string name="settings_section_channels">Channels</string>
+    <string name="settings_desc_channels">WhatsApp, Telegram, email</string>
+
+    <!-- The list -->
+    <string name="ch_scope">Your account · on this machine (%1$s)</string>
+    <string name="ch_lede">Let your Agents read and answer your chats: WhatsApp, Telegram, email and more. Connect an account, then give each chat, group or label to one Agent. Nothing is read until you choose a room.</string>
+    <string name="ch_empty_title">No channels yet</string>
+    <string name="ch_empty_text">Connect your first account. You can add several of each, like two WhatsApp numbers.</string>
+    <string name="ch_connect">Connect an account</string>
+    <string name="ch_connect_hint">WhatsApp, Telegram and email</string>
+    <string name="ch_no_rooms_list">No rooms yet. Nothing from this account is read.</string>
+    <string name="ch_no_rooms">No rooms yet.</string>
+    <string name="ch_team">Team</string>
+    <string name="ch_every_room">For every room</string>
+    <string name="ch_sign">Say it is an AI</string>
+    <string name="ch_sign_desc">Replies from an Agent end with “— %1$s (AI)”. People in a group can tell who wrote.</string>
+    <string name="ch_strangers">Strangers</string>
+    <string name="ch_strangers_desc">Someone who is not in a room writes to a bot or business number: they get a code and you decide.</string>
+    <string name="ch_strangers_ask">Ask me</string>
+    <string name="ch_unavailable">This machine’s supermux can’t connect channels yet. Update it to use this page.</string>
+    <string name="ch_loading">Loading channels…</string>
+    <string name="ch_failed">Couldn’t change it: %1$s</string>
+    <string name="ch_retry">Try again</string>
+
+    <!-- Service names -->
+    <string name="ch_svc_whatsapp">WhatsApp</string>
+    <string name="ch_svc_telegram">Telegram</string>
+    <string name="ch_svc_email">Email</string>
+    <string name="ch_svc_slack">Slack</string>
+    <string name="ch_svc_discord">Discord</string>
+    <string name="ch_svc_sms">SMS</string>
+    <string name="ch_svc_loopback">Loopback</string>
+
+    <!-- What an account is, one line -->
+    <string name="ch_how_spare">A spare number, linked like WhatsApp Web</string>
+    <string name="ch_how_linked">Your number, linked like WhatsApp Web</string>
+    <string name="ch_how_business">Business number · official Cloud API</string>
+    <string name="ch_how_bot">A bot you made with BotFather</string>
+    <string name="ch_how_gmail">Gmail · app password</string>
+    <string name="ch_how_imap">IMAP · app password</string>
+    <string name="ch_how_loopback">A test account inside supermux</string>
+
+    <!-- Account status -->
+    <string name="ch_status_connected">connected</string>
+    <string name="ch_status_connecting">connecting</string>
+    <string name="ch_status_reconnecting">reconnecting</string>
+    <string name="ch_status_logged_out">logged out</string>
+    <string name="ch_status_error">not working</string>
+    <string name="ch_status_disabled">paused</string>
+    <string name="ch_relink_title">This account needs you</string>
+    <string name="ch_relink_text">%1$s Agents read nothing from it until it is linked again.</string>
+    <string name="ch_relink">Link again</string>
+    <string name="ch_logged_out_default">It was logged out by the service.</string>
+
+    <!-- One account -->
+    <string name="ch_back_channels">Channels</string>
+    <string name="ch_rooms">Rooms</string>
+    <string name="ch_add_room">Add a room</string>
+    <string name="ch_account">Account</string>
+    <string name="ch_name">Name</string>
+    <string name="ch_name_desc">Shown in the list and to your Agents.</string>
+    <string name="ch_shared">Shared with</string>
+    <string name="ch_shared_team_desc">Everyone in your team can see these rooms. Only owners change them.</string>
+    <string name="ch_shared_me_desc">Only you. Your teammates never see these messages.</string>
+    <string name="ch_shared_me">Only me</string>
+    <string name="ch_shared_team">Team</string>
+    <string name="ch_disconnect">Disconnect</string>
+    <string name="ch_disconnect_desc">Agents stop reading at once. Messages already in their chats stay.</string>
+    <string name="ch_disconnect_confirm">Disconnect %1$s?</string>
+    <string name="ch_disconnect_confirm_text">Its rooms go too. You can connect it again later.</string>
+    <string name="ch_cancel">Cancel</string>
+    <string name="ch_save">Save</string>
+    <string name="ch_warn_own_title">This is your own number, linked as a device</string>
+    <string name="ch_warn_own_text">WhatsApp does not allow automated use of personal numbers and can ban them. supermux keeps the risk low (it never messages people first, and drafts wait for you by default), but a spare number is safer.</string>
+    <string name="ch_info_business_title">Official WhatsApp Business number</string>
+    <string name="ch_info_business_text">Agents may answer anyone who wrote in the last 24 hours. Starting a conversation needs an approved template. Meta bills per message.</string>
+
+    <!-- One room -->
+    <string name="ch_room_people">%1$s · %2$d people</string>
+    <string name="ch_room_label">%1$s · an email label</string>
+    <string name="ch_room_anyone">%1$s · every new chat</string>
+    <string name="ch_room_direct">%1$s · one person</string>
+    <string name="ch_agent">Agent</string>
+    <string name="ch_agent_hint">One Agent per room. The messages land in its own chat, marked with the room’s name, so you see what it saw.</string>
+    <string name="ch_no_agents">You have no Agents yet. Make one, then give it this room.</string>
+    <string name="ch_when">When it looks</string>
+    <string name="ch_wake_every">Every message</string>
+    <string name="ch_wake_mention">When mentioned</string>
+    <string name="ch_wake_schedule">On a schedule</string>
+    <string name="ch_wake_every_desc">Wakes on each new message.</string>
+    <string name="ch_wake_schedule_desc">Reads what came in and writes you a summary at set times. Never wakes in between.</string>
+    <string name="ch_context_rest">Everything else is kept as context.</string>
+    <string name="ch_mention_own">This number is yours, so an @mention of it means you. %1$s wakes on its trigger word (“%2$s” at the start of a message) or a reply to its message.</string>
+    <string name="ch_mention_whatsapp">Wakes on an @mention of %1$s (people see “@%2$s”) or a reply to its message.</string>
+    <string name="ch_mention_telegram">Wakes on %1$s, a reply to the bot, or a /command@bot.</string>
+    <string name="ch_mention_email">Wakes on mail to its own address (you+%1$s@…) in To or Cc, or a reply in a thread it wrote in.</string>
+    <string name="ch_mention_other">Wakes on a mention or a reply.</string>
+    <string name="ch_trigger">Trigger word</string>
+    <string name="ch_trigger_where">at the start of a message, any case</string>
+    <string name="ch_trigger_edit">Change</string>
+    <string name="ch_trigger_spare_hint">Want real @mentions? Give %1$s its own spare number and add it to this group: then “@%1$s” wakes it and your own @mentions stay yours.</string>
+    <string name="ch_times_every_day">every day</string>
+    <string name="ch_may">What it may do</string>
+    <string name="ch_may_ask">Ask me first</string>
+    <string name="ch_may_send">Send on its own</string>
+    <string name="ch_may_never">Read only</string>
+    <string name="ch_may_ask_desc">It writes a draft; you get a notification to send, edit or drop it.</string>
+    <string name="ch_may_send_desc">Replies go out straight away, as this account.</string>
+    <string name="ch_may_never_desc">It never writes in this room. Summaries come to you only.</string>
+    <string name="ch_warn_as_you_title">It will write as you</string>
+    <string name="ch_warn_as_you_text">People see your name, not a bot. Keep “Ask me first” on your own number unless you are sure.</string>
+    <string name="ch_who_head">Who can wake it</string>
+    <string name="ch_who">Who</string>
+    <string name="ch_who_me">Only me</string>
+    <string name="ch_who_everyone">Everyone in the room</string>
+    <string name="ch_who_people">People I choose</string>
+    <string name="ch_who_me_desc">Only messages you send count. Everyone else is context.</string>
+    <string name="ch_who_people_desc">Only the people you pick.</string>
+    <string name="ch_who_everyone_desc">Anyone in this room can ask it something.</string>
+    <string name="ch_foot">The other people in this room did not sign up for an AI. %1$s Messages stay on this machine and go only to %2$s’s model provider.</string>
+    <string name="ch_foot_never">Read only: nothing is ever posted here.</string>
+    <string name="ch_foot_marked">Replies are marked as AI.</string>
+    <string name="ch_remove_room">Remove room</string>
+    <string name="ch_remove_room_confirm">Remove %1$s?</string>
+    <string name="ch_remove_room_confirm_text">%1$s stops reading it. Messages already in its chat stay.</string>
+    <string name="ch_remove">Remove</string>
+    <string name="ch_room_gone">This room is gone.</string>
+
+    <!-- Short room summary, under its name -->
+    <string name="ch_sum_at">Summary at %1$s</string>
+    <string name="ch_sum_line">%1$s · %2$s</string>
+
+    <!-- The add flow -->
+    <string name="ch_add_title">Connect an account</string>
+    <string name="ch_step_service">Service</string>
+    <string name="ch_step_how">How</string>
+    <string name="ch_step_connect">Connect</string>
+    <string name="ch_step_rooms">Rooms</string>
+    <string name="ch_later">Later</string>
+    <string name="ch_not_connected">Not connected</string>
+    <string name="ch_n_connected">%1$d connected · add another</string>
+    <string name="ch_how_q">How should supermux reach %1$s?</string>
+    <string name="ch_back">Back</string>
+    <string name="ch_continue">Continue</string>
+    <string name="ch_how_linked_t">Link a number</string>
+    <string name="ch_how_linked_s">Scan a QR code, like WhatsApp Web. Reads your chats and groups.</string>
+    <string name="ch_how_linked_tag">Personal</string>
+    <string name="ch_how_linked_risk">WhatsApp may ban numbers used by bots. Use a spare number if you can.</string>
+    <string name="ch_how_business_t">Business number</string>
+    <string name="ch_how_business_s">The official WhatsApp Cloud API. Customers write to you; answers within 24 hours.</string>
+    <string name="ch_how_business_tag">Safe · needs Meta Business</string>
+    <string name="ch_how_business_risk">No groups. Meta allows support agents, not general chatbots.</string>
+    <string name="ch_how_bot_t">A bot</string>
+    <string name="ch_how_bot_s">Make one with @BotFather and paste its token. Add it to groups.</string>
+    <string name="ch_how_bot_tag">Free · 1 minute</string>
+    <string name="ch_how_bot_risk">In groups it only sees mentions and replies unless you make it an admin.</string>
+    <string name="ch_how_tgbiz_t">Your own account</string>
+    <string name="ch_how_tgbiz_s">Telegram Business lets a bot read and answer your private chats as you.</string>
+    <string name="ch_how_tgbiz_risk">Private chats only, not groups. It may answer only within 24 hours of their last message.</string>
+    <string name="ch_how_gmail_t">Gmail or Google Workspace</string>
+    <string name="ch_how_gmail_s">Your address and an app password. New mail arrives instantly.</string>
+    <string name="ch_how_gmail_tag">Recommended</string>
+    <string name="ch_how_gmail_risk">A Workspace admin can turn this off for your company.</string>
+    <string name="ch_how_imap_t">Any mailbox (IMAP)</string>
+    <string name="ch_how_imap_s">Server, address and an app password. Works with Fastmail, iCloud, Outlook.</string>
+    <string name="ch_how_imap_tag">Any provider</string>
+
+    <!-- Connect: WhatsApp by QR -->
+    <string name="ch_qr_scan">Scan with the phone that has this number</string>
+    <string name="ch_qr_linked">Linked</string>
+    <string name="ch_qr_step1">Open WhatsApp on that phone</string>
+    <string name="ch_qr_step2">Settings ▸ Linked devices ▸ Link a device</string>
+    <string name="ch_qr_step3">Point it at this code</string>
+    <string name="ch_qr_shows_as">It shows up there as “supermux (%1$s)”. Unlink it from the phone at any time.</string>
+    <string name="ch_qr_use_code">Use a phone number code instead</string>
+    <string name="ch_qr_use_qr">Scan a QR code instead</string>
+    <string name="ch_qr_waiting">Getting a code…</string>
+    <string name="ch_qr_expired">The code ran out. Getting a new one…</string>
+    <string name="ch_phone_label">Phone number, with country code</string>
+    <string name="ch_phone_get">Get a code</string>
+    <string name="ch_phone_code_title">Type this code on the phone</string>
+    <string name="ch_phone_step2">Settings ▸ Linked devices ▸ Link a device ▸ Link with phone number instead</string>
+    <string name="ch_phone_step3">Type the code shown here</string>
+    <string name="ch_whose">Whose number is it?</string>
+    <string name="ch_whose_mine">Mine</string>
+    <string name="ch_whose_spare">A spare</string>
+    <string name="ch_whose_mine_desc">Your own number: an @mention of it means you, so Agents wake on a trigger word.</string>
+    <string name="ch_whose_spare_desc">A second SIM or eSIM just for Agents: an @mention of it wakes the Agent.</string>
+    <string name="ch_warn_main_title">Before you link your main number</string>
+    <string name="ch_warn_main_text">Automating a personal WhatsApp number is against WhatsApp’s terms and numbers do get banned. supermux never starts chats, never bulk-messages, and waits for your OK before sending. A second SIM or an eSIM avoids the risk entirely.</string>
+
+    <!-- Connect: WhatsApp Business -->
+    <string name="ch_biz_phone_id">Phone number ID</string>
+    <string name="ch_biz_token">Access token</string>
+    <string name="ch_biz_waba">WhatsApp Business account ID</string>
+    <string name="ch_biz_hint">In Meta’s developer app: WhatsApp ▸ API setup shows the phone number ID and the account ID. Use a system user’s permanent token.</string>
+    <string name="ch_biz_safe_title">Why this is the safe way</string>
+    <string name="ch_biz_safe_text">It is WhatsApp’s official API. Meta reviews the business, not the bot, and only allows answering people who wrote to you, not general chat.</string>
+
+    <!-- Connect: Telegram bot -->
+    <string name="ch_bot_token">Bot token from @BotFather</string>
+    <string name="ch_bot_hint">1. Open @BotFather in Telegram ▸ /newbot. 2. Paste the token here. 3. Add the bot to the groups you want.</string>
+
+    <!-- Connect: email -->
+    <string name="ch_mail_gmail">Gmail address</string>
+    <string name="ch_mail_address">Address</string>
+    <string name="ch_mail_password">App password</string>
+    <string name="ch_mail_server">Server</string>
+    <string name="ch_mail_smtp">Sending server (SMTP)</string>
+    <string name="ch_mail_smtp_ph">The same as the server</string>
+    <string name="ch_mail_gmail_hint">Google account ▸ Security ▸ 2-Step Verification ▸ App passwords ▸ make one called “supermux”. Revoke it there at any time. supermux reads and drafts; it never deletes mail.</string>
+
+    <string name="ch_checking">Checking…</string>
+    <string name="ch_required">Needed</string>
+    <string name="ch_connect_failed">Couldn’t connect: %1$s</string>
+
+    <!-- Room picker -->
+    <string name="ch_pick_lede">Connected as %1$s. Pick the rooms an Agent should read. Everything else stays unread, and you can add rooms later.</string>
+    <string name="ch_pick_more_lede">Pick more rooms from %1$s. Everything else stays unread.</string>
+    <string name="ch_pick_people">%1$d people</string>
+    <string name="ch_pick_give">Give to an Agent</string>
+    <string name="ch_pick_hint">New rooms start safe: when mentioned in groups, every message in direct chats, and ask me first before anything is sent. Tap a room afterwards to change it.</string>
+    <string name="ch_pick_finish_none">Finish without rooms</string>
+    <plurals name="ch_pick_add">
+        <item quantity="one">Add %1$d room</item>
+        <item quantity="other">Add %1$d rooms</item>
+    </plurals>
+    <string name="ch_pick_loading">Looking for chats…</string>
+    <string name="ch_pick_none">No chats found yet. New chats show up here as they come in.</string>
+    <string name="ch_pick_already">Already a room</string>
+    <string name="ch_pick_search">Search chats</string>
+
+    <!-- Requests -->
+    <string name="ch_req_wants">wants to talk on %1$s (%2$s)</string>
+    <string name="ch_req_code">code %1$s · expires in %2$s</string>
+    <string name="ch_req_code_expired">code %1$s · expired</string>
+    <string name="ch_req_lands_room">They join %1$s with %2$s · %3$s</string>
+    <string name="ch_req_lands_new">They get a new direct room with %1$s · every message · ask first</string>
+    <string name="ch_req_lands_none">No Agent has a room on this account yet; letting them in makes a room you can give to one.</string>
+    <string name="ch_req_let_in">Let them in</string>
+    <string name="ch_req_let_in_to">Let them in → %1$s</string>
+    <string name="ch_req_ignore">Ignore</string>
+    <string name="ch_req_note">Only you see this. %1$s hasn’t read their message and can’t let anyone in.</string>
+    <string name="ch_req_note_none">No Agent</string>
+    <string name="ch_req_done_in">You let %1$s in</string>
+    <string name="ch_req_done_ignored">You ignored %1$s. They weren’t told.</string>
+    <string name="ch_req_open_room">Open room</string>
+    <string name="ch_min">%1$d min</string>
+</resources>

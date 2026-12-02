@@ -1,0 +1,182 @@
+package dev.supermux.ui.settings.channels
+
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.runComposeUiTest
+import dev.supermux.proto.ChannelsSnapshot
+import dev.supermux.ui.adaptive.WindowWidthClass
+import dev.supermux.ui.chat.setPlatformContent
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+
+/** #182: Settings ▸ Channels on the prototype's data — what shows, and what each tap sends to the broker. */
+@OptIn(ExperimentalTestApi::class)
+class ChannelsPagesTest {
+    private fun androidx.compose.ui.test.ComposeUiTest.show(repo: FakeChannelsRepository, start: String? = null, wide: Boolean = true): () -> String? {
+        var sub by mutableStateOf(start)
+        setPlatformContent(widthClass = if (wide) WindowWidthClass.Expanded else WindowWidthClass.Compact) {
+            ChannelsSettings(repo, sub, onOpen = { sub = it }, onBack = {})
+        }
+        return { sub }
+    }
+
+    @Test fun the_list_shows_each_account_with_its_rooms_and_the_waiting_stranger() = runComposeUiTest {
+        show(FakeChannelsRepository())
+        onNodeWithText("Your account · on this machine (studio-mini)").assertIsDisplayed()
+        onNodeWithTag("channels_account_a_c1").assertIsDisplayed()
+        onNodeWithText("WhatsApp · Personal").assertIsDisplayed()
+        onNodeWithTag("channels_room_r1").performScrollTo().assertIsDisplayed()
+        onNodeWithText("Ev 🏠").assertIsDisplayed()
+        onNodeWithText("When mentioned · Ask me first").assertExists()
+        onNodeWithText("Summary at 18:00 · Read only").assertExists()
+        onNodeWithTag("channels_request_q1").assertIsDisplayed()
+        onNodeWithText("Let them in → Sage").assertIsDisplayed()
+    }
+
+    @Test fun letting_a_stranger_in_approves_it_and_leaves_a_quiet_line() = runComposeUiTest {
+        val repo = FakeChannelsRepository()
+        show(repo)
+        onNodeWithTag("channels_request_let_in").performClick()
+        waitForIdle()
+        assertEquals("approve q1", repo.log.last())
+        onNodeWithTag("channels_request_q1").assertDoesNotExist()
+        onNodeWithTag("channels_request_done_q1").assertIsDisplayed()
+        // Sage now has a direct room with them on the bot.
+        assertTrue(repo.snapshot.rooms.any { it.account_id == "a_c3" && it.name == "Deniz K." && it.agent == "sage" })
+    }
+
+    @Test fun no_accounts_shows_the_empty_state_and_opens_the_add_flow() = runComposeUiTest {
+        val at = show(FakeChannelsRepository(ChannelsSnapshot()))
+        onNodeWithTag("channels_empty").assertIsDisplayed()
+        onNodeWithTag("channels_empty_connect").performClick()
+        waitForIdle()
+        assertEquals("add", at())
+        onNodeWithTag("channels_add_grid").assertIsDisplayed()
+    }
+
+    @Test fun a_room_changes_one_thing_at_a_time() = runComposeUiTest {
+        val repo = FakeChannelsRepository()
+        show(repo, "room:a_c6:r1")
+        onNodeWithTag("channels_agent_miso").assertIsDisplayed()
+        onNodeWithTag("channels_looks_schedule").performScrollTo().performClick()
+        waitForIdle()
+        assertEquals("patchRoom r1 looks=schedule at=18:00", repo.log.last())
+        onNodeWithTag("channels_time_09:00").performScrollTo().performClick()
+        waitForIdle()
+        assertEquals("patchRoom r1 at=09:00,18:00", repo.log.last())
+        onNodeWithTag("channels_may_send").performScrollTo().performClick()
+        waitForIdle()
+        assertEquals("patchRoom r1 may=send", repo.log.last())
+        onNodeWithTag("channels_agent_nova").performScrollTo().performClick()
+        waitForIdle()
+        assertEquals("patchRoom r1 agent=nova", repo.log.last())
+        onNodeWithTag("channels_who_me").performScrollTo().performClick()
+        waitForIdle()
+        assertEquals("patchRoom r1 who=me", repo.log.last())
+    }
+
+    @Test fun the_owners_own_number_warns_and_wakes_on_a_trigger_word() = runComposeUiTest {
+        val repo = FakeChannelsRepository()
+        show(repo, "room:a_c1:r7")
+        onNodeWithTag("channels_trigger").performScrollTo().assertIsDisplayed()
+        onNodeWithText("Miso,").assertIsDisplayed()
+        onNodeWithTag("channels_may_send").performScrollTo().performClick()
+        waitForIdle()
+        onNodeWithTag("channels_warn_as_you").performScrollTo().assertIsDisplayed()
+        onNodeWithTag("channels_trigger_edit").performScrollTo().performClick()
+        onNodeWithTag("channels_trigger_field").performTextInput("Hey ")
+        onNodeWithTag("channels_trigger_save").performClick()
+        waitForIdle()
+        assertTrue(repo.log.last().startsWith("patchRoom r7 word=Hey "), repo.log.last())
+    }
+
+    @Test fun a_spare_number_has_no_ban_warning_on_its_account_page() = runComposeUiTest {
+        show(FakeChannelsRepository(), "account:a_c6")
+        onNodeWithTag("channels_account_page").assertIsDisplayed()
+        onNodeWithTag("channels_warn_own").assertDoesNotExist()
+    }
+
+    @Test fun the_own_number_account_page_warns_and_disconnects_after_asking() = runComposeUiTest {
+        val repo = FakeChannelsRepository()
+        val at = show(repo, "account:a_c1")
+        onNodeWithTag("channels_warn_own").assertIsDisplayed()
+        onNodeWithTag("channels_disconnect").performScrollTo().performClick()
+        waitForIdle()
+        onNodeWithTag("channels_disconnect_confirm").performClick()
+        waitForIdle()
+        assertEquals("disconnect a_c1", repo.log.last())
+        assertTrue(repo.snapshot.rooms.none { it.account_id == "a_c1" })
+        assertEquals(null, at())
+    }
+
+    @Test fun a_telegram_bot_connects_by_token_and_its_picked_chats_become_rooms() = runComposeUiTest {
+        val repo = FakeChannelsRepository()
+        val at = show(repo, "add")
+        onNodeWithTag("channels_svc_telegram").performClick()
+        waitForIdle()
+        onNodeWithTag("channels_how_telegrambot").performClick()
+        onNodeWithTag("channels_add_continue").performClick()
+        waitForIdle()
+        // Continue with no token marks the field instead of asking the broker.
+        onNodeWithTag("channels_add_continue").performClick()
+        waitForIdle()
+        assertTrue(repo.log.none { it.startsWith("connect") })
+        onNodeWithTag("channels_field_bot_token").performTextInput("7712:AAH9")
+        onNodeWithTag("channels_add_continue").performClick()
+        waitUntil(5_000) { runCatching { onNodeWithTag("channels_connected_as").assertExists() }.isSuccess }
+        assertEquals("connect telegram/bot/secrets", repo.log.last())
+        onNodeWithTag("channels_add_continue").performClick()
+        waitUntil(5_000) { runCatching { onNodeWithTag("channels_pick").assertExists() }.isSuccess }
+        onNodeWithText("acme-dev").performClick()
+        waitForIdle()
+        onNodeWithText("Add 1 room").performScrollTo().performClick()
+        waitForIdle()
+        assertTrue(repo.log.last().startsWith("addRooms ") && repo.log.last().endsWith("tg:acme-dev>miso"), repo.log.last())
+        assertEquals(null, at())
+    }
+
+    @Test fun whatsapp_shows_a_qr_and_links_when_the_phone_scans_it() = runComposeUiTest {
+        val repo = FakeChannelsRepository(scanAfterPolls = 1)
+        show(repo, "add")
+        onNodeWithTag("channels_svc_whatsapp").performClick()
+        waitForIdle()
+        onNodeWithTag("channels_how_whatsapplinked").performClick()
+        onNodeWithTag("channels_add_continue").performClick()
+        waitForIdle()
+        onNodeWithTag("channels_warn_main").performScrollTo().assertIsDisplayed()
+        onNodeWithTag("channels_add_continue").assertIsNotEnabled()
+        onNodeWithTag("channels_whose_spare").performScrollTo().performClick()
+        // The fake phone scans on the first poll (2 s).
+        mainClock.advanceTimeBy(2_500)
+        waitUntil(5_000) { runCatching { onNodeWithTag("channels_add_continue").assertIsEnabled() }.isSuccess }
+        onNodeWithTag("channels_add_continue").performClick()
+        waitUntil(5_000) { runCatching { onNodeWithTag("channels_pick").assertExists() }.isSuccess }
+        assertTrue(repo.log.contains("connect whatsapp/linked_number/qr"), repo.log.toString())
+        assertTrue(repo.log.any { it.startsWith("patchAccount ") }, repo.log.toString())
+    }
+
+    @Test fun a_refused_change_says_why() = runComposeUiTest {
+        val repo = FakeChannelsRepository(failWith = "That room is not yours to change.")
+        show(repo, "room:a_c6:r1")
+        onNodeWithTag("channels_may_never").performScrollTo().performClick()
+        waitForIdle()
+        onNodeWithTag("channels_error").performScrollTo().assertIsDisplayed()
+        onNodeWithText("Couldn’t change it: That room is not yours to change.").assertExists()
+    }
+
+    @Test fun a_phone_shows_the_same_pages() = runComposeUiTest {
+        show(FakeChannelsRepository(), wide = false)
+        onNodeWithTag("channels_account_a_c1").assertIsDisplayed()
+    }
+}
