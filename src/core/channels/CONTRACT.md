@@ -101,6 +101,9 @@ notifications with Send/Drop (drafts) and Let in/Ignore (requests) actions.
 - `status: error` raises a needs-you too (sidecar details like `client_outdated:` are shown as is).
 - `Connector.setupInfo?(account)` → `GET /channels/accounts/:id/setup` `{setup}` (Meta callback URL + verify token).
 - `ChatInfo.is_self?` — the account's own "Message yourself" chat, passed through `GET …/chats` as is.
+- `Room.self_chat` (migration 061): the account's own "Message yourself" chat. Set at create from `CreateRoomBody.is_self`
+  (the picker's `ChatInfo.is_self`) or later with `PATCH …/rooms/:id {self_chat}`. There every message is the owner's, so
+  his messages wake by `looks` (every → each one; mention → a reply to the Agent or the trigger word, own number or not).
 - `own_identity` exists only for linked numbers (and Loopback for tests); email/bot/business are always false.
 
 ## Agent chat entries (for the app)

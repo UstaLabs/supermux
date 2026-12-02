@@ -83,7 +83,8 @@ export interface ChatsResponse { chats: Array<ChatInfo & { room_id: string | nul
 export interface CreateRoomBody {
   account_id: string
   chat_ref: string               // from GET …/chats; "*" with kind "anyone" for "anyone who writes in"
-  kind?: ChatInfo["kind"]        // from the picker's ChatInfo (default "group"; "anyone" when chat_ref is "*")
+  kind?: ChatInfo["kind"]
+  is_self?: boolean              // from the picker's ChatInfo: the account's own "Message yourself" chat        // from the picker's ChatInfo (default "group"; "anyone" when chat_ref is "*")
   people_count?: number | null
   agent: string                  // an Agent session id (not a worker)
   name?: string
@@ -96,7 +97,7 @@ export interface CreateRoomBody {
 }
 
 /** PATCH /channels/rooms/:id → { room } */
-export type RoomPatch = Partial<Pick<Room, "name" | "agent" | "looks" | "summary_at" | "may" | "who" | "people" | "trigger_word" | "retention_days" | "handle">>
+export type RoomPatch = Partial<Pick<Room, "name" | "agent" | "looks" | "summary_at" | "may" | "who" | "people" | "trigger_word" | "retention_days" | "handle" | "self_chat">>
 
 /** DELETE /channels/rooms/:id?delete_messages=1 → { ok: true } */
 
