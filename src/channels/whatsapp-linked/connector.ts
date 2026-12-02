@@ -338,8 +338,8 @@ export class WhatsAppConnector implements Connector {
   }
 }
 
-/** "Mine" or "A spare": the owner's own number keeps no chat list on disk (sidecar recentchats.go). Core passes the
- * account's own_identity on ConnectorAccount (or in config); unknown counts as the owner's own, the private side. */
+/** "Mine" or "A spare", passed to the sidecar for the record (it keeps the chat list the same way for both; see
+ * sidecars/whatsapp/recentchats.go). From ConnectorAccount.own_identity or config.own_identity; unknown = Mine. */
 export function ownIdentity(acc: ConnectorAccount): boolean {
   const v = (acc as { own_identity?: unknown }).own_identity ?? acc.config.own_identity
   return v !== false
