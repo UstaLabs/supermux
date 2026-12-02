@@ -137,12 +137,12 @@ export async function handleAppletApi(req: Request, opts: { applets: AppletServi
   }
   if (a === "widget" && !b && method === "GET") {
     const w = applets.widget(v.row.id)
-    return json({ widget: w?.doc ?? null, problems: w?.problems ?? [], at: w?.at ?? null })
+    return json({ widget: w?.doc ?? null, widget3: w?.doc3 ?? null, problems: w?.problems ?? [], at: w?.at ?? null })
   }
   if (a === "widget" && b === "actions" && c && method === "POST") {
     const p = await body(req)
     const r = await applets.runWidgetAction(name, c, p.args, by, opts.device)
-    return r.ok ? json({ ok: true, widget: r.widget }) : json({ error: r.error }, 409)
+    return r.ok ? json({ ok: true, widget: r.widget, widget3: r.widget3 }) : json({ error: r.error }, 409)
   }
   if (a === "notify" && !b && method === "POST") {
     const p = await body(req)

@@ -1,0 +1,504 @@
+// Applet widgets v3 (docs/applets/widgets-v3.md): the reference renderer, used by `supermux applet widget show`.
+// Kept in step with the prototype at ~/.mux/prototypes/widgets-v3/render.js. It draws a widget document the way the phones would:
+// a layout tree (col/row/stack) with real text, semantic pieces (list, bar, gauge, chart, chip, button),
+// and a free drawing surface (draw / svg) for anything else. Every node can carry a priority: when the
+// widget is too small, the least important node whose removal actually helps is dropped first.
+
+/* ---------- colour ---------- */
+const hex = (c) => { c = c.replace('#', ''); if (c.length === 3) c = [...c].map((x) => x + x).join(''); return [0, 2, 4].map((i) => parseInt(c.substr(i, 2), 16)) }
+const toHex = (rgb) => '#' + rgb.map((v) => Math.round(Math.max(0, Math.min(255, v))).toString(16).padStart(2, '0')).join('')
+const mix = (a, b, t) => { const A = hex(a), B = hex(b); return toHex(A.map((v, i) => v + (B[i] - v) * t)) }
+const lum = (c) => { const [r, g, b] = hex(c).map((v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4) }); return 0.2126 * r + 0.7152 * g + 0.0722 * b }
+const contrast = (a, b) => { const x = lum(a), y = lum(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05) }
+const readable = (c, bg, min = 3) => { const to = lum(bg) < 0.4 ? '#ffffff' : '#000000'; let out = c; for (let t = 0.05; t <= 1 && contrast(out, bg) < min; t += 0.05) out = mix(c, to, t); return out }
+const rgba = (c, a) => { const [r, g, b] = hex(c); return `rgba(${r},${g},${b},${a})` }
+
+/** The theme an applet gets from one accent colour: light, dark and tinted versions, contrast kept. */
+function makeTheme(doc, look, platform) {
+  const th = doc.theme || {}
+  const accent0 = th.accent || '#5b6ee1'
+  const surface = th.surface || 'plain'
+  if (look === 'tinted' || look === 'vibrant') {
+    const tint = look === 'vibrant' ? '#ffffff' : '#ffd27d'
+    return { tinted: true, look, tint, bgCss: look === 'vibrant' ? 'rgba(255,255,255,.16)' : 'rgba(22,24,34,.42)', base: '#202230', text: '#ffffff', accent: tint, onAccent: '#202230' }
+  }
+  const dark = look === 'dark'
+  let base = platform === 'android' ? (dark ? mix('#1a1b21', accent0, 0.1) : mix('#f6f7fb', accent0, 0.07)) : (dark ? '#1c1c1e' : '#ffffff')
+  let bgCss = null
+  if (surface === 'tint') base = dark ? mix('#1c1c1e', accent0, 0.18) : mix('#ffffff', accent0, 0.1)
+  if (surface === 'accent') base = dark ? mix(accent0, '#000000', 0.45) : accent0
+  if (surface === 'gradient') {
+    const g = th.gradient || [accent0, mix(accent0, '#000000', 0.5)]
+    const gs = dark ? g.map((c) => mix(c, '#000000', 0.3)) : g
+    base = mix(gs[0], gs[1], 0.5)
+    bgCss = `linear-gradient(160deg, ${gs[0]}, ${gs[1]})`
+  }
+  const onDark = lum(base) < 0.33
+  const text = onDark ? '#ffffff' : '#141418'
+  const accent = surface === 'accent' ? '#ffffff' : readable(accent0, base, 3)
+  const tone = (l, d) => readable(onDark ? d : l, base, 3)
+  return {
+    tinted: false, look, base, bgCss: bgCss || base, text, accent,
+    onAccent: lum(accent) > 0.45 ? '#141418' : '#ffffff',
+    good: tone('#1f9d4c', '#32d74b'), bad: tone('#d93b41', '#ff6961'), warn: tone('#d97a00', '#ffb340'), info: accent,
+  }
+}
+
+/** A colour in a document: a token (accent, text, text2, good…) or #hex, with an optional /alpha. */
+function paint(p, ctx, role = 'fg') {
+  if (p == null) return null
+  const T = ctx.T
+  let [name, a] = String(p).split('/')
+  let alpha = a !== undefined ? parseFloat(a) : 1
+  const alias = { text2: ['text', 0.62], text3: ['text', 0.38], fill: ['text', 0.08], sep: ['text', 0.1], surface: ['base', 1] }
+  if (alias[name]) { alpha *= alias[name][1]; name = alias[name][0] }
+  if (T.tinted) {
+    // Tinted / clear / Lock Screen: the system keeps only light and opacity. Accent-group nodes take the tint;
+    // everything else turns white, and a colour FILL becomes a soft white so it never reads as a solid block.
+    if (name === 'base') return 'transparent'
+    const white = ctx.tint ? T.tint : '#ffffff'
+    const soft = name !== 'text' && role === 'fill' && !ctx.tint ? 0.22 : 1
+    return rgba(white, Math.min(1, alpha * soft))
+  }
+  const c = name.startsWith('#') ? name.slice(0, 7) : (T[name] || T.text)
+  if (c === 'transparent') return c
+  return alpha >= 1 ? c : rgba(c, alpha)
+}
+
+/* ---------- icons (each maps to an SF Symbol on iPhone and a Material Symbol on Android) ---------- */
+const circ = (cx, cy, r) => `M${cx - r} ${cy}a${r} ${r} 0 1 0 ${2 * r} 0a${r} ${r} 0 1 0 ${-2 * r} 0`
+const ICONS = {
+  tray: { d: 'M4 13l2.5-7h11L20 13v5H4z M4 13h4.5l1 2h5l1-2H20', sf: 'tray', md: 'inbox' },
+  question: { d: circ(12, 12, 9) + ' M9.6 9.4a2.5 2.5 0 1 1 3.4 2.4c-.7.3-1 .8-1 1.5v.3 M12 16.8v.1', sf: 'questionmark.circle', md: 'help' },
+  flask: { d: 'M9 3.5h6 M10 3.5v5.5l-5 9a2 2 0 0 0 1.8 3h10.4a2 2 0 0 0 1.8-3l-5-9V3.5 M7.3 15h9.4', sf: 'flask', md: 'science' },
+  play: { d: 'M8 5.5v13l10.5-6.5z', fill: true, sf: 'play.fill', md: 'play_arrow' },
+  check: { d: 'M5 12.5l4.5 4.5L19 7.5', sf: 'checkmark', md: 'check' },
+  clock: { d: circ(12, 12, 9) + ' M12 7v5l3 2', sf: 'clock', md: 'schedule' },
+  eye: { d: 'M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z ' + circ(12, 12, 3), sf: 'eye', md: 'visibility' },
+  heart: { d: 'M12 20s-7.5-4.6-7.5-10A4.3 4.3 0 0 1 12 7.3 4.3 4.3 0 0 1 19.5 10c0 5.4-7.5 10-7.5 10z', fill: true, sf: 'heart.fill', md: 'favorite' },
+  film: { d: 'M4 5h16v14H4z M8 5v14 M16 5v14 M4 9.5h4 M4 14.5h4 M16 9.5h4 M16 14.5h4', sf: 'film', md: 'movie' },
+  briefcase: { d: 'M3.5 8h17v11h-17z M9 8V5.5h6V8 M3.5 13h17', sf: 'briefcase', md: 'work' },
+  send: { d: 'M21 3L10 14 M21 3l-6.5 18-4.5-7-7-4.5z', sf: 'paperplane', md: 'send' },
+  x: { d: 'M6 6l12 12M18 6L6 18', sf: 'xmark', md: 'close' },
+  bolt: { d: 'M13 2L4.5 13.5H11L10 22l8.5-11.5H12z', fill: true, sf: 'bolt.fill', md: 'bolt' },
+  bike: { d: circ(6, 16, 3.5) + ' ' + circ(18, 16, 3.5) + ' M6 16l3.5-7h7L18 16 M9.5 9L13 16h-7 M14.5 6h2.5', sf: 'bicycle', md: 'pedal_bike' },
+  mountain: { d: 'M2 20l7-11 4 6 3-4 6 9z', sf: 'mountain.2', md: 'landscape' },
+  flame: { d: 'M12 3c1 3 5 5 5 10a5 5 0 0 1-10 0c0-2 1-3.5 2-4.5 0 2 1 3 2 3 0-3-1-5 1-8.5z', fill: true, sf: 'flame.fill', md: 'local_fire_department' },
+  calendar: { d: 'M4 6h16v14H4z M4 10h16 M8 3.5v4 M16 3.5v4', sf: 'calendar', md: 'calendar_today' },
+  up: { d: 'M12 19V5 M6 11l6-6 6 6', sf: 'arrow.up', md: 'arrow_upward' },
+  chevron: { d: 'M9 6l6 6-6 6', sf: 'chevron.right', md: 'chevron_right' },
+  sparkle: { d: 'M12 2l2.2 7.8L22 12l-7.8 2.2L12 22l-2.2-7.8L2 12l7.8-2.2z', fill: true, sf: 'sparkle', md: 'auto_awesome' },
+  timer: { d: circ(12, 13, 8) + ' M12 9v4l2.5 1.5 M9.5 2.5h5', sf: 'timer', md: 'timer' },
+}
+const SVGNS = 'http://www.w3.org/2000/svg'
+const svgEl = (tag, attrs = {}) => { const e = document.createElementNS(SVGNS, tag); for (const [k, v] of Object.entries(attrs)) if (v != null) e.setAttribute(k, v); return e }
+function iconEl(name, size, color) {
+  const ic = ICONS[name] || ICONS.sparkle
+  const s = svgEl('svg', { viewBox: '0 0 24 24', width: size, height: size, class: 'ic' })
+  s.appendChild(svgEl('path', ic.fill ? { d: ic.d, fill: color } : { d: ic.d, fill: 'none', stroke: color, 'stroke-width': 2, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }))
+  return s
+}
+
+/* ---------- text ---------- */
+// Roles, not sizes: they follow the phone's text-size setting (ctx.scale) and stay consistent across applets.
+const ROLES = {
+  display: { size: 40, weight: 700, rounded: true, track: -1, tab: true },
+  big: { size: 26, weight: 700, rounded: true, track: -0.5, tab: true },
+  title: { size: 15, weight: 600 },
+  headline: { size: 13, weight: 600 },
+  body: { size: 13, weight: 400 },
+  sub: { size: 12, weight: 400, color: 'text2' },
+  caption: { size: 11, weight: 500, color: 'text2' },
+  label: { size: 10.5, weight: 650, upper: true, track: 0.4, color: 'text2' },
+  mono: { size: 11.5, weight: 600, mono: true, tab: true },
+}
+function fmtTime(t) {
+  const to = new Date(t.to).getTime(), now = Date.now(), d = Math.round((to - now) / 1000)
+  if (t.style === 'clock') return new Date(t.to).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+  if (t.style === 'timer') { const s = Math.abs(d), h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60; return `${h}:${String(m).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}` }
+  const s = Math.abs(d), h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60
+  const span = h ? `${h} hr ${m} min` : `${m} min`
+  return d >= 0 ? `in ${span}` : `${span} ago`
+}
+function textStyle(e, role, ctx, n = {}) {
+  const r = ROLES[role] || ROLES.body
+  e.style.fontSize = (n.size || r.size) * ctx.scale + 'px'
+  e.style.fontWeight = n.weight || r.weight
+  if (r.rounded) e.style.fontFamily = 'ui-rounded, "SF Pro Rounded", var(--font)'
+  if (r.mono) e.style.fontFamily = 'ui-monospace, "SF Mono", "Roboto Mono", monospace'
+  if (r.track) e.style.letterSpacing = r.track + 'px'
+  if (r.upper) e.style.textTransform = 'uppercase'
+  if (r.tab) e.style.fontVariantNumeric = 'tabular-nums'
+  if (['display', 'big', 'title', 'headline', 'label'].includes(role) && !n.lines) e.classList.add('nt')
+  e.style.lineHeight = r.size >= 24 ? '1.02' : '1.25'
+  e.style.color = paint(n.color || r.color || 'text', ctx)
+}
+
+/* ---------- the drawing surface ---------- */
+let gradSeq = 0
+function fillOf(p, ctx, defs, role) {
+  if (p == null || p === 'none') return 'none'
+  if (typeof p === 'object') {
+    if (ctx.T.tinted) return paint(Array.isArray(p.stops?.[0]) ? p.stops[0][1] : p.stops?.[0], ctx, role)
+    const id = 'g' + ++gradSeq
+    const stops = p.stops.map((s, i) => (Array.isArray(s) ? s : [i / (p.stops.length - 1), s]))
+    const g = p.radial
+      ? svgEl('radialGradient', { id, cx: p.radial[0], cy: p.radial[1], r: p.radial[2], gradientUnits: 'userSpaceOnUse' })
+      : svgEl('linearGradient', { id, x1: p.linear[0], y1: p.linear[1], x2: p.linear[2], y2: p.linear[3], gradientUnits: 'userSpaceOnUse' })
+    for (const [o, c] of stops) g.appendChild(svgEl('stop', { offset: o, 'stop-color': paint(c, ctx, role) }))
+    defs.appendChild(g)
+    return `url(#${id})`
+  }
+  return paint(p, ctx, role)
+}
+function drawOps(ops, parent, ctx, defs) {
+  for (const op of ops) {
+    const c = op.tint === 'accent' ? { ...ctx, tint: true } : ctx
+    let e
+    const common = (el) => {
+      el.setAttribute('fill', fillOf(op.fill ?? (op.stroke ? 'none' : 'text'), c, defs, 'fill'))
+      if (op.stroke) { el.setAttribute('stroke', fillOf(op.stroke, c, defs, 'fg')); el.setAttribute('stroke-width', op.w ?? 1); el.setAttribute('stroke-linecap', op.cap || 'round'); el.setAttribute('stroke-linejoin', op.join || 'round') }
+      if (op.opacity != null) el.setAttribute('opacity', op.opacity)
+      if (op.dash) el.setAttribute('stroke-dasharray', op.dash.join(' '))
+      return el
+    }
+    if (op.path) e = common(svgEl('path', { d: op.path }))
+    else if (op.rect) e = common(svgEl('rect', { x: op.rect[0], y: op.rect[1], width: op.rect[2], height: op.rect[3], rx: op.r || 0 }))
+    else if (op.circle) e = common(svgEl('circle', { cx: op.circle[0], cy: op.circle[1], r: op.circle[2] }))
+    else if (op.line) e = common(svgEl('line', { x1: op.line[0], y1: op.line[1], x2: op.line[2], y2: op.line[3] }))
+    else if (op.text != null) {
+      e = common(svgEl('text', { x: op.at[0], y: op.at[1], 'font-size': op.size || 10, 'font-weight': op.weight || 600, 'text-anchor': op.anchor || 'start', 'font-family': 'var(--font)' }))
+      e.textContent = op.text
+    } else if (op.group) {
+      e = svgEl('g', { transform: op.matrix ? `matrix(${op.matrix.join(' ')})` : op.transform, opacity: op.opacity })
+      if (op.clip) { const id = 'c' + ++gradSeq; const cp = svgEl('clipPath', { id }); cp.appendChild(svgEl('path', { d: op.clip })); defs.appendChild(cp); e.setAttribute('clip-path', `url(#${id})`) }
+      drawOps(op.group, e, c, defs)
+    }
+    if (e) parent.appendChild(e)
+  }
+}
+
+/** SVG an agent hands over → the same draw ops. On the real system the BROKER does this once, so phones never parse SVG. */
+function svgToDraw(src) {
+  const doc = new DOMParser().parseFromString(src, 'image/svg+xml')
+  const root = doc.documentElement
+  const vb = (root.getAttribute('viewBox') || `0 0 ${root.getAttribute('width') || 24} ${root.getAttribute('height') || 24}`).split(/[\s,]+/).map(Number)
+  const grads = {}
+  for (const g of root.querySelectorAll('linearGradient, radialGradient')) {
+    const stops = [...g.querySelectorAll('stop')].map((s) => [parseFloat(s.getAttribute('offset')) || 0, s.getAttribute('stop-color')])
+    const a = (k, d) => parseFloat(g.getAttribute(k) ?? d)
+    grads[g.id] = g.tagName === 'radialGradient' ? { radial: [a('cx', 0), a('cy', 0), a('r', 1)], stops } : { linear: [a('x1', 0), a('y1', 0), a('x2', 1), a('y2', 0)], stops }
+  }
+  const pnt = (v) => { if (!v) return undefined; const m = /url\(#(.+)\)/.exec(v); return m ? grads[m[1]] : v }
+  const style = (el) => { const s = {}; for (const part of (el.getAttribute('style') || '').split(';')) { const [k, v] = part.split(':').map((x) => x && x.trim()); if (k) s[k] = v } return (k) => el.getAttribute(k) ?? s[k] }
+  const walk = (el) => {
+    const out = []
+    for (const ch of el.children) {
+      const g = style(ch)
+      const base = { ...(g('fill') ? { fill: pnt(g('fill')) } : {}), ...(g('stroke') ? { stroke: pnt(g('stroke')), w: parseFloat(g('stroke-width') || 1) } : {}), ...(g('opacity') ? { opacity: parseFloat(g('opacity')) } : {}) }
+      const n = (k) => parseFloat(ch.getAttribute(k) || 0)
+      switch (ch.tagName) {
+        case 'path': out.push({ path: ch.getAttribute('d'), ...base }); break
+        case 'rect': out.push({ rect: [n('x'), n('y'), n('width'), n('height')], r: n('rx'), ...base }); break
+        case 'circle': out.push({ circle: [n('cx'), n('cy'), n('r')], ...base }); break
+        case 'ellipse': out.push({ path: `M${n('cx') - n('rx')} ${n('cy')}a${n('rx')} ${n('ry')} 0 1 0 ${2 * n('rx')} 0a${n('rx')} ${n('ry')} 0 1 0 ${-2 * n('rx')} 0`, ...base }); break
+        case 'line': out.push({ line: [n('x1'), n('y1'), n('x2'), n('y2')], ...base }); break
+        case 'polyline': case 'polygon': out.push({ path: 'M' + ch.getAttribute('points').trim() + (ch.tagName === 'polygon' ? 'Z' : ''), ...base }); break
+        case 'g': out.push({ group: walk(ch), ...(ch.getAttribute('transform') ? { transform: ch.getAttribute('transform') } : {}), ...base }); break
+      }
+    }
+    return out
+  }
+  return { view: [vb[2], vb[3]], origin: [vb[0], vb[1]], ops: walk(root) }
+}
+
+/* ---------- nodes ---------- */
+const el = (tag, cls) => { const e = document.createElement(tag); if (cls) e.className = cls; return e }
+const DEFER = [] // drawings painted after fitting, at their final size
+
+function whenOk(w, ctx) {
+  return !((w.minW && ctx.w < w.minW) || (w.maxW && ctx.w > w.maxW) || (w.minH && ctx.h < w.minH) || (w.maxH && ctx.h > w.maxH))
+}
+
+function node(n, ctx) {
+  if (n == null) return null
+  if (typeof n === 'string') n = { type: 'text', text: n }
+  if (n.when && !whenOk(n.when, ctx)) return null
+  const c = n.tint === 'accent' ? { ...ctx, tint: true } : ctx
+  const R = NODES[n.type]
+  if (!R) { const e = el('div', 'bad'); e.textContent = `unknown "${n.type}"`; return e }
+  const e = R(n, c)
+  if (!e) return null
+  const s = e.style
+  if (n.pad != null) s.padding = (Array.isArray(n.pad) ? n.pad : [n.pad]).map((x) => x + 'px').join(' ')
+  if (n.bg) s.background = paint(n.bg, c, 'fill')
+  if (n.radius != null) { s.borderRadius = n.radius + 'px'; s.overflow = 'hidden' }
+  if (n.border) s.border = `${n.border.w || 1}px solid ${paint(n.border.color || 'sep', c)}`
+  if (n.opacity != null) s.opacity = n.opacity
+  if (n.grow) e.classList.add('grow')
+  if (n.w) { s.width = n.w + 'px'; s.flex = `0 0 ${n.w}px` }
+  if (n.h) { s.height = n.h + 'px'; s.flex = s.flex || `0 0 ${n.h}px` }
+  if (n.self) s.alignSelf = { start: 'flex-start', end: 'flex-end', center: 'center', stretch: 'stretch' }[n.self]
+  if (n.priority != null) e.dataset.pri = n.priority
+  if (n.label) e.setAttribute('aria-label', n.label)
+  if (n.href || n.action) tap(e, n)
+  return e
+}
+
+function tap(e, n) {
+  e.classList.add('tap')
+  e.dataset.tap = n.action ? `runs “${n.action}”${n.args ? ' ' + JSON.stringify(n.args) : ''}` : `opens ${n.href}`
+  e.addEventListener('click', (ev) => { ev.stopPropagation(); window.toast?.(n.action ? `Button: runs the applet's “${n.action}” action${n.args ? ' with ' + JSON.stringify(n.args) : ''}, then the widget redraws` : `Opens the applet at ${n.href}`) })
+}
+
+function children(e, list, ctx) { for (const ch of list || []) { const x = node(ch, ctx); if (x) e.appendChild(x) } return e }
+const ALIGN = { start: 'flex-start', center: 'center', end: 'flex-end', stretch: 'stretch', baseline: 'baseline' }
+const JUST = { start: 'flex-start', center: 'center', end: 'flex-end', between: 'space-between' }
+
+const NODES = {
+  col(n, ctx) { const e = el('div', 'col'); e.style.gap = (n.gap ?? 0) + 'px'; e.style.alignItems = ALIGN[n.align || 'stretch']; if (n.justify) e.style.justifyContent = JUST[n.justify]; return children(e, n.children, ctx) },
+  row(n, ctx) { const e = el('div', 'row'); e.style.gap = (n.gap ?? 0) + 'px'; e.style.alignItems = ALIGN[n.align || 'center']; if (n.justify) e.style.justifyContent = JUST[n.justify]; return children(e, n.children, ctx) },
+  stack(n, ctx) { const e = el('div', 'stack'); e.style.placeItems = n.align === 'center' ? 'center' : 'stretch'; return children(e, n.children, ctx) },
+  spacer(n) { const e = el('div', 'spacer'); if (n.size) e.style.flex = `0 0 ${n.size}px`; return e },
+  divider(n, ctx) { const e = el('div', 'divider'); e.style.background = paint('sep', ctx); return e },
+
+  text(n, ctx) {
+    const e = el('div', 'tx')
+    textStyle(e, n.role, ctx, n)
+    if (n.runs) for (const r of n.runs) { const s = el('span'); s.textContent = r.text; if (r.color) s.style.color = paint(r.color, r.tint === 'accent' ? { ...ctx, tint: true } : ctx); if (r.weight) s.style.fontWeight = r.weight; if (r.role) textStyle(s, r.role, ctx, r); e.appendChild(s) }
+    else e.textContent = n.time ? fmtTime(n.time) : n.text
+    const lines = n.lines ?? 1
+    if (lines === 1) e.classList.add('l1'); else { e.classList.add('lc'); e.style.webkitLineClamp = lines }
+    if (n.align) e.style.textAlign = n.align
+    return e
+  },
+
+  icon(n, ctx) { const e = el('div', 'icw'); e.appendChild(iconEl(n.name, (n.size || 14) * ctx.scale, paint(n.color || 'text2', ctx))); if (n.circle) { e.classList.add('icc'); e.style.background = paint((n.circle === true ? n.color || 'accent' : n.circle) + '/0.16', ctx, 'fill'); const d = ((n.size || 14) + 12) * ctx.scale; e.style.width = e.style.height = d + 'px' } return e },
+
+  chip(n, ctx) {
+    const e = el('div', 'chip')
+    const col = n.color || 'accent'
+    e.style.background = paint(col + '/0.14', ctx, 'fill'); e.style.color = paint(col, ctx)
+    textStyle(e, 'caption', ctx, { color: col, weight: 650 })
+    if (n.icon) e.appendChild(iconEl(n.icon, 11 * ctx.scale, paint(col, ctx)))
+    const t = el('span'); t.textContent = n.text; e.appendChild(t)
+    return e
+  },
+
+  // A proportion bar: segments + an optional legend whose items drop (last first) when they don't fit.
+  bar(n, ctx) {
+    const e = el('div', 'col'); e.style.gap = 7 + 'px'
+    const track = el('div', 'segbar'); track.style.height = (n.thick || 6) + 'px'; track.style.background = paint('fill', ctx, 'fill')
+    const total = n.total || n.segments.reduce((a, s) => a + s.value, 0) || 1
+    for (const [i, s] of n.segments.entries()) { const seg = el('div'); if (ctx.T.tinted) seg.style.opacity = [1, 0.55, 0.3, 0.2][i] ?? 0.2; seg.style.flex = `${s.value / total} 0 0`; seg.style.background = paint(s.color, s.tint === 'accent' ? { ...ctx, tint: true } : ctx, 'fill'); if (s.value) track.appendChild(seg) }
+    if (n.segments.reduce((a, s) => a + s.value, 0) < total) { const rest = el('div'); rest.style.flex = '1 0 0'; track.appendChild(rest) }
+    e.appendChild(track)
+    if (n.legend) {
+      const lg = el('div', 'legend'); lg.dataset.pri = (n.priority ?? 2) + 0.5; lg.style.gap = (n.legend === 'stack' ? 3 : 10) + 'px'; if (n.legend === 'stack') lg.style.flexDirection = 'column'
+      n.segments.forEach((s, i) => {
+        const it = el('div', 'lgi'); it.dataset.pri = (n.priority ?? 2) - i * 0.01
+        const dot = el('i'); dot.style.background = paint(s.color, ctx, 'fill'); it.appendChild(dot)
+        const v = el('b'); v.textContent = s.value; textStyle(v, 'caption', ctx, { color: 'text', weight: 700 }); it.appendChild(v)
+        const l = el('span'); l.textContent = s.label; textStyle(l, 'caption', ctx); it.appendChild(l)
+        lg.appendChild(it)
+      })
+      e.appendChild(lg)
+    }
+    return e
+  },
+
+  gauge(n, ctx) {
+    const size = (n.size || 54) * ctx.scale, sw = (n.stroke || 6) * ctx.scale, r = (size - sw) / 2, C = 2 * Math.PI * r
+    const v = Math.max(0, Math.min(1, n.value))
+    const e = el('div', 'gauge'); e.style.width = e.style.height = size + 'px'
+    const s = svgEl('svg', { width: size, height: size, viewBox: `0 0 ${size} ${size}` })
+    const ac = n.tint === 'accent' || !ctx.T.tinted ? { ...ctx, tint: true } : ctx
+    s.appendChild(svgEl('circle', { cx: size / 2, cy: size / 2, r, fill: 'none', stroke: paint('fill', ctx, 'fill').replace(/[\d.]+\)$/, ctx.T.tinted ? '0.25)' : '0.1)'), 'stroke-width': sw }))
+    s.appendChild(svgEl('circle', { cx: size / 2, cy: size / 2, r, fill: 'none', stroke: paint(n.color || 'accent', ac), 'stroke-width': sw, 'stroke-linecap': 'round', 'stroke-dasharray': `${C * v} ${C}`, transform: `rotate(-90 ${size / 2} ${size / 2})` }))
+    e.appendChild(s)
+    const mid = el('div', 'gmid')
+    if (n.icon) mid.appendChild(iconEl(n.icon, size * 0.26, paint(n.color || 'accent', ac)))
+    if (n.text) { const t = el('div'); t.textContent = n.text; textStyle(t, 'headline', ctx, { size: size * 0.27 / ctx.scale, weight: 700 }); t.style.fontVariantNumeric = 'tabular-nums'; mid.appendChild(t) }
+    if (n.sub) { const t = el('div'); t.textContent = n.sub; textStyle(t, 'caption', ctx, { size: Math.max(8, size * 0.15 / ctx.scale) }); mid.appendChild(t) }
+    e.appendChild(mid)
+    return e
+  },
+
+  // Charts from DATA: the renderer owns scales, spacing and rounding, so an agent never computes geometry.
+  chart(n, ctx) {
+    const e = el('div', 'chart'); e.style.height = (n.h || 44) * ctx.scale + 'px'
+    if (n.grow) e.style.height = 'auto'
+    DEFER.push(() => {
+      const W = e.clientWidth, labelH = n.labels ? 13 * ctx.scale : 0, H = e.clientHeight - labelH
+      if (W <= 0 || H <= 0) return
+      const s = svgEl('svg', { width: W, height: H + labelH }); const defs = svgEl('defs'); s.appendChild(defs)
+      const vals = n.values, max = Math.max(...vals, n.goal || 0) || 1, ac = { ...ctx, tint: true }
+      if (n.kind === 'bars') {
+        const gap = Math.max(2, W / vals.length * 0.28), bw = (W - gap * (vals.length - 1)) / vals.length
+        vals.forEach((v, i) => {
+          const h = Math.max(2, (v / max) * H), x = i * (bw + gap)
+          const hi = n.highlight === 'last' ? i === vals.length - 1 : n.highlight === i
+          s.appendChild(svgEl('rect', { x, y: H - h, width: bw, height: h, rx: Math.min(bw / 2, 3), fill: hi || !n.highlight ? paint(n.color || 'accent', ac, 'fill') : paint((n.color || 'accent') + '/0.35', ac, 'fill') }))
+        })
+      } else {
+        const pts = vals.map((v, i) => [(i / (vals.length - 1)) * W, H - (v / max) * (H - 3) - 1.5])
+        const d = pts.map((p, i) => (i ? 'L' : 'M') + p[0].toFixed(1) + ' ' + p[1].toFixed(1)).join(' ')
+        if (n.kind === 'area') {
+          s.appendChild(svgEl('path', { d: d + ` L${W} ${H} L0 ${H} Z`, fill: fillOf({ linear: [0, 0, 0, H], stops: [[0, (n.color || 'accent') + '/0.45'], [1, (n.color || 'accent') + '/0.02']] }, ac, defs, 'fill') }))
+        }
+        s.appendChild(svgEl('path', { d, fill: 'none', stroke: paint(n.color || 'accent', ac), 'stroke-width': 2 * ctx.scale, 'stroke-linejoin': 'round', 'stroke-linecap': 'round' }))
+        const last = pts[pts.length - 1]
+        s.appendChild(svgEl('circle', { cx: last[0] - 1, cy: last[1], r: 3 * ctx.scale, fill: paint(n.color || 'accent', ac) }))
+      }
+      if (n.goal) s.appendChild(svgEl('line', { x1: 0, x2: W, y1: H - (n.goal / max) * H, y2: H - (n.goal / max) * H, stroke: paint('text3', ctx), 'stroke-dasharray': '3 3' }))
+      if (n.labels) n.labels.forEach((l, i) => { const t = svgEl('text', { x: n.kind === 'bars' ? (i + 0.5) * (W / n.labels.length) : (i / (n.labels.length - 1)) * W, y: H + labelH - 1, 'text-anchor': n.kind === 'bars' ? 'middle' : i === 0 ? 'start' : i === n.labels.length - 1 ? 'end' : 'middle', 'font-size': 9 * ctx.scale, fill: paint('text3', ctx), 'font-family': 'var(--font)', 'font-weight': 600 }); t.textContent = l; s.appendChild(t) })
+      e.appendChild(s)
+    })
+    return e
+  },
+
+  draw(n, ctx) {
+    const e = el('div', 'draw')
+    if (n.h) e.style.height = n.h * ctx.scale + 'px'
+    else if (!n.grow && !n.fill) e.style.aspectRatio = `${n.view[0]} / ${n.view[1]}`
+    if (n.fill) e.classList.add('fillbg')
+    const o = n.origin || [0, 0]
+    const s = svgEl('svg', { viewBox: `${o[0]} ${o[1]} ${n.view[0]} ${n.view[1]}`, preserveAspectRatio: { contain: 'xMidYMid meet', cover: 'xMidYMid slice', stretch: 'none' }[n.fit || 'contain'], width: '100%', height: '100%' })
+    const defs = svgEl('defs'); s.appendChild(defs)
+    drawOps(n.ops, s, n.keep && !ctx.T.tinted ? ctx : ctx, defs)
+    e.appendChild(s)
+    if (n.label) e.setAttribute('role', 'img')
+    return e
+  },
+  image(n, ctx) { const e = el('img', 'img'); e.src = (window.W3_BASE || '') + String(n.src).replace(/^\//, ''); e.alt = n.label || ''; e.style.objectFit = n.fit || 'cover'; e.style.width = '100%'; e.style.minHeight = '0'; return e },
+  svg(n, ctx) { n._converted ??= svgToDraw(n.svg); return NODES.draw({ ...n, ...n._converted, type: 'draw' }, ctx) },
+
+  // Rows of things: lead (icon / tag / avatar / time), title + sub, trailing value / chip / button.
+  list(n, ctx) {
+    const e = el('div', 'list'); e.style.gap = (n.gap ?? 0) + 'px'
+    const rows = n.rows || []
+    rows.forEach((r, i) => {
+      const row = el('div', 'lrow'); row.style.padding = `${(n.dense ? 4 : 6) * ctx.scale}px 0`
+      if (n.dividers !== false && i) row.style.borderTop = `1px solid ${paint('sep', ctx)}`
+      row.dataset.pri = (n.priority ?? 5) + (rows.length - i) * 0.001 - (i === 0 ? -100 : 0)
+      if (r.lead) {
+        const L = r.lead
+        if (L.icon) row.appendChild(NODES.icon({ name: L.icon, color: L.color || 'accent', size: 13, circle: true }, L.tint ? { ...ctx, tint: true } : ctx))
+        else if (L.time) { const t = el('div', 'ltime'); t.textContent = L.time; textStyle(t, 'mono', ctx, { color: L.color || 'text' }); row.appendChild(t) }
+        else if (L.avatar) { const a = el('div', 'avatar'); const col = L.color || 'accent'; a.style.background = paint(col + '/0.18', ctx, 'fill'); textStyle(a, 'caption', ctx, { color: col, weight: 700 }); a.textContent = L.avatar; const d = 26 * ctx.scale; a.style.width = a.style.height = d + 'px'; row.appendChild(a) }
+        else if (L.dot) { const d = el('i', 'ldot'); d.style.background = paint(L.dot, ctx, 'fill'); row.appendChild(d) }
+      }
+      const mid = el('div', 'lmid')
+      const t = el('div', 'tx'); textStyle(t, 'body', ctx, { weight: 500 })
+      if (r.tag) { const tg = el('span', 'ltag'); tg.textContent = r.tag + ' '; tg.style.color = paint('text3', ctx); tg.style.fontVariantNumeric = 'tabular-nums'; t.appendChild(tg) }
+      t.appendChild(document.createTextNode(r.title))
+      const lines = n.lines || 1
+      if (lines === 1) t.classList.add('l1'); else { t.classList.add('lc'); t.style.webkitLineClamp = lines }
+      mid.appendChild(t)
+      if (r.sub && n.subs !== false) { const sb = el('div', 'tx l1'); textStyle(sb, 'caption', ctx, { color: r.subColor || 'text2' }); sb.textContent = r.sub; mid.appendChild(sb) }
+      row.appendChild(mid)
+      if (r.value) { const v = el('div', 'lval'); textStyle(v, 'headline', ctx, { color: r.valueColor || 'text', weight: 600 }); v.style.fontVariantNumeric = 'tabular-nums'; if (r.valueIcon) v.appendChild(iconEl(r.valueIcon, 11 * ctx.scale, paint('text3', ctx))); v.appendChild(document.createTextNode(r.value)); row.appendChild(v) }
+      if (r.chip) row.appendChild(NODES.chip(r.chip, ctx))
+      if (r.button) { const b = NODES.button({ ...r.button, compact: true }, ctx); tap(b, r.button); row.appendChild(b) }
+      if (r.href) tap(row, r)
+      e.appendChild(row)
+    })
+    if (n.more) { const m = el('div', 'tx l1 more'); textStyle(m, 'caption', ctx, { color: 'text3' }); m.dataset.more = n.more; m.dataset.total = n.total ?? rows.length; e.appendChild(m) }
+    return e
+  },
+
+  button(n, ctx) {
+    const e = el('div', 'btn' + (n.compact ? ' compact' : ''))
+    const style = n.style || 'tint', ac = { ...ctx, tint: true }
+    e.style.background = style === 'fill' ? paint('accent', ac, 'fill') : style === 'plain' ? 'transparent' : paint('accent/0.14', ac, 'fill')
+    const fg = style === 'fill' ? (ctx.T.tinted ? ctx.T.onAccent : ctx.T.onAccent) : paint('accent', ac)
+    if (n.icon) e.appendChild(iconEl(n.icon, 11 * ctx.scale, fg))
+    if (n.title) { const t = el('span', 'btxt'); t.textContent = n.title; textStyle(t, 'caption', ctx, { weight: 650 }); t.style.color = fg; e.appendChild(t) }
+    if (!n.compact) tap(e, n)
+    return e
+  },
+  toggle(n, ctx) {
+    const e = el('div', 'toggle')
+    const box = el('div', 'tbox' + (n.on ? ' on' : '')); box.style.borderColor = paint(n.on ? 'accent' : 'text3', { ...ctx, tint: true }); if (n.on) { box.style.background = paint('accent', { ...ctx, tint: true }, 'fill'); box.appendChild(iconEl('check', 11 * ctx.scale, ctx.T.onAccent)) }
+    e.appendChild(box)
+    const t = el('div', 'tx l1'); textStyle(t, 'body', ctx, { color: n.on ? 'text2' : 'text' }); t.textContent = n.title; if (n.on) t.style.textDecoration = 'line-through'; e.appendChild(t)
+    tap(e, n)
+    return e
+  },
+}
+
+/* ---------- sizes and the widget frame ---------- */
+const SIZES = {
+  ios: [['small', 170, 170], ['medium', 364, 170], ['large', 364, 382], ['xlarge', 768, 382]],
+  android: [['2×1', 172, 84], ['2×2', 172, 172], ['4×1', 356, 84], ['4×2', 356, 172], ['2×4', 172, 356], ['4×4', 356, 356]],
+}
+/** Which layout a size uses: the document's own for that class, else the nearest it has. */
+function sizeClass(w, h) {
+  if (h < 120) return 'slim'
+  if (h <= 200) return w < 250 ? 'small' : 'medium'
+  if (w < 250) return 'tall'
+  return w > 600 ? 'xlarge' : 'large'
+}
+const CHAIN = { slim: ['slim', 'small', 'medium'], small: ['small', 'medium'], medium: ['medium', 'small'], tall: ['tall', 'large', 'small'], large: ['large', 'medium'], xlarge: ['xlarge', 'large', 'medium'] }
+function pickLayout(doc, w, h) {
+  const cls = sizeClass(w, h)
+  for (const k of CHAIN[cls]) if (doc.layouts?.[k]) return { cls, used: k, layout: doc.layouts[k] }
+  return { cls, used: 'body', layout: doc.body }
+}
+
+// Overflow = content past the edges, plus any heading/number that had to be cut with "…" (body text may be cut).
+function overflowAmount(root) {
+  let cut = 0
+  for (const t of root.querySelectorAll('.nt.l1')) if (t.offsetParent !== null && t.scrollWidth > t.clientWidth + 1) cut += t.scrollWidth - t.clientWidth
+  return Math.max(0, root.scrollHeight - root.clientHeight) + Math.max(0, root.scrollWidth - root.clientWidth) + cut
+}
+
+/** Drop the least important node whose removal actually helps, until everything fits. */
+function fit(root) {
+  const dropped = []
+  for (let guard = 0; guard < 60 && overflowAmount(root) > 1; guard++) {
+    const cands = [...root.querySelectorAll('[data-pri]')].filter((x) => !x.classList.contains('dropped') && x.offsetParent !== null)
+      .map((x, i) => ({ x, p: parseFloat(x.dataset.pri), i })).sort((a, b) => a.p - b.p || b.i - a.i)
+    const before = overflowAmount(root)
+    let done = false
+    for (const c of cands) {
+      c.x.classList.add('dropped')
+      if (overflowAmount(root) < before) { dropped.push(c.x); done = true; break }
+      c.x.classList.remove('dropped')
+    }
+    if (!done) break
+  }
+  for (const m of root.querySelectorAll('[data-more]')) {
+    const list = m.parentElement, shown = [...list.querySelectorAll('.lrow')].filter((r) => !r.classList.contains('dropped')).length
+    const hidden = parseInt(m.dataset.total) - shown
+    m.textContent = hidden > 0 ? m.dataset.more.replace('{n}', hidden) : ''
+    if (hidden <= 0) m.remove()
+    else if (overflowAmount(root) > 1) { m.remove() }
+  }
+  return dropped
+}
+
+/** One widget at one size, mounted into [host]. */
+function renderWidget(doc, host, { platform, look, w, h, name, scale = 1, xray = false, lock = null }) {
+  const T = makeTheme(doc, lock ? 'vibrant' : look, platform)
+  const frame = el('div', `widget ${platform} ${look}${lock ? ' lock ' + lock : ''}`)
+  frame.style.width = w + 'px'; frame.style.height = h + 'px'
+  frame.style.background = T.bgCss
+  if (!lock) frame.style.color = T.text
+  const pick = lock ? { cls: lock, used: lock, layout: doc.lock?.[lock] } : pickLayout(doc, w, h)
+  const pad = lock || pick.layout?.bleed ? 0 : platform === 'ios' ? (w > 300 && h > 300 ? 16 : 15) : 14
+  const root = el('div', 'wroot'); root.style.padding = pad + 'px'
+  frame.appendChild(root)
+  const ctx = { T, w: w - pad * 2, h: h - pad * 2, scale, platform, look }
+  DEFER.length = 0
+  const inner = node(pick.layout, ctx)
+  if (inner) { inner.classList.add('rootnode'); root.appendChild(inner) }
+  if (doc.href && !lock) tap(frame, { href: doc.href })
+  if (xray) frame.classList.add('xray')
+  host.appendChild(frame)
+  const dropped = fit(root)
+  for (const f of DEFER.splice(0)) f()
+  return { frame, dropped, pick }
+}
+
+window.W3 = { renderWidget, SIZES, ICONS, svgToDraw, makeTheme, contrast }
