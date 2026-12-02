@@ -26,7 +26,8 @@ const state = join(dir, "state"), home = join(dir, "home"), work = join(dir, "wo
 for (const d of [state, home, work, stub]) mkdirSync(d, { recursive: true, mode: 0o700 })
 
 const PN = "106540352242922", TOKEN = "e2e-token", SECRET = "e2e-app-secret", VERIFY = "e2e-verify", CUST = "16505551234", AGENT = "00000000-0000-4000-8000-0000000000a1"
-const fake = new FakeGraph({ phoneNumberId: PN, accessToken: TOKEN, displayPhoneNumber: "15550783881", verifiedName: "E2E Shop", wabaId: "WABA1" })
+const fake = new FakeGraph({ phoneNumberId: PN, accessToken: TOKEN, displayPhoneNumber: "15550783881", verifiedName: "E2E Shop", wabaId: "WABA1",
+  templates: [{ name: "order_update", language: "en_US", status: "APPROVED", category: "UTILITY", components: [{ type: "BODY", text: "Hi {{1}}, your order {{2}} has shipped." }] } as any] })
 const graphUrl = fake.start()
 
 let broker: ReturnType<typeof Bun.spawn> | undefined
@@ -164,6 +165,18 @@ try {
   const edit = await api("POST", `/channels/rooms/${roomId}/send`, { edit: { message: sentId, text: "changed" } })
   step("edit refused (unsupported)", edit.status >= 400, edit)
 
+  // 10b. The window is shown with the room's messages (open: she wrote minutes ago).
+  const winOpen = (await api("GET", `/channels/rooms/${roomId}/messages`)).json?.window
+  step("messages response carries the open window", typeof winOpen?.open_until === "string" && Date.parse(winOpen.open_until) > Date.now() + 23 * 3600e3, winOpen)
+
+  // 10c. Meta accepts a send, then reports it failed (async): the message turns failed.
+  const willFail = await api("POST", `/channels/rooms/${roomId}/send`, { text: "This one will bounce." })
+  const failWamid = fake.sentIds.at(-1)!
+  await deliver(fake.status(failWamid, CUST, "failed", [{ code: 131026, title: "Message undeliverable" }]))
+  const afterFail: any[] = (await api("GET", `/channels/rooms/${roomId}/messages`)).json?.messages ?? []
+  const bounced = afterFail.find((m) => m.id === willFail.json?.message?.id)
+  step("an async 'failed' status turns the sent message failed, with the reason", bounced?.state === "failed" && /deliver/i.test(String(bounced?.error ?? "")), bounced)
+
   // 11. A status webhook for our message is accepted without breaking anything.
   step("status webhook accepted", (await deliver(fake.status("wamid.FAKE1", CUST, "read"))) === 200)
 
@@ -173,6 +186,13 @@ try {
   step("a send Meta refuses with 131047 comes back as window_closed", late.status >= 400 && JSON.stringify(late.json).includes("window_closed"), late)
   const late2 = await api("POST", `/channels/rooms/${roomId}/send`, { text: "And again" })
   step("…and the next one is refused before reaching Meta", late2.status >= 400 && fake.sent().at(-1)?.text?.body !== "And again", late2)
+
+  // 12b. Templates: listed for the composer, and one goes out after the window closed.
+  const tpl = await api("GET", `/channels/accounts/${acc}/templates`)
+  step("approved templates listed with their parameter count", JSON.stringify(tpl.json?.templates) === JSON.stringify([{ name: "order_update", language: "en_US", category: "UTILITY", params: 2 }]), tpl)
+  const viaTpl = await api("POST", `/channels/rooms/${roomId}/send`, { template: { name: "order_update", language: "en_US", params: ["Sheena", "#42"] } })
+  const lastTpl = fake.sent().at(-1)
+  step("a template goes out after the window closed", viaTpl.status < 300 && lastTpl?.type === "template" && lastTpl?.to === CUST && lastTpl?.template?.name === "order_update" && JSON.stringify(lastTpl?.template?.components?.[0]?.parameters) === JSON.stringify([{ type: "text", text: "Sheena" }, { type: "text", text: "#42" }]), { viaTpl, lastTpl })
 
   // 13. "Anyone who writes in": a second customer knocks after the room exists.
   const C2 = "16505559876"

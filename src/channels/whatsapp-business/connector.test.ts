@@ -68,10 +68,14 @@ describe("connect", () => {
     const c2 = new WhatsAppBusinessConnector({ graphBaseUrl: fake.baseUrl })
     await c2.openAccount(acc)
     expect(c2.setupInfo(acc.id)).toEqual({ callback_url: undefined, verify_token: info.verify_token, fields: ["messages"] })
+    // The broker's webhook_url (contract v2) wins over our own guess.
+    await c2.closeAccount(acc.id)
+    await c2.openAccount({ ...acc, webhook_url: "https://h-live.relay.supermux.dev/channels/hooks/whatsapp_business/" + acc.id })
+    expect(c2.setupInfo(acc.id)!.callback_url).toBe("https://h-live.relay.supermux.dev/channels/hooks/whatsapp_business/" + acc.id)
   })
   test("capabilities: no edit, no delete, react, 24 h window, no groups or mentions", () => {
     const caps = new WhatsAppBusinessConnector().capabilities("a")
-    expect(caps).toMatchObject({ edit: { supported: false }, delete: { supported: false }, react: true, groups: false, mentions: false, reply_window_sec: 86400 })
+    expect(caps).toMatchObject({ edit: { supported: false }, delete: { supported: false }, react: true, groups: false, mentions: false, reply_window_sec: 86400, paid: true, templates: true })
   })
 })
 

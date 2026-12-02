@@ -62,23 +62,12 @@ export const CAPABILITIES: ConnectorCapabilities = {
   read_receipts: true,
   send_rate: null,
   instant: true,
+  paid: true,
+  templates: true,
 }
 
-/** Template send, until the contract carries it on ConnectorSend (asked of Core). */
-export interface TemplateRequest { name: string; language: string; params?: string[] }
-
-/** A delivery update for one of our sends (Meta reports failures asynchronously). */
-export interface DeliveryEvent {
-  type: "delivery"
-  account: string
-  chat: string
-  ext_id: string
-  state: "sent" | "delivered" | "read" | "failed"
-  at: string
-  error?: { code: "window_closed" | "rate_limited" | "service_error" | "logged_out" | "not_found"; message: string }
-}
-
-export type WabConnectorEvent = ConnectorEvent | DeliveryEvent
+/** A delivery update for one of our sends (contract v2; Meta reports failures asynchronously). */
+export type DeliveryEvent = Extract<ConnectorEvent, { type: "delivery" }>
 
 interface Served {
   acc: ConnectorAccount
@@ -133,7 +122,7 @@ export class WhatsAppBusinessConnector implements Connector {
   /** Narrows a registry entry to this connector (main.ts wires the webhook and public origin with it). */
   static is(c: unknown): c is WhatsAppBusinessConnector { return c instanceof WhatsAppBusinessConnector }
   private readonly accounts = new Map<string, Served>()
-  private readonly handlers: Array<(ev: WabConnectorEvent) => void> = []
+  private readonly handlers: Array<(ev: ConnectorEvent) => void> = []
   private readonly now: () => number
 
   constructor(private opts: WhatsAppBusinessConnectorOpts = {}) {
@@ -148,10 +137,9 @@ export class WhatsAppBusinessConnector implements Connector {
   async start(): Promise<void> {}
   async stop(): Promise<void> { for (const id of [...this.accounts.keys()]) await this.closeAccount(id) }
 
-  /** `delivery` events are emitted too; the contract adds them (asked of Core), until then handlers may ignore them. */
-  on(_event: "event", handler: (ev: ConnectorEvent) => void): void { this.handlers.push(handler as (ev: WabConnectorEvent) => void) }
+  on(_event: "event", handler: (ev: ConnectorEvent) => void): void { this.handlers.push(handler) }
 
-  private emit(ev: WabConnectorEvent): void {
+  private emit(ev: ConnectorEvent): void {
     for (const h of this.handlers) {
       try { h(ev) } catch (err: any) { log.error("handler_threw", { err: err?.message ?? String(err) }) }
     }
@@ -240,7 +228,8 @@ export class WhatsAppBusinessConnector implements Connector {
     const s = this.accounts.get(account)
     if (!s) return undefined
     const origin = this.opts.publicOrigin?.()
-    return { callback_url: origin ? channelsHookUrl(origin, this.service, account) : undefined, verify_token: s.verifyToken, fields: ["messages"] }
+    const callback = s.acc.webhook_url ?? (origin ? channelsHookUrl(origin, this.service, account) : undefined)
+    return { callback_url: callback, verify_token: s.verifyToken, fields: ["messages"] }
   }
 
   /** The window for one customer, for the composer ("closes in 3 h") and the room's `window`. */
@@ -251,7 +240,7 @@ export class WhatsAppBusinessConnector implements Connector {
 
   // ── outbound ────────────────────────────────────────────────────────────
 
-  async send(req: ConnectorSend & { template?: TemplateRequest }): Promise<ConnectorResult<{ ext_id: string; at: string }>> {
+  async send(req: ConnectorSend): Promise<ConnectorResult<{ ext_id: string; at: string }>> {
     const s = this.accounts.get(req.account)
     if (!s) return { ok: false, code: "logged_out", message: "this WhatsApp Business account is not connected" }
     const to = req.chat
