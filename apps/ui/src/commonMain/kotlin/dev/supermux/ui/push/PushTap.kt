@@ -62,6 +62,6 @@ fun pushOpenPlace(open: String?): SettingsPlace? {
     val path = open?.trim()?.substringBefore('?') ?: return null
     val prefix = "/settings/channels/" // platform-ok: url
     if (!path.startsWith(prefix)) return null
-    val sub = path.removePrefix(prefix).trimEnd('/').takeIf { it.isNotEmpty() && '/' !in it } ?: return null
+    val sub = path.removePrefix(prefix).trimEnd('/').takeIf { it.isNotEmpty() && '/' !in it } ?: return null // platform-ok: url (an app route from the push's 'open')
     return settingsSubOrNull(SettingsSection.Channels, sub)?.let { SettingsPlace(SettingsSection.Channels, it) }
 }
