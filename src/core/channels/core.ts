@@ -950,9 +950,13 @@ export class ChannelsCore {
       ...(typeof patch.label === "string" && patch.label.trim() ? { label: patch.label.trim() } : {}),
       ...(typeof patch.read_receipts === "boolean" ? { read_receipts: patch.read_receipts } : {}),
       ...(typeof patch.sign_replies === "boolean" ? { sign_replies: patch.sign_replies } : {}),
+      ...(patch.scope === "private" || patch.scope === "team" ? { scope: patch.scope } : {}),
       // Only a linked number can be the owner's own identity; a bot, a business number or a mailbox alias never is.
       ...(typeof patch.own_identity === "boolean" && (a.how === "linked_number" || a.how === "loopback") ? { own_identity: patch.own_identity } : {}),
     }, by)
+    if ((patch.scope === "private" || patch.scope === "team") && patch.scope !== a.scope) {
+      for (const r of this.store.rooms({ account: id })) { this.store.updateRoom(r.id, { scope: patch.scope }, by); this.broadcastRoom(r.id) }
+    }
     const c = this.connectors.get(a.service)
     if (patch.disabled === true && a.status !== "disabled") {
       this.store.updateAccount(id, { status: "disabled", status_detail: null }, by)

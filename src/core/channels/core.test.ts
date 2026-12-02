@@ -366,3 +366,11 @@ describe("contract v2", () => {
     expect(t.core.store.account(account)!.own_identity).toBe(false)
   })
 })
+
+test("account scope: Only me / Team, and its rooms follow", async () => {
+  const t = setup()
+  const { account, room } = await withRoom(t)
+  const r = await t.core.updateAccount(account, { scope: "team" }, OWNER)
+  expect(r.ok && r.value.scope).toBe("team")
+  expect(t.core.store.room(room.id)!.scope).toBe("team")
+})

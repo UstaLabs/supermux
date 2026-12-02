@@ -66,6 +66,7 @@ export interface AccountPatch {
   read_receipts?: boolean
   sign_replies?: boolean
   own_identity?: boolean
+  scope?: "private" | "team"  // Shared with: only me / team (the account's rooms follow)
   disabled?: boolean             // true → status "disabled"; false → reconnect
   secrets?: Record<string, string> // replace a token / app password
 }
