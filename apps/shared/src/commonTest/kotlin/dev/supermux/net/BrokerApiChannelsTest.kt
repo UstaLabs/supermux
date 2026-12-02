@@ -2,8 +2,8 @@ package dev.supermux.net
 
 import dev.supermux.proto.AccountStatus
 import dev.supermux.proto.ChannelService
-import dev.supermux.proto.ConnectBody
-import dev.supermux.proto.ConnectStepKind
+import dev.supermux.proto.CreateAccountBody
+import dev.supermux.proto.LoginBody
 import dev.supermux.proto.NewRoom
 import dev.supermux.proto.RoomKind
 import dev.supermux.proto.RoomLooks
@@ -44,7 +44,10 @@ class BrokerApiChannelsTest {
          "rooms":[{"id":"r_1","handle":"ev","account_id":"a_1","name":"Ev 🏠","kind":"group","chat_ref":"123@g.us","agent":"s1",
           "looks":"mention","summary_at":[],"may":"ask","who":"everyone","people":[],"trigger_word":null,"people_count":5,
           "retention_days":30,"scope":"private","owner":"owner"}],
-         "requests":[],"settings":{"sign_replies":true,"strangers":"ask"}}
+         "requests":[],"drafts":[],"capabilities":{"a_1":{"edit":{"supported":true,"window_sec":900},"delete":{"supported":true,"window_sec":172800},
+          "react":true,"reply":true,"threads":false,"groups":true,"mentions":true,"files":{"kinds":["photo"],"max_bytes":1},"reply_window_sec":null,
+          "read_receipts":true,"send_rate":null,"instant":true}},
+         "services":[{"service":"whatsapp","how":"linked_number","available":false,"why_not":"not available on this computer yet","connect":"qr_or_phone","fields":[],"risk":"bans"}]}
     """.trimIndent()
 
     @Test fun the_snapshot_decodes_with_the_brokers_own_names_and_ignores_new_fields() = runTest {
@@ -60,6 +63,8 @@ class BrokerApiChannelsTest {
         assertEquals(RoomKind.Group, r.kindOf)
         assertEquals(RoomLooks.Mention, r.looksOf)
         assertNull(r.trigger_word)
+        assertEquals(900L, s.capabilities.getValue("a_1").edit.window_sec)
+        assertEquals(false, s.serviceInfo("whatsapp", "linked_number")?.available)
     }
 
     @Test fun an_unknown_value_reads_as_unknown_not_a_failed_snapshot() = runTest {
@@ -77,40 +82,57 @@ class BrokerApiChannelsTest {
         assertEquals("""{"looks":"schedule","summary_at":["18:00"]}""", req.bodyText())
     }
 
-    @Test fun picked_chats_become_rooms_with_their_agent() = runTest {
+    @Test fun a_picked_chat_becomes_a_room_with_its_agent() = runTest {
         val sink = mutableListOf<HttpRequestData>()
-        api(snapshot, sink = sink).addChannelRooms("a_1", listOf(NewRoom("123@g.us", "s1", "Ev 🏠", "group")))
-        assertEquals("/channels/accounts/a_1/rooms", sink.single().url.encodedPath)
-        assertTrue(sink.single().bodyText().contains(""""rooms":[{"chat_ref":"123@g.us","agent":"s1","name":"Ev 🏠","kind":"group"}]"""))
+        api("""{"room":{}}""", sink = sink).addChannelRoom(NewRoom("123@g.us", "s1", "Ev 🏠", "group", 5, account_id = "a_1"))
+        assertEquals("/channels/rooms", sink.single().url.encodedPath)
+        assertEquals(HttpMethod.Post, sink.single().method)
+        assertEquals("""{"chat_ref":"123@g.us","agent":"s1","name":"Ev 🏠","kind":"group","people_count":5,"account_id":"a_1"}""", sink.single().bodyText())
+    }
+
+    @Test fun the_room_picker_reads_chats_with_the_room_they_already_are() = runTest {
+        val sink = mutableListOf<HttpRequestData>()
+        val chats = api("""{"chats":[{"chat_ref":"1@g.us","name":"Ev","kind":"group","people_count":5,"last_activity":null,"room_id":"r_1"}]}""", sink = sink)
+            .channelChats("a_1")
+        assertEquals("/channels/accounts/a_1/chats", sink.single().url.encodedPath)
+        assertEquals("r_1", chats.single().room_id)
     }
 
     @Test fun requests_are_approved_and_ignored_by_their_own_paths() = runTest {
         val sink = mutableListOf<HttpRequestData>()
-        val a = api(snapshot, sink = sink)
+        val a = api("""{"request":{},"room":{}}""", sink = sink)
         a.approveChannelRequest("q_1")
         a.ignoreChannelRequest("q_2")
         assertEquals(listOf("/channels/requests/q_1/approve", "/channels/requests/q_2/ignore"), sink.map { it.url.encodedPath })
         assertTrue(sink.all { it.method == HttpMethod.Post })
     }
 
-    @Test fun a_connect_attempt_starts_and_reads_its_step() = runTest {
+    @Test fun connecting_makes_the_account_then_logs_it_in() = runTest {
         val sink = mutableListOf<HttpRequestData>()
-        val at = api("""{"id":"c_1","account_id":"a_9","step":"qr","qr":"2@abc","expires_at":"2026-12-02T08:00:20Z"}""", sink = sink)
-            .startChannelConnect(ConnectBody("whatsapp", "linked_number", "qr", fields = mapOf("own_identity" to "false")))
-        assertEquals("/channels/connect", sink.single().url.encodedPath)
-        assertTrue(sink.single().bodyText().contains(""""method":"qr""""))
-        assertEquals(ConnectStepKind.Qr, at.stepOf)
-        assertEquals("2@abc", at.qr)
+        val acc = api("""{"account":{"id":"a_9","service":"telegram","how":"bot","label":"Bot","status":"connecting"}}""", sink = sink)
+            .createChannelAccount(CreateAccountBody("telegram", "bot", "Bot", secrets = mapOf("token" to "7712:AAH")))
+        assertEquals("a_9", acc.id)
+        assertEquals("/channels/accounts", sink.single().url.encodedPath)
+        assertTrue(sink.single().bodyText().contains(""""secrets":{"token":"7712:AAH"}"""))
+        sink.clear()
+        api("""{"ok":true}""", HttpStatusCode.Accepted, sink).loginChannelAccount("a_9", LoginBody("phone", "+62812345678"))
+        assertEquals("/channels/accounts/a_9/login", sink.single().url.encodedPath)
+        assertEquals("""{"method":"phone","phone":"+62812345678"}""", sink.single().bodyText())
+    }
+
+    @Test fun a_login_frame_decodes() {
+        val f = kotlinx.serialization.json.Json { ignoreUnknownKeys = true; classDiscriminator = "type" }
+            .decodeFromString<dev.supermux.proto.ServerFrame>("""{"type":"channels_login","account":"a_9","step":"qr","qr":"2@x","expires_at":"2026-12-02T08:00:20Z"}""")
+        assertEquals(dev.supermux.proto.ServerFrame.ChannelsLogin("a_9", "qr", qr = "2@x", expires_at = "2026-12-02T08:00:20Z"), f)
     }
 
     @Test fun a_refusal_carries_the_brokers_words() = runTest {
         val sink = mutableListOf<HttpRequestData>()
         val e = assertFailsWith<ChannelsApiException> {
-            api("""{"error":"That bot token was refused by Telegram."}""", HttpStatusCode.BadRequest, sink).startChannelConnect(
-                ConnectBody("telegram", "bot", "secrets", fields = mapOf("bot_token" to "x")),
-            )
+            api("""{"error":"That bot token was refused by Telegram.","code":"service_error"}""", HttpStatusCode.UnprocessableEntity, sink)
+                .loginChannelAccount("a_9", LoginBody("secrets"))
         }
-        assertEquals(400, e.status)
+        assertEquals(422, e.status)
         assertEquals("That bot token was refused by Telegram.", e.message)
     }
 

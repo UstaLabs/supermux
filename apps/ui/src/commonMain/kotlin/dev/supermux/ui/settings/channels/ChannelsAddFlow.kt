@@ -33,7 +33,6 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -55,7 +54,10 @@ import dev.supermux.proto.AccountPatch
 import dev.supermux.proto.ChannelChatInfo
 import dev.supermux.proto.ChannelsSnapshot
 import dev.supermux.proto.ConnectAttempt
-import dev.supermux.proto.ConnectBody
+import dev.supermux.proto.AccountStatus
+import dev.supermux.proto.CreateAccountBody
+import dev.supermux.proto.LoginBody
+import dev.supermux.proto.ServerFrame
 import dev.supermux.proto.ConnectStepKind
 import dev.supermux.proto.NewRoom
 import dev.supermux.ui.i18n.Plurals
@@ -88,8 +90,7 @@ sealed interface AddStart {
     data class Relink(val accountId: String) : AddStart
 }
 
-/** How often an open connect step asks the broker for the attempt's state (a scan, a fresh QR). */
-private const val CONNECT_POLL_MS = 2_000L
+private fun ServerFrame.ChannelsLogin.stepOf(): ConnectStepKind? = ConnectStepKind.of(step)
 
 /** The flow's state, kept while the page is up (a recreation starts it again: a QR is short-lived anyway). */
 private class AddState(start: AddStart, snap: ChannelsSnapshot?) {
@@ -121,6 +122,8 @@ private class AddState(start: AddStart, snap: ChannelsSnapshot?) {
     var chats by mutableStateOf<List<ChannelChatInfo>?>(null)
     var query by mutableStateOf("")
     var busy by mutableStateOf(false)
+    /** The account this flow made and has not linked yet: Back, a retry or leaving deletes it again. */
+    var created by mutableStateOf(false)
 
     val done: Boolean get() = attempt?.stepOf == ConnectStepKind.Done
 }
@@ -133,14 +136,11 @@ internal fun AddFlowPage(repo: ChannelsRepository, start: AddStart, go: (Channel
     val scope = rememberCoroutineScope()
     val existingAccount = st.existing?.let { id -> snap?.accounts?.firstOrNull { it.id == id } }
 
-    // An attempt left unfinished (the page closed half way) is stopped, so a half-made account does not linger.
-    val attemptNow by rememberUpdatedState(st.attempt)
+    // An account this flow made but never linked (the page closed half way) is deleted, so it does not linger.
     DisposableEffect(st) {
         onDispose {
-            val a = attemptNow
-            if (a != null && a.stepOf != ConnectStepKind.Done && a.stepOf != ConnectStepKind.Failed) {
-                kotlinx.coroutines.MainScope().launch { repo.cancelConnect(a.id) }
-            }
+            val id = st.accountId
+            if (st.created && !st.done && id != null) kotlinx.coroutines.MainScope().launch { repo.disconnect(id) }
         }
     }
     val leave: () -> Unit = {
@@ -167,7 +167,7 @@ internal fun AddFlowPage(repo: ChannelsRepository, start: AddStart, go: (Channel
                 st.way = ways.singleOrNull()
                 st.step = AddStep.How
             }
-            AddStep.How -> HowStep(st, onBack = { st.step = AddStep.Service; st.way = null }, onNext = { st.step = AddStep.Connect })
+            AddStep.How -> HowStep(st, snap, onBack = { st.step = AddStep.Service; st.way = null }, onNext = { st.step = AddStep.Connect })
             AddStep.Connect -> ConnectStep(
                 repo, st,
                 onBack = if (start is AddStart.New) ({ cancelAttempt(scope, repo, st); st.step = AddStep.How }) else null,
@@ -199,16 +199,19 @@ internal fun AddFlowPage(repo: ChannelsRepository, start: AddStart, go: (Channel
                 },
             )
         }
-        ErrorLine(st.error)
+        ErrorLine(st.error, what = if (st.step == AddStep.Connect) Str.ch_connect_failed else Str.ch_failed)
     }
 }
 
+/** Back or a retry: forget the login, and delete the account this flow made if it never linked. */
 private fun cancelAttempt(scope: kotlinx.coroutines.CoroutineScope, repo: ChannelsRepository, st: AddState) {
-    val a = st.attempt ?: return
+    if (st.done) return
     st.attempt = null
-    if (!st.done) {
+    val id = st.accountId
+    if (st.created && id != null) {
+        st.created = false
         st.accountId = st.existing
-        scope.launch { repo.cancelConnect(a.id) }
+        scope.launch { repo.disconnect(id) }
     }
 }
 
@@ -227,7 +230,7 @@ private fun ServiceStep(snap: ChannelsSnapshot?, onPick: (ServiceMark) -> Unit) 
         maxItemsInEachRow = perRow,
     ) {
         for (mark in ADD_GRID) {
-            val later = !mark.connectable()
+            val later = !mark.connectable(snap)
             val n = snap?.countOf(mark) ?: 0
             val shape = RoundedCornerShape(8.dp)
             Column(
@@ -267,7 +270,7 @@ private fun ConnectWay.text(): WayText = when (this) {
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun HowStep(st: AddState, onBack: () -> Unit, onNext: () -> Unit) {
+private fun HowStep(st: AddState, snap: ChannelsSnapshot?, onBack: () -> Unit, onNext: () -> Unit) {
     val c = kitColors()
     val m = kitMetrics()
     val mark = st.mark ?: return
@@ -277,12 +280,13 @@ private fun HowStep(st: AddState, onBack: () -> Unit, onNext: () -> Unit) {
         for (way in ConnectWay.of(mark)) {
             val t = way.text()
             val on = st.way == way
+            val offered = snap.offers(way)
             val shape = RoundedCornerShape(8.dp)
             Row(
                 Modifier.fillMaxWidth().clip(shape).background(if (on) c.flash else Color.Transparent)
                     .border(1.dp, if (on) c.accent else c.line, shape)
-                    .alpha(if (way.later) 0.55f else 1f)
-                    .rowClick(if (way.later) null else ({ st.way = way }), Role.RadioButton, on)
+                    .alpha(if (offered) 1f else 0.55f)
+                    .rowClick(if (offered) ({ st.way = way }) else null, Role.RadioButton, on)
                     .padding(horizontal = 14.dp, vertical = 13.dp)
                     .testTag("channels_how_${way.name.lowercase()}"),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -291,9 +295,10 @@ private fun HowStep(st: AddState, onBack: () -> Unit, onNext: () -> Unit) {
                 Column(Modifier.weight(1f)) {
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), itemVerticalAlignment = Alignment.CenterVertically) {
                         Text(localized(t.title), fontSize = if (m.phone) 14.5.sp else 13.5.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium, color = c.text)
-                        t.tag?.let { Chip(localized(it)) }
+                        (if (!offered && !way.later) localized(Str.ch_later) else t.tag?.let { localized(it) })?.let { Chip(it) }
                     }
                     Text(localized(t.text), fontSize = if (m.phone) 12.5.sp else 12.sp, lineHeight = 17.5.sp, color = c.dim, modifier = Modifier.padding(top = 2.dp))
+                    snap.whyNot(way)?.let { Text(it, fontSize = 12.sp, lineHeight = 17.5.sp, color = c.faint, modifier = Modifier.padding(top = 2.dp)) }
                     t.risk?.let {
                         Row(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             Icon(ChannelGlyphs.Warn, contentDescription = null, tint = c.warn, modifier = Modifier.padding(top = 2.dp).size(14.dp))
@@ -305,7 +310,7 @@ private fun HowStep(st: AddState, onBack: () -> Unit, onNext: () -> Unit) {
         }
     }
     StepNav(onBack) {
-        AccentButton(localized(Str.ch_continue), onNext, Modifier.testTag("channels_add_continue"), enabled = st.way?.later == false)
+        AccentButton(localized(Str.ch_continue), onNext, Modifier.testTag("channels_add_continue"), enabled = st.way?.let { snap.offers(it) } == true)
     }
 }
 
@@ -316,47 +321,89 @@ private fun ConnectStep(repo: ChannelsRepository, st: AddState, onBack: (() -> U
     val way = st.way ?: return
     val scope = rememberCoroutineScope()
 
-    fun absorb(r: ChannelsResult<ConnectAttempt>) {
-        when (r) {
-            is ChannelsResult.Ok -> {
-                st.attempt = r.value
-                r.value.account_id?.let { st.accountId = it }
-                when (r.value.stepOf) {
+    fun failed(message: String?, field: String? = null) {
+        st.attempt = ConnectAttempt(st.accountId ?: "local", st.accountId, ConnectStepKind.Failed.wire, error = message, field = field)
+        st.error = if (field == null) message else null
+    }
+
+    // The login's progress: the broker's channels_login frames for this account (a QR, a code, done, failed).
+    LaunchedEffect(repo) {
+        repo.frames.collect { f ->
+            if (f is ServerFrame.ChannelsLogin && f.account == st.accountId) {
+                st.attempt = ConnectAttempt(f.account, f.account, f.step, f.qr, f.code, f.expires_at, f.address_masked, f.error)
+                when (f.stepOf()) {
                     ConnectStepKind.Done -> {
-                        st.connectedAs = r.value.address_masked ?: st.connectedAs
+                        st.connectedAs = f.address_masked ?: st.connectedAs
                         st.error = null
                     }
-                    ConnectStepKind.Failed -> st.error = if (r.value.field == null) r.value.error else null
+                    ConnectStepKind.Failed -> st.error = f.error
                     else -> st.error = null
                 }
             }
-            is ChannelsResult.Failed -> st.error = r.message
+        }
+    }
+    // And the account itself, in case a frame was missed: connected is done, an error is a failure.
+    val load by repo.load.collectAsState()
+    val account = st.accountId?.let { id -> (load as? ChannelsLoad.Ready)?.snapshot?.accounts?.firstOrNull { it.id == id } }
+    LaunchedEffect(account?.status, st.attempt?.step) {
+        val a = account ?: return@LaunchedEffect
+        val waiting = st.attempt?.stepOf.let { it == ConnectStepKind.Working || it == ConnectStepKind.Qr || it == ConnectStepKind.PairCode }
+        if (!waiting) return@LaunchedEffect
+        when (a.statusKind) {
+            AccountStatus.Connected -> {
+                st.attempt = ConnectAttempt(a.id, a.id, ConnectStepKind.Done.wire, address_masked = a.address_masked)
+                st.connectedAs = a.address_masked
+                st.error = null
+            }
+            AccountStatus.Error, AccountStatus.LoggedOut -> if (st.attempt?.stepOf == ConnectStepKind.Working) failed(a.status_detail ?: a.statusWord())
+            else -> Unit
         }
     }
 
-    fun body(method: String): ConnectBody {
-        val fields = connectFields(way, st.form).toMutableMap()
-        if (way == ConnectWay.WhatsAppLinked) fields[ConnectField.OWN_IDENTITY] = st.ownNumber.toString()
+    /** The account to log in: the one being re-linked, the one this flow already made, or a new one. */
+    suspend fun ensureAccount(): String? {
+        st.accountId?.let { return it }
+        val (secrets, config) = connectFields(way, st.form).entries.partition { it.key in SECRET_FIELDS }
         val snap = (repo.load.value as? ChannelsLoad.Ready)?.snapshot
         val same = snap?.accounts?.count { it.connectWay() == way } ?: 0
-        return ConnectBody(
+        val body = CreateAccountBody(
             service = way.service!!.wire,
             how = way.how!!.wire,
-            method = method,
-            label = if (st.existing == null) defaultAccountLabel(way, st.ownNumber, same) else null,
-            fields = fields,
-            account_id = st.existing,
+            label = defaultAccountLabel(way, st.ownNumber, same),
+            own_identity = if (way == ConnectWay.WhatsAppLinked) st.ownNumber else null,
+            config = config.associate { it.key to it.value },
+            secrets = secrets.associate { it.key to it.value },
         )
+        return when (val r = repo.createAccount(body)) {
+            is ChannelsResult.Ok -> {
+                st.accountId = r.value.id
+                st.created = true
+                r.value.id
+            }
+            is ChannelsResult.Failed -> {
+                failed(r.message)
+                null
+            }
+        }
     }
 
-    // A live attempt is followed until it is done or failed: a scan, a fresh QR, a checked token.
-    val live = st.attempt?.stepOf.let { it == ConnectStepKind.Qr || it == ConnectStepKind.PairCode || it == ConnectStepKind.Working }
-    LaunchedEffect(st.attempt?.id, live) {
-        val id = st.attempt?.id ?: return@LaunchedEffect
-        while (live) {
-            delay(CONNECT_POLL_MS)
-            absorb(repo.connectStatus(id))
-            if (st.attempt?.stepOf.let { it == ConnectStepKind.Done || it == ConnectStepKind.Failed }) break
+    fun startLogin(method: String, phone: String? = null) {
+        scope.launch {
+            st.attempt = ConnectAttempt(st.accountId ?: "local", st.accountId, ConnectStepKind.Working.wire)
+            st.error = null
+            // A token or a password that failed is replaced on the account this flow made, or on the one re-linked.
+            val reuse = st.accountId
+            if (reuse != null && method == "secrets") {
+                val secrets = connectFields(way, st.form).filterKeys { it in SECRET_FIELDS }
+                if (secrets.isNotEmpty()) {
+                    val p = repo.patchAccount(reuse, AccountPatch(secrets = secrets))
+                    if (p is ChannelsResult.Failed) return@launch failed(p.message)
+                }
+            }
+            val id = ensureAccount() ?: return@launch
+            st.attempt = ConnectAttempt(id, id, ConnectStepKind.Working.wire)
+            val r = repo.login(id, LoginBody(method, phone))
+            if (r is ChannelsResult.Failed) failed(r.message)
         }
     }
 
@@ -364,14 +411,12 @@ private fun ConnectStep(repo: ChannelsRepository, st: AddState, onBack: (() -> U
         ConnectWay.WhatsAppLinked -> {
             // The QR is asked for as soon as the step shows; a failed or expired one is asked for again.
             LaunchedEffect(st.attempt == null) {
-                if (st.attempt == null && !st.usePhone) absorb(repo.startConnect(body("qr")))
+                if (st.attempt == null && !st.usePhone) startLogin("qr")
             }
-            LinkedNumberStep(st, repo.machineName ?: currentMachineName(), onPhone = { phone ->
-                scope.launch {
-                    val a = st.attempt
-                    absorb(if (a != null && !st.done) repo.connectByPhone(a.id, phone) else repo.startConnect(body("phone").copy(phone = phone)))
-                }
-            }, onRetry = { cancelAttempt(scope, repo, st) })
+            LinkedNumberStep(st, repo.machineName ?: currentMachineName(), onPhone = { phone -> startLogin("phone", phone) }, onRetry = {
+                st.attempt = null
+                st.error = null
+            })
         }
         else -> SecretsStep(way, st)
     }
@@ -388,8 +433,7 @@ private fun ConnectStep(repo: ChannelsRepository, st: AddState, onBack: (() -> U
                     localized(if (checking) Str.ch_checking else Str.ch_continue),
                     {
                         val missing = requiredOf(way).filter { st.form[it].isNullOrBlank() }
-                        if (missing.isEmpty()) scope.launch { absorb(repo.startConnect(body("secrets"))) }
-                        else st.attempt = ConnectAttempt("local", step = ConnectStepKind.Failed.wire, field = missing.first(), error = localized(Str.ch_required))
+                        if (missing.isEmpty()) startLogin("secrets") else failed(localized(Str.ch_required), missing.first())
                     },
                     Modifier.testTag("channels_add_continue"),
                     enabled = !checking,
@@ -537,6 +581,7 @@ private fun SecretsStep(way: ConnectWay, st: AddState) {
                 field(ConnectField.PHONE_NUMBER_ID, Str.ch_biz_phone_id, mono = true, keyboard = KeyboardType.Number)
                 field(ConnectField.ACCESS_TOKEN, Str.ch_biz_token, secret = true, mono = true)
                 field(ConnectField.WABA_ID, Str.ch_biz_waba, mono = true, keyboard = KeyboardType.Number)
+                field(ConnectField.APP_SECRET, Str.ch_biz_app_secret, secret = true, mono = true)
             }
             ConnectWay.TelegramBot -> field(ConnectField.BOT_TOKEN, Str.ch_bot_token, secret = true, mono = true, placeholder = "7712…:AAH9-xQ…") // i18n-ok: a token's shape
             ConnectWay.Gmail -> {
@@ -601,7 +646,6 @@ private fun RoomsStep(
     if (chats.isEmpty()) {
         KitNote(localized(Str.ch_pick_none), Modifier.testTag("channels_pick_none"))
     } else {
-        val taken = snap?.roomsOf(accountId)?.map { it.name }?.toSet().orEmpty()
         if (chats.size > 12) {
             KitTextField(st.query, { st.query = it }, placeholder = localized(Str.ch_pick_search), fieldTag = "channels_pick_search", modifier = Modifier.padding(bottom = 8.dp))
         }
@@ -614,7 +658,7 @@ private fun RoomsStep(
                 PickRow(
                     chat, dir,
                     agent = st.picked[chat.chat_ref],
-                    already = chat.name in taken,
+                    already = chat.room_id != null,
                     onToggle = {
                         if (st.picked.containsKey(chat.chat_ref)) st.picked.remove(chat.chat_ref)
                         else suggestedAgent(snap ?: ChannelsSnapshot(), accountId, agentIds)?.let { st.picked[chat.chat_ref] = it }
@@ -631,7 +675,7 @@ private fun RoomsStep(
             if (n > 0) localizedPlural(Plurals.ch_pick_add, n, n) else localized(Str.ch_pick_finish_none),
             {
                 val byRef = chats.associateBy { it.chat_ref }
-                onFinish(st.picked.map { (ref, agent) -> NewRoom(ref, agent, byRef[ref]?.name, byRef[ref]?.kind) })
+                onFinish(st.picked.map { (ref, agent) -> NewRoom(ref, agent, byRef[ref]?.name, byRef[ref]?.kind, byRef[ref]?.people_count) })
             },
             Modifier.testTag("channels_add_done"),
             enabled = !st.busy,

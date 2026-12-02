@@ -843,6 +843,38 @@ sealed interface ServerFrame {
     @Serializable @SerialName("notification_prefs")
     data class NotificationPrefsChanged(val prefs: NotificationPrefs) : ServerFrame
 
+    // ── #79 Channels: accounts, rooms, requests and logins (Settings ▸ Channels, #182). Messages and drafts are the
+    // Agent side's (#183) frames.
+
+    /** An account was added or changed (status, label, a re-link); [capabilities] is its connector's, if open. */
+    @Serializable @SerialName("channels_account")
+    data class ChannelsAccountChanged(val account: ChannelAccount, val capabilities: ChannelCaps? = null) : ServerFrame
+
+    @Serializable @SerialName("channels_account_removed")
+    data class ChannelsAccountRemoved(val id: String) : ServerFrame
+
+    @Serializable @SerialName("channels_room")
+    data class ChannelsRoomChanged(val room: ChannelRoom) : ServerFrame
+
+    @Serializable @SerialName("channels_room_removed")
+    data class ChannelsRoomRemoved(val id: String) : ServerFrame
+
+    /** A stranger's request, new or decided. */
+    @Serializable @SerialName("channels_request")
+    data class ChannelsRequestChanged(val request: ChannelRequest) : ServerFrame
+
+    /** An account's login moved on: a fresh QR, a phone pairing code, done, or failed. */
+    @Serializable @SerialName("channels_login")
+    data class ChannelsLogin(
+        val account: String,
+        val step: String,
+        val qr: String? = null,
+        val code: String? = null,
+        val expires_at: String? = null,
+        val address_masked: String? = null,
+        val error: String? = null,
+    ) : ServerFrame
+
     /**
      * Card #76: more of a reply (or, `kind` "thinking", of the agent's thinking) while it is written. [at] is the
      * offset of [text] in the stream; `at` 0 is the whole text so far.

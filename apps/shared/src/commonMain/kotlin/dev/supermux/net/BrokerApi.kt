@@ -36,14 +36,15 @@ import dev.supermux.proto.ClientLogEntry
 import dev.supermux.proto.LayoutNodeDto
 import dev.supermux.proto.LogEntry
 import dev.supermux.proto.AccountPatch
+import dev.supermux.proto.AccountResponse
+import dev.supermux.proto.ApproveBody
+import dev.supermux.proto.ChannelAccount
 import dev.supermux.proto.ChannelChatInfo
-import dev.supermux.proto.ChannelsSettingsPatch
+import dev.supermux.proto.ChannelChatsResponse
 import dev.supermux.proto.ChannelsSnapshot
-import dev.supermux.proto.ConnectAttempt
-import dev.supermux.proto.ConnectBody
-import dev.supermux.proto.ConnectPhoneBody
+import dev.supermux.proto.CreateAccountBody
+import dev.supermux.proto.LoginBody
 import dev.supermux.proto.NewRoom
-import dev.supermux.proto.NewRoomsBody
 import dev.supermux.proto.NotificationPrefs
 import dev.supermux.proto.RoomPatch
 import dev.supermux.proto.NotificationPrefsPatch
@@ -2604,60 +2605,54 @@ class BrokerApi(
     // own identity by the broker; nothing here sends an actor. A refused write throws [ChannelsApiException] with the
     // broker's own words, which the page shows.
 
-    /** GET /channels: accounts, rooms, waiting requests and the owner's channel settings, as one snapshot. */
+    /** GET /channels: services, accounts, rooms, waiting drafts and requests, and each account's capabilities. */
     suspend fun getChannels(): ChannelsSnapshot = channelsCall(HttpMethod.Get, "/channels")
 
-    /** PATCH /channels/settings; answers the snapshot as kept. */
-    suspend fun patchChannelsSettings(patch: ChannelsSettingsPatch): ChannelsSnapshot =
-        channelsCall(HttpMethod.Patch, "/channels/settings", json.encodeToString(patch))
+    /** POST /channels/accounts: a new account (`connecting`); its login comes next. Secrets go to the broker's store. */
+    suspend fun createChannelAccount(body: CreateAccountBody): ChannelAccount =
+        channelsCall<AccountResponse>(HttpMethod.Post, "/channels/accounts", json.encodeToString(body)).account
 
-    /** PATCH /channels/accounts/<id>: a new name, who it is shared with, pause or resume. */
-    suspend fun patchChannelAccount(id: String, patch: AccountPatch): ChannelsSnapshot =
-        channelsCall(HttpMethod.Patch, "/channels/accounts/${urlEncode(id)}", json.encodeToString(patch))
+    /** PATCH /channels/accounts/<id>: a new name, signing, whose number it is, pause or resume, new secrets. */
+    suspend fun patchChannelAccount(id: String, patch: AccountPatch): ChannelAccount =
+        channelsCall<AccountResponse>(HttpMethod.Patch, "/channels/accounts/${urlEncode(id)}", json.encodeToString(patch)).account
 
     /** DELETE /channels/accounts/<id>: disconnect it. Agents stop reading at once; its rooms go with it. */
-    suspend fun deleteChannelAccount(id: String): ChannelsSnapshot =
-        channelsCall(HttpMethod.Delete, "/channels/accounts/${urlEncode(id)}")
+    suspend fun deleteChannelAccount(id: String) {
+        channelsCall<JsonObject>(HttpMethod.Delete, "/channels/accounts/${urlEncode(id)}")
+    }
+
+    /** POST /channels/accounts/<id>/login (202): progress arrives as `channels_login` frames. */
+    suspend fun loginChannelAccount(id: String, body: LoginBody) {
+        channelsCall<JsonObject>(HttpMethod.Post, "/channels/accounts/${urlEncode(id)}/login", json.encodeToString(body))
+    }
 
     /** GET /channels/accounts/<id>/chats: the chats the connector can see, for the room picker. */
     suspend fun channelChats(accountId: String): List<ChannelChatInfo> =
-        channelsCall(HttpMethod.Get, "/channels/accounts/${urlEncode(accountId)}/chats")
+        channelsCall<ChannelChatsResponse>(HttpMethod.Get, "/channels/accounts/${urlEncode(accountId)}/chats").chats
 
-    /** POST /channels/accounts/<id>/rooms: make rooms of the picked chats, each with its Agent. */
-    suspend fun addChannelRooms(accountId: String, rooms: List<NewRoom>): ChannelsSnapshot =
-        channelsCall(HttpMethod.Post, "/channels/accounts/${urlEncode(accountId)}/rooms", json.encodeToString(NewRoomsBody(rooms)))
+    /** POST /channels/rooms: a picked chat becomes a room with its Agent. */
+    suspend fun addChannelRoom(room: NewRoom) {
+        channelsCall<JsonObject>(HttpMethod.Post, "/channels/rooms", json.encodeToString(room))
+    }
 
     /** PATCH /channels/rooms/<id>: its Agent, when it looks, what it may do, who can wake it, its trigger word. */
-    suspend fun patchChannelRoom(id: String, patch: RoomPatch): ChannelsSnapshot =
-        channelsCall(HttpMethod.Patch, "/channels/rooms/${urlEncode(id)}", json.encodeToString(patch))
+    suspend fun patchChannelRoom(id: String, patch: RoomPatch) {
+        channelsCall<JsonObject>(HttpMethod.Patch, "/channels/rooms/${urlEncode(id)}", json.encodeToString(patch))
+    }
 
     /** DELETE /channels/rooms/<id>: the Agent stops reading it. */
-    suspend fun deleteChannelRoom(id: String): ChannelsSnapshot =
-        channelsCall(HttpMethod.Delete, "/channels/rooms/${urlEncode(id)}")
+    suspend fun deleteChannelRoom(id: String) {
+        channelsCall<JsonObject>(HttpMethod.Delete, "/channels/rooms/${urlEncode(id)}")
+    }
 
     /** POST /channels/requests/<id>/approve: let the stranger in, where the request says they land. */
-    suspend fun approveChannelRequest(id: String): ChannelsSnapshot =
-        channelsCall(HttpMethod.Post, "/channels/requests/${urlEncode(id)}/approve", "{}")
+    suspend fun approveChannelRequest(id: String, agent: String? = null) {
+        channelsCall<JsonObject>(HttpMethod.Post, "/channels/requests/${urlEncode(id)}/approve", json.encodeToString(ApproveBody(agent)))
+    }
 
     /** POST /channels/requests/<id>/ignore: they are not told. */
-    suspend fun ignoreChannelRequest(id: String): ChannelsSnapshot =
-        channelsCall(HttpMethod.Post, "/channels/requests/${urlEncode(id)}/ignore", "{}")
-
-    /** POST /channels/connect: start connecting an account; answers the attempt's first step. */
-    suspend fun startChannelConnect(body: ConnectBody): ConnectAttempt =
-        channelsCall(HttpMethod.Post, "/channels/connect", json.encodeToString(body))
-
-    /** GET /channels/connect/<id>: the attempt's step now (a fresh QR, done, failed). */
-    suspend fun channelConnect(attemptId: String): ConnectAttempt =
-        channelsCall(HttpMethod.Get, "/channels/connect/${urlEncode(attemptId)}")
-
-    /** POST /channels/connect/<id>/phone: link a WhatsApp number with a phone-number code instead of the QR. */
-    suspend fun channelConnectByPhone(attemptId: String, phone: String): ConnectAttempt =
-        channelsCall(HttpMethod.Post, "/channels/connect/${urlEncode(attemptId)}/phone", json.encodeToString(ConnectPhoneBody(phone)))
-
-    /** DELETE /channels/connect/<id>: stop an unfinished attempt (its half-made account goes too). */
-    suspend fun cancelChannelConnect(attemptId: String) {
-        channelsCall<JsonObject>(HttpMethod.Delete, "/channels/connect/${urlEncode(attemptId)}")
+    suspend fun ignoreChannelRequest(id: String) {
+        channelsCall<JsonObject>(HttpMethod.Post, "/channels/requests/${urlEncode(id)}/ignore", "{}")
     }
 
     /** The JSON every Channels call encodes and decodes with (the client's own settings). */

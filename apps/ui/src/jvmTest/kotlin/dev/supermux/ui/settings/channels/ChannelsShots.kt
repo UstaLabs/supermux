@@ -87,7 +87,7 @@ class ChannelsShots {
                     if (lang == AppLanguage.TURKISH && p.name == "10-pick") continue
                     val phone = form == "phone"
                     runDesktopComposeUiTest(width = if (phone) 400 else 1180, height = if (phone) 1400 else 1250) {
-                        val repo = if (p.name == "11-empty") FakeChannelsRepository(dev.supermux.proto.ChannelsSnapshot()) else FakeChannelsRepository(scanAfterPolls = 0)
+                        val repo = if (p.name == "11-empty") FakeChannelsRepository(dev.supermux.proto.ChannelsSnapshot()) else FakeChannelsRepository(scanAfterSec = 0)
                         var sub by mutableStateOf(p.sub)
                         setPlatformContent(widthClass = if (phone) WindowWidthClass.Compact else WindowWidthClass.Expanded, pointer = !phone) {
                             ProvideAppLanguage(lang) {

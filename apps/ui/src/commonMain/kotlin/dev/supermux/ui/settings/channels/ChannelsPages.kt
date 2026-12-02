@@ -56,7 +56,6 @@ import dev.supermux.proto.ChannelAccount
 import dev.supermux.proto.ChannelRoom
 import dev.supermux.proto.ChannelScope
 import dev.supermux.proto.ChannelService
-import dev.supermux.proto.ChannelsSettingsPatch
 import dev.supermux.proto.ChannelsSnapshot
 import dev.supermux.proto.RoomKind
 import dev.supermux.proto.RoomLooks
@@ -110,6 +109,10 @@ fun ChannelsSettings(
     /** Opens an Agent's chat at a room ("Open room" on a request someone was let into). */
     onOpenAgent: ((String) -> Unit)? = null,
 ) {
+    // A channels_* frame (a request, a new room on another device, a login done) reads the snapshot again at once.
+    LaunchedEffect(repo) {
+        repo.frames.collect { if (isChannelsChange(it)) repo.refresh() }
+    }
     LaunchedEffect(repo) {
         repo.refresh()
         val every = repo.refreshEveryMs ?: return@LaunchedEffect
@@ -181,10 +184,10 @@ private fun WithSnapshot(repo: ChannelsRepository, content: @Composable (Channel
 
 /** A write's refusal, under the page: the broker's own words. */
 @Composable
-internal fun ErrorLine(error: String?, modifier: Modifier = Modifier) {
+internal fun ErrorLine(error: String?, modifier: Modifier = Modifier, what: dev.supermux.ui.i18n.StringKey = Str.ch_failed) {
     if (error == null) return
     Text(
-        localized(Str.ch_failed, error),
+        localized(what, error),
         color = kitColors().danger,
         fontSize = 12.sp,
         modifier = modifier.padding(top = 8.dp).testTag("channels_error"),
@@ -371,8 +374,8 @@ private fun ChannelsList(repo: ChannelsRepository, snap: ChannelsSnapshot, go: (
     KitSectionHead(localized(Str.ch_every_room))
     val anyAgent = dir.agents.firstOrNull()?.name ?: "Miso" // i18n-ok: an Agent's name in the example signature
     KitToggleRow(
-        localized(Str.ch_sign), snap.settings.sign_replies,
-        onCheckedChange = { on -> w.run({ repo.patchSettings(ChannelsSettingsPatch(sign_replies = on)) }) },
+        localized(Str.ch_sign), snap.allSign,
+        onCheckedChange = { on -> w.run({ repo.setSignAll(snap, on) }) },
         modifier = Modifier.kitAnchor("channels-sign").testTag("channels_sign"),
         description = localized(Str.ch_sign_desc, anyAgent),
     )

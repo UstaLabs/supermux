@@ -180,7 +180,22 @@ enum class ConnectWay(
 /** The add grid's tiles, in the prototype's order; [ServiceMark.Slack], [ServiceMark.Discord] and SMS come later. */
 val ADD_GRID = listOf(ServiceMark.WhatsApp, ServiceMark.Telegram, ServiceMark.Email, ServiceMark.Slack, ServiceMark.Discord, ServiceMark.Sms)
 
-fun ServiceMark.connectable(): Boolean = ConnectWay.of(this).any { !it.later }
+fun ServiceMark.connectable(snapshot: ChannelsSnapshot? = null): Boolean = ConnectWay.of(this).any { snapshot.offers(it) }
+
+/**
+ * Whether this broker can connect [way] now: built in this app, and (when the broker lists its services) its
+ * connector is running there. A broker that lists none is taken at its word later, when the account is made.
+ */
+fun ChannelsSnapshot?.offers(way: ConnectWay): Boolean {
+    if (way.later) return false
+    val services = this?.services.orEmpty()
+    if (services.isEmpty()) return true
+    return services.any { it.service == way.service?.wire && it.how == way.how?.wire && it.available }
+}
+
+/** Why the broker cannot connect [way] here ("not available on this computer yet"), if it says. */
+fun ChannelsSnapshot?.whyNot(way: ConnectWay): String? =
+    this?.services?.firstOrNull { it.service == way.service?.wire && it.how == way.how?.wire && !it.available }?.why_not
 
 /** How many accounts of this tile are connected ("1 connected · add another"). */
 fun ChannelsSnapshot.countOf(mark: ServiceMark): Int = accounts.count { it.mark() == mark }
@@ -194,19 +209,23 @@ fun defaultAccountLabel(way: ConnectWay, ownNumber: Boolean, sameKind: Int): Str
     else -> "Main" // i18n-ok: as above
 }
 
-/** The connect form's fields: the broker's names, which a failed attempt's `field` points back at. */
+/** The connect form's fields: the broker's names (Core's ServiceInfo.fields), which a failure can point back at. */
 object ConnectField {
-    const val BOT_TOKEN = "bot_token"
+    /** A Telegram bot token, or the WhatsApp Cloud API's access token. */
+    const val TOKEN = "token"
+    const val BOT_TOKEN = TOKEN
+    const val ACCESS_TOKEN = TOKEN
     const val ADDRESS = "address"
-    const val APP_PASSWORD = "app_password"
+    const val APP_PASSWORD = "password"
     const val IMAP_HOST = "imap_host"
     const val SMTP_HOST = "smtp_host"
     const val PHONE_NUMBER_ID = "phone_number_id"
-    const val ACCESS_TOKEN = "access_token"
     const val WABA_ID = "waba_id"
-    const val OWN_IDENTITY = "own_identity"
-    const val PRESET = "preset"
+    const val APP_SECRET = "app_secret"
 }
+
+/** The fields that go to the broker's secret store, never into a row. */
+val SECRET_FIELDS = setOf(ConnectField.TOKEN, ConnectField.APP_PASSWORD, ConnectField.APP_SECRET)
 
 /** What a way's form must have before Continue: every one filled (trimmed). */
 fun requiredOf(way: ConnectWay): List<String> = when (way) {
@@ -222,7 +241,6 @@ fun connectFields(way: ConnectWay, form: Map<String, String>): Map<String, Strin
     val f = form.mapValues { it.value.trim() }.filterValues { it.isNotEmpty() }.toMutableMap()
     if (way.mark == ServiceMark.Email) f[ConnectField.APP_PASSWORD]?.let { f[ConnectField.APP_PASSWORD] = it.replace(" ", "") }
     if (way == ConnectWay.Gmail) {
-        f[ConnectField.PRESET] = "gmail"
         f[ConnectField.IMAP_HOST] = "imap.gmail.com"
         f[ConnectField.SMTP_HOST] = "smtp.gmail.com"
     }

@@ -196,6 +196,7 @@
     <!-- Connect: WhatsApp Business -->
     <string name="ch_biz_phone_id">Phone number ID</string>
     <string name="ch_biz_token">Access token</string>
+    <string name="ch_biz_app_secret">App secret (checks that webhooks come from Meta)</string>
     <string name="ch_biz_waba">WhatsApp Business account ID</string>
     <string name="ch_biz_hint">In Meta’s developer app: WhatsApp ▸ API setup shows the phone number ID and the account ID. Use a system user’s permanent token.</string>
     <string name="ch_biz_safe_title">Why this is the safe way</string>

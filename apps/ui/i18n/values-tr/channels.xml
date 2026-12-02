@@ -186,6 +186,7 @@
 
     <string name="ch_biz_phone_id">Telefon numarası kimliği</string>
     <string name="ch_biz_token">Erişim jetonu</string>
+    <string name="ch_biz_app_secret">Uygulama gizli anahtarı (webhook’ların Meta’dan geldiğini doğrular)</string>
     <string name="ch_biz_waba">WhatsApp Business hesap kimliği</string>
     <string name="ch_biz_hint">Meta geliştirici uygulamasında: WhatsApp ▸ API kurulumu sayfası telefon numarası kimliğini ve hesap kimliğini gösterir. Bir sistem kullanıcısının kalıcı jetonunu kullanın.</string>
     <string name="ch_biz_safe_title">Neden güvenli yol bu</string>

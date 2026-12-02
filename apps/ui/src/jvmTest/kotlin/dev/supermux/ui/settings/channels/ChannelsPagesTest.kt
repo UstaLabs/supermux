@@ -136,10 +136,10 @@ class ChannelsPagesTest {
         onNodeWithTag("channels_add_continue").performClick()
         waitForIdle()
         assertTrue(repo.log.none { it.startsWith("connect") })
-        onNodeWithTag("channels_field_bot_token").performTextInput("7712:AAH9")
+        onNodeWithTag("channels_field_token").performTextInput("7712:AAH9")
         onNodeWithTag("channels_add_continue").performClick()
         waitUntil(timeoutMillis = 5_000) { runCatching { onNodeWithTag("channels_connected_as").assertExists() }.isSuccess }
-        assertEquals("connect telegram/bot/secrets", repo.log.last())
+        assertEquals(listOf("createAccount telegram/bot own=null", "login a_100 secrets"), repo.log.takeLast(2))
         onNodeWithTag("channels_add_continue").performClick()
         waitUntil(timeoutMillis = 5_000) { runCatching { onNodeWithTag("channels_pick").assertExists() }.isSuccess }
         onNodeWithText("acme-dev").performClick()
@@ -151,7 +151,7 @@ class ChannelsPagesTest {
     }
 
     @Test fun whatsapp_shows_a_qr_and_links_when_the_phone_scans_it() = runComposeUiTest {
-        val repo = FakeChannelsRepository(scanAfterPolls = 1)
+        val repo = FakeChannelsRepository(scanAfterSec = 2)
         show(repo, "add")
         onNodeWithTag("channels_svc_whatsapp").performClick()
         waitForIdle()
@@ -166,8 +166,10 @@ class ChannelsPagesTest {
         waitUntil(timeoutMillis = 5_000) { runCatching { onNodeWithTag("channels_add_continue").assertIsEnabled() }.isSuccess }
         onNodeWithTag("channels_add_continue").performClick()
         waitUntil(timeoutMillis = 5_000) { runCatching { onNodeWithTag("channels_pick").assertExists() }.isSuccess }
-        assertTrue(repo.log.contains("connect whatsapp/linked_number/qr"), repo.log.toString())
-        assertTrue(repo.log.any { it.startsWith("patchAccount ") }, repo.log.toString())
+        assertTrue(repo.log.contains("createAccount whatsapp/linked_number own=true"), repo.log.toString())
+        assertTrue(repo.log.contains("login a_100 qr"), repo.log.toString())
+        // "A spare" was picked after the QR came: the account learns it on Continue.
+        assertTrue(repo.log.contains("patchAccount a_100 own=false"), repo.log.toString())
     }
 
     @Test fun a_refused_change_says_why() = runComposeUiTest {
@@ -182,5 +184,43 @@ class ChannelsPagesTest {
     @Test fun a_phone_shows_the_same_pages() = runComposeUiTest {
         show(FakeChannelsRepository(), wide = false)
         onNodeWithTag("channels_account_a_c1").assertIsDisplayed()
+    }
+}
+
+@OptIn(ExperimentalTestApi::class)
+class ChannelsConnectFailuresTest {
+    @Test fun a_refused_token_says_why_and_the_half_made_account_goes_on_retry() = runComposeUiTest {
+        val repo = FakeChannelsRepository()
+        var sub by mutableStateOf<String?>("add")
+        setPlatformContent { ChannelsSettings(repo, sub, onOpen = { sub = it }, onBack = {}) }
+        onNodeWithTag("channels_svc_telegram").performClick()
+        waitForIdle()
+        onNodeWithTag("channels_how_telegrambot").performClick()
+        onNodeWithTag("channels_add_continue").performClick()
+        waitForIdle()
+        onNodeWithTag("channels_field_token").performTextInput("bad")
+        onNodeWithTag("channels_add_continue").performClick()
+        waitForIdle()
+        onNodeWithText("Couldn’t connect: The service refused that token.").assertExists()
+        // A new token is put on the same account and tried again, not a second account.
+        onNodeWithTag("channels_field_token").performTextClearance()
+        onNodeWithTag("channels_field_token").performTextInput("7712:good")
+        onNodeWithTag("channels_add_continue").performClick()
+        waitUntil(timeoutMillis = 5_000) { runCatching { onNodeWithTag("channels_connected_as").assertExists() }.isSuccess }
+        assertEquals(1, repo.log.count { it.startsWith("createAccount") }, repo.log.toString())
+        assertTrue(repo.log.contains("patchAccount a_100"), repo.log.toString())
+    }
+
+    @Test fun a_service_the_broker_cannot_run_is_offered_as_later() = runComposeUiTest {
+        val snap = FakeChannelsRepository.prototypeSnapshot().let { s ->
+            s.copy(services = s.services.map { if (it.service == "whatsapp") it.copy(available = false, why_not = "not available on this computer yet") else it })
+        }
+        var sub by mutableStateOf<String?>("add")
+        setPlatformContent { ChannelsSettings(FakeChannelsRepository(snap), sub, onOpen = { sub = it }, onBack = {}) }
+        onNodeWithTag("channels_svc_whatsapp").performClick()
+        waitForIdle()
+        onNodeWithText("not available on this computer yet").assertExists()
+        onNodeWithTag("channels_how_whatsappbusiness").performClick()
+        onNodeWithTag("channels_add_continue").assertIsEnabled()
     }
 }

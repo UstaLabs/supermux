@@ -184,8 +184,6 @@ data class ChannelAccount(
     val sign_replies: Boolean = true,
     val scope: String = ChannelScope.Private.wire,
     val owner: String = "",
-    /** What the connector can do (absent from a broker that does not send it: everything off). */
-    val caps: ChannelCaps? = null,
     val created_at: String? = null,
     val created_by: ChannelActor? = null,
     val updated_at: String? = null,
@@ -227,6 +225,11 @@ data class ChannelRoom(
     val created_by: ChannelActor? = null,
     val updated_at: String? = null,
     val updated_by: ChannelActor? = null,
+    /** The room's counts as the snapshot carries them (Core's RoomCounts). */
+    val unread: Int = 0,
+    val drafts: Int = 0,
+    val next_summary: String? = null,
+    val agent_name: String? = null,
 ) {
     val kindOf: RoomKind? get() = RoomKind.of(kind)
     val looksOf: RoomLooks? get() = RoomLooks.of(looks)
@@ -276,23 +279,41 @@ data class ChannelRequest(
     val stateOf: RequestState? get() = RequestState.of(state)
 }
 
-/** Settings that are the owner's across every account. */
+/** One field of a service's connect form, as the broker asks for it (secret ones go to its secret store). */
 @Serializable
-data class ChannelsSettings(
-    /** Replies from an Agent end with "— Miso (AI)" on every account (an account may still say otherwise). */
-    val sign_replies: Boolean = true,
-    /** What happens when a stranger writes to a bot or business number: "ask" (a request) is the only one today. */
-    val strangers: String = "ask",
+data class ServiceField(val key: String, val label: String = "", val secret: Boolean = false, val placeholder: String? = null)
+
+/** A service this broker can connect, and how (Core's ServiceInfo): the add flow greys out what is not available. */
+@Serializable
+data class ChannelServiceInfo(
+    val service: String,
+    val how: String,
+    val available: Boolean = true,
+    val why_not: String? = null,
+    /** "qr_or_phone" or "secrets". */
+    val connect: String = "secrets",
+    val fields: List<ServiceField> = emptyList(),
+    val risk: String? = null,
 )
 
-/** GET /channels: everything Settings ▸ Channels shows, as one snapshot (also the `channels_changed` frame's body). */
+/** GET /channels: everything Settings ▸ Channels shows, as one snapshot. */
 @Serializable
 data class ChannelsSnapshot(
+    val services: List<ChannelServiceInfo> = emptyList(),
     val accounts: List<ChannelAccount> = emptyList(),
     val rooms: List<ChannelRoom> = emptyList(),
+    /** Waiting drafts, raw: the Agent side (#183) reads them as its ChannelDraft. */
+    val drafts: List<JsonObject> = emptyList(),
+    /** Waiting requests. */
     val requests: List<ChannelRequest> = emptyList(),
-    val settings: ChannelsSettings = ChannelsSettings(),
-)
+    /** What each account's connector can do, by account id. */
+    val capabilities: Map<String, ChannelCaps> = emptyMap(),
+) {
+    /** Every account signs its replies "— Miso (AI)" (the list's "Say it is an AI"). */
+    val allSign: Boolean get() = accounts.all { it.sign_replies }
+
+    fun serviceInfo(service: String, how: String): ChannelServiceInfo? = services.firstOrNull { it.service == service && it.how == how }
+}
 
 /** A chat the connector can see, for the room picker. Nothing in it is stored until it is picked. */
 @Serializable
@@ -305,20 +326,30 @@ data class ChannelChatInfo(
     val last_activity: String? = null,
     /** The last message's first line, when the connector gives one. */
     val last_text: String? = null,
+    /** The room this chat already is, if any. */
+    val room_id: String? = null,
 ) {
     val kindOf: RoomKind? get() = RoomKind.of(kind)
 }
 
-/** POST /channels/accounts/<id>/rooms: the picked chats, each with its Agent. New rooms get Core's safe defaults. */
 @Serializable
-data class NewRoom(val chat_ref: String, val agent: String, val name: String? = null, val kind: String? = null)
+data class ChannelChatsResponse(val chats: List<ChannelChatInfo> = emptyList())
 
+/** POST /channels/rooms: a picked chat becomes a room with its Agent. Unset rules take Core's safe defaults. */
 @Serializable
-data class NewRoomsBody(val rooms: List<NewRoom>)
+data class NewRoom(
+    val chat_ref: String,
+    val agent: String,
+    val name: String? = null,
+    val kind: String? = null,
+    val people_count: Int? = null,
+    val account_id: String? = null,
+)
 
-/** PATCH /channels/rooms/<id>: only what changes (a null field is left out). */
+/** PATCH /channels/rooms/<id>: only what changes (a null field is left out; trigger_word "" = back to the default). */
 @Serializable
 data class RoomPatch(
+    val name: String? = null,
     val agent: String? = null,
     val looks: String? = null,
     val summary_at: List<String>? = null,
@@ -335,37 +366,41 @@ data class AccountPatch(
     val scope: String? = null,
     val sign_replies: Boolean? = null,
     val read_receipts: Boolean? = null,
-    /** Whether the number or mailbox is the owner's own (set once while connecting: "Whose number is it?"). */
+    /** Whether the number or mailbox is the owner's own (set while connecting: "Whose number is it?"). */
     val own_identity: Boolean? = null,
-    /** "disabled" pauses it, "connected" resumes it. */
-    val status: String? = null,
+    /** true pauses it, false reconnects it. */
+    val disabled: Boolean? = null,
+    /** Replace a token or an app password (linking again). */
+    val secrets: Map<String, String>? = null,
 )
 
-/** PATCH /channels/settings. */
+/** POST /channels/accounts: a new account, `connecting` until its login is done. */
 @Serializable
-data class ChannelsSettingsPatch(val sign_replies: Boolean? = null)
-
-/**
- * POST /channels/connect: start connecting a new account (or re-linking [account_id]). [method] is "qr", "phone"
- * (WhatsApp's phone-number code, [phone] set) or "secrets" (a token or an app password, in [fields]).
- * [fields] carries the service's own form: `bot_token`; `address`, `app_password`, `imap_host`, `smtp_host`;
- * `phone_number_id`, `access_token`, `waba_id`. Secrets go to the broker's secret store, never into a row.
- */
-@Serializable
-data class ConnectBody(
+data class CreateAccountBody(
     val service: String,
     val how: String,
-    val method: String,
-    val label: String? = null,
-    val phone: String? = null,
-    val fields: Map<String, String> = emptyMap(),
-    val account_id: String? = null,
+    val label: String,
+    val own_identity: Boolean? = null,
+    val config: Map<String, String> = emptyMap(),
+    val secrets: Map<String, String> = emptyMap(),
+    val scope: String? = null,
 )
 
+@Serializable
+data class AccountResponse(val account: ChannelAccount)
+
+/** POST /channels/accounts/<id>/login: "qr", "phone" (with [phone]) or "secrets". Progress comes as channels_login frames. */
+@Serializable
+data class LoginBody(val method: String, val phone: String? = null)
+
+/** POST /channels/requests/<id>/approve: [agent] overrides where they land. */
+@Serializable
+data class ApproveBody(val agent: String? = null)
+
 enum class ConnectStepKind(val wire: String) {
-    /** Show [ConnectAttempt.qr] as a QR code; a new one replaces it before [ConnectAttempt.expires_at]. */
+    /** Show the QR; a new one replaces it before it runs out. */
     Qr("qr"),
-    /** Show [ConnectAttempt.code] for the person to type on their phone. */
+    /** Show the code for the person to type on their phone. */
     PairCode("pair_code"),
     /** Still checking (a token or a password being tried). */
     Working("working"),
@@ -378,26 +413,21 @@ enum class ConnectStepKind(val wire: String) {
     }
 }
 
-/** One connect attempt as the broker reports it (POST /channels/connect, GET /channels/connect/<id>). */
-@Serializable
+/**
+ * Where one account's login stands, as the add flow shows it: built from the `channels_login` frames (a QR, a code,
+ * done, failed) and from the account's own status in the snapshot.
+ */
 data class ConnectAttempt(
     val id: String,
-    /** The account being connected (made at the start, `connecting` until done). */
     val account_id: String? = null,
     val step: String = ConnectStepKind.Working.wire,
     val qr: String? = null,
     val code: String? = null,
     val expires_at: String? = null,
-    /** On done: who it is connected as ("+62 8·· ··· 08"). */
     val address_masked: String? = null,
-    /** On failed: why, in words. */
     val error: String? = null,
-    /** On failed: which field was wrong ("bot_token", "app_password"), so the form can mark it. */
+    /** Which form field was wrong, when the app knows it. */
     val field: String? = null,
 ) {
     val stepOf: ConnectStepKind? get() = ConnectStepKind.of(step)
 }
-
-/** POST /channels/connect/<id>/phone: switch a WhatsApp link to a phone-number code. */
-@Serializable
-data class ConnectPhoneBody(val phone: String)
