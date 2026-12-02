@@ -49,6 +49,9 @@ export interface ConnectorAccount {
   webhook_url?: string
   /** v2: the chat refs that are rooms right now (also sent later through setChats). Read only what's listed. */
   room_chats?: string[]
+  /** v2: the account is the owner's own identity ("Mine"); false = a spare / the Agent's own. The broker re-opens the
+   * account when the owner changes it. */
+  own_identity?: boolean
 }
 
 /** A message as the service reported it. All refs are the SERVICE's ids, opaque to the broker. */
