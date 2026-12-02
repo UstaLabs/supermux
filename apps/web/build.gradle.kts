@@ -346,7 +346,10 @@ val distDir = layout.buildDirectory.dir("dist/wasmJs/productionExecutable")
 // side (room cards in an Agent's chat, Agent details, the room view in four service skins, the owner's composer with
 // templates), their DTOs and broker calls, ~400 strings × 2. Waste check: the fake repositories and the prototype's seed
 // data are test-only and dropped; everything else is UI the web shows.
-val maxGzipBytes = 9450L * 1024
+// 2026-12-02 (#183 e2e fixes, Channels App Agent Side): +1 KiB, measured 9450.x KiB on mux/channels c2b9b07d3 (run
+// 46801898686): the room draws a waiting draft in place, an approved draft's label, a nameless account's sender line.
+// Waste check: all three are UI the web shows.
+val maxGzipBytes = 9451L * 1024
 
 // THE NATIVE EDITOR'S SYNTAX MODULE IS OUTSIDE THAT CEILING, with a ceiling of its own (M5).
 // `supermux-syntax.wasm` is 7.45 MB raw / 2.69 MB gzipped (editor-syntax/native/README.md): counted

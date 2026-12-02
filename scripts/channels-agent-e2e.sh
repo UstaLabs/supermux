@@ -69,7 +69,7 @@ echo "seeded: account $ACC, Miso woke, 1 draft waiting"
 if [ "$REMOTE" = "web" ]; then
   [ -f src/channels/web/static/index.html ] || fail "no staged web client in src/channels/web/static"
   echo "== the web client in headless Chrome"
-  MUX_TEST_BASE_URL="$BASE" MUX_TEST_PAIR_TOKEN="$TOKEN" MUX_TEST_SESSION_ID="$AGENT" MUX_TEST_ROOM_ID="$ROOM" MUX_TEST_ACCOUNT_ID="$ACC" \
+  MUX_RUN_UI_SMOKE=1 MUX_TEST_BASE_URL="$BASE" MUX_TEST_PAIR_TOKEN="$TOKEN" MUX_TEST_SESSION_ID="$AGENT" MUX_TEST_ROOM_ID="$ROOM" MUX_TEST_ACCOUNT_ID="$ACC" \
     MUX_TEST_BROWSER_BIN="$(command -v google-chrome || command -v chromium || true)" MUX_E2E_SHOTS="${E2E_SHOTS_LOCAL:-$FIXTURE_DIR/shots}" \
     bun tests/ui/channels-agent.spec.ts || fail "the web journey failed"
   echo "== what reached the service (Loopback's sent list)"
