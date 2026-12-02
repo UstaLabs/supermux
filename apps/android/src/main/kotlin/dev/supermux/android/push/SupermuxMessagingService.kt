@@ -135,10 +135,11 @@ class SupermuxMessagingService : FirebaseMessagingService() {
         val tapIntent = Intent(this, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
             note.sessionId?.let { putExtra(EXTRA_SESSION_ID, it) }
+            note.open?.let { putExtra(EXTRA_OPEN, it) }
         }
         val pending = PendingIntent.getActivity(
             this,
-            (note.sessionId ?: note.session).hashCode(),
+            (note.open ?: note.sessionId ?: note.session).hashCode(),
             tapIntent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
@@ -216,6 +217,9 @@ class SupermuxMessagingService : FirebaseMessagingService() {
 
         const val CHANNEL_ID = "sessions"
         const val EXTRA_SESSION_ID = "supermux.sessionId"
+
+        /** #79: the app route a tapped notification opens (see [PushRouter.Notification.open]). */
+        const val EXTRA_OPEN = "supermux.open"
 
         /** All session notifications share this group so they stack together. */
         const val GROUP_KEY = "dev.supermux.sessions"

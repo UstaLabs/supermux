@@ -21,6 +21,11 @@ object WebAppState {
     fun setPendingPushSessionId(id: String?) { _pendingPushSessionId.value = id }
     fun consumePendingPushSessionId() { _pendingPushSessionId.value = null }
 
+    /** #79: the route a tapped notification about a place opens in an already-open tab (sw.js `navigate` to `/settings/…`). */
+    private val _pendingPushOpen = MutableStateFlow<String?>(null)
+    val pendingPushOpen: StateFlow<String?> = _pendingPushOpen.asStateFlow()
+    fun consumePendingPushOpen() { _pendingPushOpen.value = null }
+
     private val _pendingPairLink = MutableStateFlow<String?>(null)
     val pendingPairLink: StateFlow<String?> = _pendingPairLink.asStateFlow()
     fun setPendingPairLink(url: String?) { _pendingPairLink.value = url }
@@ -43,6 +48,7 @@ object WebAppState {
         serviceWorkerContainer()?.addEventListener("message", { ev ->
             val to = navigateTarget(ev)?.toString()
             if (to != null) setPendingPushSessionId(to.removePrefix("/s/"))
+            navigateOpen(ev)?.toString()?.let { _pendingPushOpen.value = it }
         })
         // REQUIRED, not belt-and-braces: a ServiceWorkerContainer's message queue starts DISABLED
         // and is only released by assigning `onmessage` or by calling `startMessages()`. With
@@ -63,6 +69,11 @@ private fun serviceWorkerContainer(): EventTarget? = js("navigator.serviceWorker
 
 /** Release the container's queued messages — see [WebAppState.install]. */
 private fun startSwMessages(): Unit = js("{ if (navigator.serviceWorker) navigator.serviceWorker.startMessages(); }")
+
+/** #79: the `/settings/…` target of a service-worker navigate message (a notification about a place), else null. */
+@Suppress("UNUSED_PARAMETER")
+private fun navigateOpen(ev: Event): JsString? =
+    js("(ev && ev.data && ev.data.type === 'navigate' && typeof ev.data.to === 'string' && ev.data.to.startsWith('/settings/')) ? ev.data.to : null")
 
 /** The `/s/<id>` target of a service-worker navigate message, or null for anything else. */
 @Suppress("UNUSED_PARAMETER")

@@ -357,6 +357,14 @@ class MainActivity : ComponentActivity() {
                     }
                 }
 
+                // #79: a notification about a place rather than a chat (a stranger's request no Agent has yet) carries
+                // the route it opens: Settings ▸ Channels with that request's Agent picker up. Consumed once.
+                LaunchedEffect(currentIntent) {
+                    val open = currentIntent?.getStringExtra(SupermuxMessagingService.EXTRA_OPEN) ?: return@LaunchedEffect
+                    currentIntent?.removeExtra(SupermuxMessagingService.EXTRA_OPEN)
+                    dev.supermux.ui.push.pushOpenPlace(open)?.let { ui.openSettings(it.section, it.sub) }
+                }
+
                 // #167: the agents in the system share sheet follow the sessions. They're read from the host snapshot,
                 // which is saved a moment after the sessions arrive, so this waits for it; onStop refreshes them too.
                 LaunchedEffect(vm.fleet) {

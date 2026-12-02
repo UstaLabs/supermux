@@ -353,6 +353,14 @@ fun MainViewController(bridge: IosBridge = NoopIosBridge): UIViewController {
                 }
             }
 
+            // #79: a notification about a place (a stranger's request no Agent has yet) opens that place, once.
+            val pendingOpen by IosAppState.pendingPushOpen.collectAsState()
+            LaunchedEffect(pendingOpen) {
+                val open = pendingOpen ?: return@LaunchedEffect
+                IosAppState.consumePendingPushOpen()
+                dev.supermux.ui.push.pushOpenPlace(open)?.let { ui.openSettings(it.section, it.sub) }
+            }
+
             // #117 (Ahmet's model): from INSIDE supermux an applet is a full screen of the app, left with the edge
             // swipe (Route.Applet). From OUTSIDE (a widget, Control Center, Spotlight, a supermux://applet link) it is
             // the app on an iPhone — full screen, nothing behind it, no swipe; leaving is the home gesture, and the

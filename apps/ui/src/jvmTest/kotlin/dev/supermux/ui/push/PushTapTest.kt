@@ -111,4 +111,15 @@ class PushTapTest {
             pushTapHandleDecision("s1", handledSessionId = null, workspacesReady = true),
         )
     }
+
+    @Test
+    fun aPushOpenRouteLandsOnlyOnChannelsPages() {
+        val place = pushOpenPlace("/settings/channels/request:q_7f2k")
+        assertEquals(dev.supermux.ui.nav.SettingsSection.Channels, place?.section)
+        assertEquals("request:q_7f2k", place?.sub)
+        assertEquals(null, pushOpenPlace("/settings/channels/request:../../x"))
+        assertEquals(null, pushOpenPlace("/settings/providers/claude"))
+        assertEquals(null, pushOpenPlace("https://evil.example/settings/channels/request:q_1"))
+        assertEquals(null, pushOpenPlace(null))
+    }
 }

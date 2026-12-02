@@ -9,6 +9,9 @@
 package dev.supermux.ui.push
 
 import dev.supermux.host.workspaceForSession
+import dev.supermux.ui.nav.SettingsSection
+import dev.supermux.ui.settings.SettingsPlace
+import dev.supermux.ui.settings.settingsSubOrNull
 import dev.supermux.proto.WorkspaceDto
 import dev.supermux.proto.chatSessionId
 
@@ -49,3 +52,16 @@ fun pushTapHandleDecision(
 }
 
 enum class PushTapHandle { Skip, ApplyRetry, ApplyConsume }
+
+/**
+ * Where a push's `open` route lands (the broker sets it on a notification that is about a place, not a chat: a
+ * stranger's request no Agent has yet, '/settings/channels/request:q_…'), or null for anything else. Only routes into
+ * Settings ▸ Channels' own pages are honoured: a push must not be able to send the app anywhere it likes.
+ */
+fun pushOpenPlace(open: String?): SettingsPlace? {
+    val path = open?.trim()?.substringBefore('?') ?: return null
+    val prefix = "/settings/channels/" // platform-ok: url
+    if (!path.startsWith(prefix)) return null
+    val sub = path.removePrefix(prefix).trimEnd('/').takeIf { it.isNotEmpty() && '/' !in it } ?: return null
+    return settingsSubOrNull(SettingsSection.Channels, sub)?.let { SettingsPlace(SettingsSection.Channels, it) }
+}

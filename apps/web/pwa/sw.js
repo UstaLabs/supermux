@@ -26,6 +26,13 @@ self.addEventListener("activate", (event) => {
   )
 })
 
+// #79: an app route a notification about a place (not a chat) opens: a stranger's request no Agent has yet. Only
+// routes into Settings are honoured, so a push cannot send the app anywhere it likes.
+function openRoute(data) {
+  const open = typeof data.open === "string" ? data.open : ""
+  return open.startsWith("/settings/") && !open.includes("//") ? open : null
+}
+
 function isSessionPath(url, sessionId) {
   try {
     const path = new URL(url).pathname
@@ -64,11 +71,11 @@ self.addEventListener("push", (event) => {
       badge: "/icons/icon-192.png",
       // One notification per chat: a newer message replaces the older (kept in lockstep with
       // `lib/notifications.ts` `notificationTag`, which clears this set when the chat opens).
-      tag: `cmux:${data.sessionId ?? data.session}`,
+      tag: openRoute(data) ? `cmux:${openRoute(data)}` : `cmux:${data.sessionId ?? data.session}`,
       // Re-alert (sound/vibrate) when a replacement lands, so a new message in an already-shown
       // chat isn't a silent in-place swap.
       renotify: true,
-      data: { session: data.session, sessionId: data.sessionId, ts: data.ts },
+      data: { session: data.session, sessionId: data.sessionId, ts: data.ts, open: openRoute(data) },
       requireInteraction: false,
     }),
   )
@@ -78,15 +85,16 @@ self.addEventListener("notificationclick", (event) => {
   event.notification.close()
   const data = event.notification.data ?? {}
   const sessionId = data.sessionId
-  if (!sessionId) {
+  const open = openRoute(data)
+  if (!sessionId && !open) {
     event.waitUntil(self.clients.openWindow("/"))
     return
   }
-  const targetUrl = `/s/${sessionId}`
+  const targetUrl = open ?? `/s/${sessionId}`
 
   const promise = (async () => {
     const clients = await self.clients.matchAll({ type: "window", includeUncontrolled: true })
-    const exact = clients.find((c) => isSessionPath(c.url, sessionId))
+    const exact = open ? null : clients.find((c) => isSessionPath(c.url, sessionId))
     if (exact) {
       await exact.focus()
       return

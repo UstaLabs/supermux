@@ -45,6 +45,13 @@ class NotificationService: UNNotificationServiceExtension {
             let key = PushKeypair.shared.privateKey
             let plaintext = try openSealedPush(blob, privateKey: key)
             guard let note = Self.parseNotification(plaintext) else { deliver(best); return }
+            // #79: a notification about a place, not a chat (a stranger's request no Agent has yet), carries the app
+            // route its tap opens; every path below starts from `best.userInfo`, so it rides along.
+            if let open = note.open, !open.isEmpty {
+                var info = best.userInfo
+                info["sm_open"] = open
+                best.userInfo = info
+            }
 
             // #143: a permission prompt stands alone (not folded into the chat's card) and carries its answers, so
             // its Allow / Deny actions (PushGroupState.promptCategory) can answer it.
@@ -170,7 +177,7 @@ class NotificationService: UNNotificationServiceExtension {
     /// #143: a permission prompt's request id, and the option ids its Allow / Deny send (the one-off Allow only).
     struct ParsedPrompt { let requestId: String; let allow: String?; let reject: String? }
 
-    private struct ParsedNotification { let title: String; let body: String; let sessionId: String?; var prompt: ParsedPrompt? = nil }
+    private struct ParsedNotification { let title: String; let body: String; let sessionId: String?; var prompt: ParsedPrompt? = nil; var open: String? = nil }
 
     /// Parse the decrypted broker `PushPayload` JSON `{session, sessionId?, text?, kind?}`
     /// into a renderable (title, body). `session` is the title; `text` the body, falling
@@ -182,7 +189,8 @@ class NotificationService: UNNotificationServiceExtension {
         let body = (obj["text"] as? String) ?? mediaLabel(obj["kind"] as? String)
         let sessionId = obj["sessionId"] as? String
         return ParsedNotification(title: session, body: body, sessionId: sessionId,
-                                  prompt: parsePrompt(obj["request"] as? [String: Any]))
+                                  prompt: parsePrompt(obj["request"] as? [String: Any]),
+                                  open: obj["open"] as? String)
     }
 
     /// Mirrors Android `PushRouter.parsePrompt`: permission prompts only; Allow is the one-off grant, never "always".

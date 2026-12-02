@@ -300,6 +300,12 @@ extension PushAppDelegate: UNUserNotificationCenterDelegate {
     func userNotificationCenter(_ center: UNUserNotificationCenter,
                                 didReceive response: UNNotificationResponse) async {
         let info = response.notification.request.content.userInfo
+        // #79: a notification about a place rather than a chat opens that place (Settings ▸ Channels at a request).
+        if let open = info["sm_open"] as? String, !open.isEmpty {
+            await MainActor.run { IosAppState.shared.setPendingPushOpen(route: open) }
+            NSLog("[supermux push] tap → %@", open)
+            return
+        }
         guard let id = info["sm_session_id"] as? String, !id.isEmpty else { return }
         // #143: Allow / Deny on a permission prompt answers it without opening the app.
         if response.actionIdentifier == PushGroupState.allowAction || response.actionIdentifier == PushGroupState.rejectAction {
