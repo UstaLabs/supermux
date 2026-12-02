@@ -107,6 +107,10 @@ notifications with Send/Drop (drafts) and Let in/Ignore (requests) actions.
 - A spare linked number (`linked_number`, `own_identity` false) is the Agent's own identity, like a bot: a new 1:1 chat
   (`chat.kind` "direct") becomes a request; approved, it is a direct room (looks every) and the waiting message wakes the
   Agent. On the owner's personal number an unpicked chat is still dropped unread.
+- Senders carry their platform id (Ahmet, 2 Dec, replacing "never shown"): `RoomMessage.from.id` (+90…, @username else the
+  Telegram user id, the email address, the WhatsApp Business wa_id), shown to the Agent as `Name (<id>)` in the wake turn,
+  its context, room read and request notes; `InboundRoomMessage.sender.handle` gives it when the ref isn't one (Telegram).
+  `from.ref` stays the per-account hash. Migration 062.
 - `own_identity` exists only for linked numbers (and Loopback for tests); email/bot/business are always false.
 
 ## Agent chat entries (for the app)

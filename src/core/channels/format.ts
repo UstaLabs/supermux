@@ -9,15 +9,25 @@ export const LOOKS_TEXT: Record<Looks, string> = { every: "every message", menti
 export const MAY_TEXT: Record<May, string> = { ask: "ask first", send: "send on its own", never: "read only" }
 const VIA_TEXT: Record<WakeVia, string> = { mention: "@mentioned you", reply: "replied to you", word: "used your trigger word", every: "", dm: "" }
 
-/** A sender's stable id, so an Agent can tell people apart (names change and collide): the first 8 of the
- * per-account sender ref, the same as `from.ref` in --json starts with, the same person in every room of the account. */
-export function personId(ref: string): string { return ref.slice(0, 8) }
+/** The sender's own id on the platform, from the connector's raw sender ref (Ahmet, 2 Dec: Agents tell people apart
+ * by it; names change and collide). WhatsApp JID → "+905321234567", WhatsApp Business wa_id → "+905321234567",
+ * Telegram → "@username" else the numeric user id, email → the address; anything else as the service gives it. */
+export function platformId(service: Service, ref: string, handle?: string): string {
+  if (handle) return handle
+  if (service === "whatsapp") {
+    const [user, server] = ref.split("@")
+    const num = (user ?? "").split(":")[0]!
+    return server === "s.whatsapp.net" && /^\d+$/.test(num) ? `+${num}` : ref
+  }
+  if (service === "whatsapp_business") return /^\d+$/.test(ref) ? `+${ref}` : ref
+  return ref
+}
 
-/** How an Agent sees a sender: the owner as "You (the owner)", itself as "you", anyone else as "Name (person id)". */
-export function senderLabel(from: { ref: string; name: string; owner: boolean; agent: boolean }): string {
+/** How an Agent sees a sender: the owner as "You (the owner)", itself as "you", anyone else as "Name (<platform id>)". */
+export function senderLabel(from: { name: string; id?: string | null; owner: boolean; agent: boolean }): string {
   if (from.owner) return "You (the owner)"
   if (from.agent) return "you"
-  return `${from.name} (person ${personId(from.ref)})`
+  return from.id ? `${from.name} (${from.id})` : from.name
 }
 
 export function hhmm(iso: string): string {
