@@ -80,7 +80,7 @@ export class FakeGraph {
       return m ? new Response(m.bytes, { headers: { "content-type": m.mime } }) : new Response("gone", { status: 404 })
     }
     if (auth !== `Bearer ${this.opts.accessToken}`) return this.err(401, 190, "Invalid OAuth access token - Cannot parse access token")
-    const parts = url.pathname.split("/").filter(Boolean) // [version, id, edge?]
+    const parts = url.pathname.split("/").filter(Boolean) // platform-ok: url ([version, id, edge?])
     const [, id, edge] = parts
     const pn = this.opts.phoneNumberId
 

@@ -18,7 +18,8 @@
  * The connector knows nothing about Agents or rooms. It never reports success for work it did not do.
  */
 import { randomBytes } from "crypto"
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from "fs"
+import { readFileSync, renameSync } from "fs"
+import { files as pfiles } from "@supermux/platform"
 import { join } from "path"
 import type {
   Connector, ConnectorAccount, ConnectorCapabilities, ConnectorEvent, ConnectorResult, ConnectorSend, InboundRoomMessage,
@@ -157,7 +158,7 @@ export class WhatsAppBusinessConnector implements Connector {
       this.emit({ type: "status", account: acc.id, status: "error", detail: `Missing ${missing.join(", ")}` })
       return
     }
-    mkdirSync(acc.data_dir, { recursive: true, mode: 0o700 })
+    pfiles.mkdirPrivate(acc.data_dir)
     const state = this.loadState(acc.data_dir)
     // Meta's verify token only proves the subscription is ours; one per account, made here unless the owner gave one.
     const verifyToken = acc.secrets.verify_token || state.verifyToken || randomBytes(18).toString("base64url")
@@ -342,11 +343,11 @@ export class WhatsAppBusinessConnector implements Connector {
     try {
       const { bytes, mime } = await s.client.downloadMedia(ref)
       const dir = join(s.acc.data_dir, "media")
-      mkdirSync(dir, { recursive: true, mode: 0o700 })
+      pfiles.mkdirPrivate(dir)
       const ext = extFromMime(mime?.split(";")[0]?.trim())
       const name = `${ref.replace(/[^A-Za-z0-9_-]/g, "_")}.${ext}`
       const path = join(dir, name)
-      writeFileSync(path, bytes, { mode: 0o600 })
+      pfiles.writePrivate(path, bytes)
       return { ok: true, value: { path, mime, name } }
     } catch (err) {
       // Webhook media ids live 7 days; after that Meta answers 404/400.
@@ -485,7 +486,7 @@ export class WhatsAppBusinessConnector implements Connector {
     const tmp = `${p}.${process.pid}.tmp`
     try {
       const keep = [...s.sent].slice(-1000)
-      writeFileSync(tmp, JSON.stringify({ windows: s.windows.snapshot(), names: s.names, sent: keep, selfNumber: s.selfNumber, verifyToken: s.verifyToken }), { mode: 0o600 })
+      pfiles.writePrivate(tmp, JSON.stringify({ windows: s.windows.snapshot(), names: s.names, sent: keep, selfNumber: s.selfNumber, verifyToken: s.verifyToken }))
       renameSync(tmp, p)
     } catch (err: any) {
       log.error("state_save_failed", { account: s.acc.id, err: err?.message ?? String(err) })
