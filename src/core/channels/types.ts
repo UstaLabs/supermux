@@ -84,6 +84,8 @@ export interface Room {
   may: May
   who: Who
   people: string[]              // sender refs allowed to wake when who = "people"
+  /** The account's own "Message yourself" chat: the owner's messages wake by `looks`. */
+  self_chat: boolean
   trigger_word: string | null   // own-identity rooms only; default "<Agent>," (case-insensitive, at the start)
   people_count: number | null
   retention_days: number        // default 30
@@ -230,6 +232,8 @@ export interface ChatInfo {
   kind: RoomKind
   people_count: number | null
   last_activity: string | null
+  /** The account's own "Message yourself" chat (WhatsApp). Set by the connector; absent = no. */
+  is_self?: boolean
 }
 
 /** Room defaults for a newly picked room (proposal: "New rooms start safe"). */

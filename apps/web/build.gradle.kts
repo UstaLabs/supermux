@@ -349,7 +349,10 @@ val distDir = layout.buildDirectory.dir("dist/wasmJs/productionExecutable")
 // 2026-12-02 (#183 e2e fixes, Channels App Agent Side): +1 KiB, measured 9450.x KiB on mux/channels c2b9b07d3 (run
 // 46801898686): the room draws a waiting draft in place, an approved draft's label, a nameless account's sender line.
 // Waste check: all three are UI the web shows.
-val maxGzipBytes = 9451L * 1024
+// 2026-12-02 (#182 real service marks, used by #183 too): +3 KiB, measured 9453 KiB on run 46859118675: the shared
+// BrandMarks.kt (WhatsApp, Telegram, Gmail and Discord logos as filled paths, Simple Icons CC0). Waste check: the
+// Agent side's own hand-drawn marks (ServiceMarks) were deleted in the same change; one icon set remains.
+val maxGzipBytes = 9454L * 1024
 
 // THE NATIVE EDITOR'S SYNTAX MODULE IS OUTSIDE THAT CEILING, with a ceiling of its own (M5).
 // `supermux-syntax.wasm` is 7.45 MB raw / 2.69 MB gzipped (editor-syntax/native/README.md): counted

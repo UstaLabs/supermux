@@ -100,6 +100,13 @@ notifications with Send/Drop (drafts) and Let in/Ignore (requests) actions.
   `window_closed` after it; the owner can still send a template. `MessagesResponse.window` carries it.
 - `status: error` raises a needs-you too (sidecar details like `client_outdated:` are shown as is).
 - `Connector.setupInfo?(account)` → `GET /channels/accounts/:id/setup` `{setup}` (Meta callback URL + verify token).
+- `ChatInfo.is_self?` — the account's own "Message yourself" chat, passed through `GET …/chats` as is.
+- `Room.self_chat` (migration 061): the account's own "Message yourself" chat. Set at create from `CreateRoomBody.is_self`
+  (the picker's `ChatInfo.is_self`) or later with `PATCH …/rooms/:id {self_chat}`. There every message is the owner's, so
+  his messages wake by `looks` (every → each one; mention → a reply to the Agent or the trigger word, own number or not).
+- A spare linked number (`linked_number`, `own_identity` false) is the Agent's own identity, like a bot: a new 1:1 chat
+  (`chat.kind` "direct") becomes a request; approved, it is a direct room (looks every) and the waiting message wakes the
+  Agent. On the owner's personal number an unpicked chat is still dropped unread.
 - `own_identity` exists only for linked numbers (and Loopback for tests); email/bot/business are always false.
 
 ## Agent chat entries (for the app)

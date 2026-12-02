@@ -90,6 +90,9 @@ sealed interface AddStart {
     data class Relink(val accountId: String) : AddStart
 }
 
+/** How often an open room picker reads the account's chats again. */
+private const val PICKER_REFRESH_MS = 10_000L
+
 private fun ServerFrame.ChannelsLogin.stepOf(): ConnectStepKind? = ConnectStepKind.of(step)
 
 /** The flow's state, kept while the page is up (a recreation starts it again: a QR is short-lived anyway). */
@@ -637,6 +640,13 @@ private fun RoomsStep(
                 st.error = r.message
             }
         }
+        // A chat that starts while the picker is open (someone writes to a spare number for the first time) shows up
+        // without leaving the page: the list is read again now and then. What is ticked stays ticked.
+        val every = repo.refreshEveryMs?.let { minOf(it, PICKER_REFRESH_MS) } ?: return@LaunchedEffect
+        while (true) {
+            delay(every)
+            (repo.chats(accountId) as? ChannelsResult.Ok)?.let { st.chats = it.value }
+        }
     }
     Text(
         if (st.existing != null) localized(Str.ch_pick_more_lede, account?.title() ?: st.connectedAs)
@@ -656,7 +666,8 @@ private fun RoomsStep(
             KitTextField(st.query, { st.query = it }, placeholder = localized(Str.ch_pick_search), fieldTag = "channels_pick_search", modifier = Modifier.padding(bottom = 8.dp))
         }
         val q = st.query.trim().lowercase()
-        val shown = if (q.isEmpty()) chats else chats.filter { it.name.lowercase().contains(q) }
+        val ordered = chats.orderedForPicker()
+        val shown = if (q.isEmpty()) ordered else ordered.filter { it.name.lowercase().contains(q) || (it.isSelfChat() && localized(Str.ch_pick_self).lowercase().contains(q)) }
         val agentIds = dir.agents.map { it.id }
         BoxedList(Modifier.testTag("channels_pick")) {
             shown.forEachIndexed { i, chat ->
@@ -681,7 +692,7 @@ private fun RoomsStep(
             if (n > 0) localizedPlural(Plurals.ch_pick_add, n, n) else localized(Str.ch_pick_finish_none),
             {
                 val byRef = chats.associateBy { it.chat_ref }
-                onFinish(st.picked.map { (ref, agent) -> NewRoom(ref, agent, byRef[ref]?.name, byRef[ref]?.kind, byRef[ref]?.people_count) })
+                onFinish(st.picked.map { (ref, agent) -> NewRoom(ref, agent, byRef[ref]?.name?.let(::roomNameFor), byRef[ref]?.kind, byRef[ref]?.people_count, is_self = byRef[ref]?.isSelfChat()?.takeIf { it }) })
             },
             Modifier.testTag("channels_add_done"),
             enabled = !st.busy,
@@ -714,10 +725,17 @@ private fun PickRow(
         Icon(chat.kindOf.glyph(), contentDescription = null, tint = c.dim, modifier = Modifier.size(18.dp))
         Column(Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(chat.name, fontSize = if (m.phone) 14.5.sp else 13.sp, lineHeight = 20.sp, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-                chat.people_count?.let { Text(localized(Str.ch_pick_people, it), fontSize = 11.5.sp, color = c.faint, modifier = Modifier.padding(start = 4.dp)) }
+                val self = chat.isSelfChat()
+                Text(if (self) localized(Str.ch_pick_self) else chat.name, fontSize = if (m.phone) 14.5.sp else 13.sp, lineHeight = 20.sp, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                if (chat.kindOf == dev.supermux.proto.RoomKind.Group) {
+                    chat.people_count?.let { Text(localizedPlural(Plurals.ch_pick_people_n, it, it), fontSize = 11.5.sp, color = c.faint, modifier = Modifier.padding(start = 4.dp)) }
+                }
             }
-            val sub = if (already) localized(Str.ch_pick_already) else chat.last_text
+            val sub = when {
+                already -> localized(Str.ch_pick_already)
+                chat.isSelfChat() -> localized(Str.ch_pick_self_sub)
+                else -> chat.last_text
+            }
             if (!sub.isNullOrBlank()) Text(sub, fontSize = 11.5.sp, lineHeight = 16.sp, color = c.dim, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         if (agent != null) {

@@ -313,7 +313,10 @@ export class ChannelsCore {
     const sref = senderRef(account, msg.sender.ref)
     if (!room) {
       // Nothing outside a room is read, except a stranger knocking on a bot or business account.
-      if (chat.kind !== "direct" || msg.sender.is_self || (a.how !== "bot" && a.how !== "business_api")) return
+      // A spare linked number is the Agent's own identity, like a bot: a new 1:1 chat knocks. The owner's personal
+      // number never reads a chat he didn't pick.
+      const knocks = a.how === "bot" || a.how === "business_api" || (a.how === "linked_number" && !a.own_identity)
+      if (chat.kind !== "direct" || msg.sender.is_self || !knocks) return
       const anyone = this.store.rooms({ account }).find((r) => r.kind === "anyone")
       if (anyone && this.store.admitted(account, sref)) { room = anyone; convo = chat.ref }
       else { this.knock(a, chat, msg, sref, anyone ?? null); return }
@@ -1050,7 +1053,7 @@ export class ChannelsCore {
       looks: body.looks ?? d.looks, summary_at: body.summary_at ?? (body.looks === "schedule" || (!body.looks && d.looks === "schedule") ? ["18:00"] : []),
       may: body.may ?? d.may, who: body.who ?? d.who, people: body.people ?? [], trigger_word: blankToNull(body.trigger_word),
       people_count: body.people_count ?? null, retention_days: DEFAULT_RETENTION_DAYS,
-      joined_at: this.now().toISOString(), scope: a.scope, owner: a.owner, created_by: by,
+      joined_at: this.now().toISOString(), scope: a.scope, owner: a.owner, created_by: by, self_chat: body.is_self === true,
     })
     this.broadcastRoom(r.id)
     void this.syncChats(a.id)
@@ -1083,6 +1086,7 @@ export class ChannelsCore {
     const summary_at = patch.summary_at ?? (looks === "schedule" && !r.summary_at.length ? ["18:00"] : undefined)
     this.store.updateRoom(id, {
       name: patch.name, agent: patch.agent, looks: patch.looks, summary_at, may: patch.may, who: patch.who, people: patch.people,
+      ...(typeof patch.self_chat === "boolean" ? { self_chat: patch.self_chat } : {}),
       trigger_word: patch.trigger_word === undefined ? undefined : blankToNull(patch.trigger_word), retention_days: patch.retention_days, handle: patch.handle,
     }, by)
     this.broadcastRoom(id)

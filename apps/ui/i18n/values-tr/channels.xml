@@ -18,7 +18,7 @@
     <string name="ch_sign">Yapay zekâ olduğunu söyle</string>
     <string name="ch_sign_desc">Ajanın yanıtları “— %1$s (AI)” ile biter. Gruptakiler kimin yazdığını anlar.</string>
     <string name="ch_strangers">Tanımadıklarınız</string>
-    <string name="ch_strangers_desc">Bir odada olmayan biri bota ya da işletme numarasına yazarsa bir kod alır ve kararı siz verirsiniz.</string>
+    <string name="ch_strangers_desc">Bir odada olmayan biri bota, işletme numarasına ya da bir Ajanın yedek numarasına yazarsa bir kod alır ve kararı siz verirsiniz.</string>
     <string name="ch_strangers_ask">Bana sor</string>
     <string name="ch_unavailable">Bu makinedeki supermux henüz kanal bağlayamıyor. Bu sayfayı kullanmak için güncelleyin.</string>
     <string name="ch_loading">Kanallar yükleniyor…</string>
@@ -59,6 +59,7 @@
     <string name="ch_detail_engine_unavailable">WhatsApp motoru bu bilgisayarda çalışmıyor.</string>
 
     <string name="ch_back_channels">Kanallar</string>
+    <string name="ch_spare_requests">%1$s numarasına yazan kişiler önce izin ister; içeri siz alırsınız.</string>
     <string name="ch_rooms">Odalar</string>
     <string name="ch_add_room">Oda ekle</string>
     <string name="ch_account">Hesap</string>
@@ -99,6 +100,10 @@
     <string name="ch_mention_telegram">%1$s anıldığında, bota yanıt verildiğinde ya da bir /komut@bot ile uyanır.</string>
     <string name="ch_mention_email">Kendi adresine (siz+%1$s@…) Kime ya da Bilgi alanında gelen postayla ya da yazdığı bir yazışmaya gelen yanıtla uyanır.</string>
     <string name="ch_mention_other">Anıldığında ya da yanıt aldığında uyanır.</string>
+    <string name="ch_self_every_desc">Buraya yazdığınız her mesaj %1$s adlı Ajana gider.</string>
+    <string name="ch_self_mention">Kendi mesajına verilen bir yanıtla ya da mesajın başındaki tetik kelimesiyle (“%1$s”) uyanır.</string>
+    <string name="ch_self_mark_text">Bu, numaranın kendi sohbeti (Kendine mesaj). Buraya yazdıklarınız %1$s adlı Ajana ulaşsın diye işaretleyin.</string>
+    <string name="ch_self_mark">İşaretle</string>
     <string name="ch_trigger">Tetik kelimesi</string>
     <string name="ch_trigger_where">mesajın başında, büyük küçük harf fark etmez</string>
     <string name="ch_trigger_edit">Değiştir</string>
@@ -184,9 +189,9 @@
     <string name="ch_phone_step3">Burada görünen kodu yazın</string>
     <string name="ch_whose">Bu numara kimin?</string>
     <string name="ch_whose_mine">Benim</string>
-    <string name="ch_whose_spare">Yedek</string>
-    <string name="ch_whose_mine_desc">Kendi numaranız: onu @anan sizi anmış olur, bu yüzden Ajanlar bir tetik kelimesiyle uyanır.</string>
-    <string name="ch_whose_spare_desc">Yalnızca Ajanlar için ikinci bir SIM ya da eSIM: onu @anmak Ajanı uyandırır.</string>
+    <string name="ch_whose_spare">Ajanın kendi numarası</string>
+    <string name="ch_whose_mine_desc">Ajan, tetik kelimesini söylediğinizde ya da mesajına yanıt verdiğinizde cevap verir.</string>
+    <string name="ch_whose_spare_desc">Ajan için yedek bir numara: bu numarayı anmak Ajanı uyandırır.</string>
     <string name="ch_warn_main_title">Ana numaranızı bağlamadan önce</string>
     <string name="ch_warn_main_text">Kişisel bir WhatsApp numarasını otomatikleştirmek WhatsApp’ın kurallarına aykırıdır ve numaralar gerçekten engelleniyor. supermux hiçbir sohbeti kendisi başlatmaz, toplu mesaj atmaz ve göndermeden önce onayınızı bekler. İkinci bir SIM ya da eSIM bu riski tamamen ortadan kaldırır.</string>
 
@@ -221,7 +226,12 @@
 
     <string name="ch_pick_lede">%1$s olarak bağlandı. Bir Ajanın okuyacağı odaları seçin. Diğer her şey okunmadan kalır; daha sonra oda ekleyebilirsiniz.</string>
     <string name="ch_pick_more_lede">%1$s hesabından başka odalar seçin. Diğer her şey okunmadan kalır.</string>
-    <string name="ch_pick_people">%1$d kişi</string>
+    <string name="ch_pick_self">Kendine mesaj</string>
+    <string name="ch_pick_self_sub">Kendi sohbetiniz: Ajanla orada birebir konuşun</string>
+    <plurals name="ch_pick_people_n">
+        <item quantity="one">%1$d kişi</item>
+        <item quantity="other">%1$d kişi</item>
+    </plurals>
     <string name="ch_pick_give">Bir Ajana ver</string>
     <string name="ch_pick_hint">Yeni odalar güvenli başlar: gruplarda anıldığında, birebir sohbetlerde her mesajda bakar ve bir şey göndermeden önce size sorar. Değiştirmek için sonra odaya dokunun.</string>
     <string name="ch_pick_finish_none">Oda eklemeden bitir</string>

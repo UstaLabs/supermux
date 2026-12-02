@@ -72,11 +72,11 @@ fun RoomCardRow(entry: LogEntry, sessionId: String, agentName: String, modifier:
     val title = accountTitle(account).ifEmpty { serviceName(service) }
     Box(modifier.fillMaxWidth().padding(vertical = 10.dp).testTag("room_card_${kind.wire}")) {
         when (kind) {
-            RoomCardKind.Woke -> WokeCard(card, entry, service, roomName, title, open)
+            RoomCardKind.Woke -> WokeCard(card, entry, service, roomName, title, account?.address_masked, open)
             RoomCardKind.Sent, RoomCardKind.Draft -> OutCard(card, entry, sessionId, agentName, service, roomName, state, repo, ui, open)
             RoomCardKind.DraftResult -> ResultLine(card, roomName, open)
             RoomCardKind.Edited -> EditedCard(card, entry, roomName, open)
-            RoomCardKind.Summary -> SummaryCard(card, entry, service, roomName, title, open)
+            RoomCardKind.Summary -> SummaryCard(card, entry, service, roomName, title, account?.address_masked, open)
             RoomCardKind.Request -> {
                 val q = state.requests.firstOrNull { it.id == card.request_id }
                 if (q != null) {
@@ -91,14 +91,14 @@ fun RoomCardRow(entry: LogEntry, sessionId: String, agentName: String, modifier:
 }
 
 @Composable
-private fun WokeCard(card: RoomCard, entry: LogEntry, service: String?, roomName: String, title: String, open: (String?) -> Unit) {
+private fun WokeCard(card: RoomCard, entry: LogEntry, service: String?, roomName: String, title: String, address: String?, open: (String?) -> Unit) {
     val cs = MaterialTheme.colorScheme
     val shape = RoundedCornerShape(10.dp)
     Box(Modifier.fillMaxWidth().padding(start = 64.dp)) {
         Column(
             Modifier.fillMaxWidth().clip(shape).background(cs.surfaceContainer.copy(alpha = 0.55f)).border(1.dp, cs.outlineVariant, shape).padding(horizontal = 12.dp, vertical = 10.dp),
         ) {
-            OriginLine(service, roomName, title) { open(null) }
+            OriginLine(service, roomName, title, address = address) { open(null) }
             val mid = card.message_ids.lastOrNull()
             Row(
                 Modifier.fillMaxWidth().clip(RoundedCornerShape(4.dp)).clickable { open(mid) }.pointerHoverIcon(PointerIcon.Hand),
@@ -226,10 +226,10 @@ private fun EditedCard(card: RoomCard, entry: LogEntry, roomName: String, open: 
 }
 
 @Composable
-private fun SummaryCard(card: RoomCard, entry: LogEntry, service: String?, roomName: String, title: String, open: (String?) -> Unit) {
+private fun SummaryCard(card: RoomCard, entry: LogEntry, service: String?, roomName: String, title: String, address: String?, open: (String?) -> Unit) {
     val cs = MaterialTheme.colorScheme
     Column(Modifier.fillMaxWidth().padding(end = 48.dp)) {
-        OriginLine(service, roomName, title, extra = {
+        OriginLine(service, roomName, title, address = address, extra = {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(ChannelGlyphs.Clock, null, tint = cs.onSurfaceVariant, modifier = Modifier.size(12.dp))
                 Spacer(Modifier.width(3.dp))

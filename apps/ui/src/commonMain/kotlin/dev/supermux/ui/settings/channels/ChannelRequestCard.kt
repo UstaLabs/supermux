@@ -107,7 +107,7 @@ internal fun RequestCard(
             )
         }
         Row(inset.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            if (account != null) ServiceTile(account.mark(), 14.dp)
+            if (account != null) ServiceTile(account, 14.dp)
             Text(
                 when (landing) {
                     is RequestLanding.InRoom -> localized(Str.ch_req_lands_room, landing.room.name, dir.name(landing.room.agent), landing.room.summaryLine())

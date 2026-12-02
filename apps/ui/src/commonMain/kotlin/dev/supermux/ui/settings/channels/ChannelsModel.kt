@@ -5,6 +5,7 @@ package dev.supermux.ui.settings.channels
 import dev.supermux.proto.AccountHow
 import dev.supermux.proto.AccountStatus
 import dev.supermux.proto.ChannelAccount
+import dev.supermux.proto.ChannelChatInfo
 import dev.supermux.proto.ChannelRequest
 import dev.supermux.proto.ChannelRoom
 import dev.supermux.proto.ChannelService
@@ -257,4 +258,34 @@ fun connectFields(way: ConnectWay, form: Map<String, String>): Map<String, Strin
 fun suggestedAgent(snapshot: ChannelsSnapshot, accountId: String, agents: kotlin.collections.List<String>): String? {
     val counts = snapshot.roomsOf(accountId).groupingBy { it.agent }.eachCount()
     return agents.maxByOrNull { counts[it] ?: 0 }?.takeIf { (counts[it] ?: 0) > 0 } ?: agents.firstOrNull()
+}
+
+/**
+ * The account's own chat with itself (WhatsApp's "Message yourself"): flagged by the broker, or, from a sidecar that
+ * does not flag it yet, the one-person direct chat it names so.
+ */
+fun ChannelChatInfo.isSelfChat(): Boolean = is_self || (kindOf == RoomKind.Direct && name == "Message yourself") // i18n-ok: the sidecar's wire name
+
+/**
+ * The picker's order: the self chat first (talk 1:1 with the Agent there), then one-to-one chats, newest first, then
+ * everything else (groups, labels) newest first; chats with no activity keep the broker's order at the end of each.
+ */
+fun List<ChannelChatInfo>.orderedForPicker(): List<ChannelChatInfo> {
+    val newest = compareByDescending<ChannelChatInfo> { it.last_activity?.let(::parseIsoMillis) ?: Long.MIN_VALUE }
+    val (self, rest) = partition { it.isSelfChat() }
+    val (direct, others) = rest.partition { it.kindOf == RoomKind.Direct }
+    return self + direct.sortedWith(newest) + others.sortedWith(newest)
+}
+
+/**
+ * A room's name from a picked chat: a chat named only by its phone number ("+62 812 3456 7808", the sidecar's name
+ * for someone with no push name) gets the masked form the broker uses ("+628 ··· 08"), because a room's name is shown
+ * to its Agent and so goes to the model provider; any other name is kept. The picker itself, the owner's alone, shows
+ * the number whole, as WhatsApp does.
+ */
+fun roomNameFor(chatName: String): String {
+    val digits = chatName.filter { it.isDigit() }
+    val numberOnly = digits.length >= 7 && chatName.all { it.isDigit() || it in "+ -()." }
+    if (!numberOnly) return chatName
+    return (if (chatName.trimStart().startsWith("+")) "+" else "") + digits.take(3) + " ··· " + digits.takeLast(2)
 }

@@ -39,7 +39,7 @@ function toRoom(r: any): RoomRow {
   return {
     id: r.id, handle: r.handle, account_id: r.account_id, name: r.name, kind: r.kind, chat_ref: r.chat_ref, agent: r.agent,
     looks: r.looks, summary_at: pj(r.summary_at, []), may: r.may, who: r.who, people: pj(r.people, []),
-    trigger_word: r.trigger_word ?? null, people_count: r.people_count ?? null, retention_days: r.retention_days,
+    self_chat: b(r.self_chat), trigger_word: r.trigger_word ?? null, people_count: r.people_count ?? null, retention_days: r.retention_days,
     joined_at: r.joined_at, scope: r.scope, owner: r.owner, created_at: r.created_at, created_by: pj(r.created_by, { kind: "system", why: "unknown" }),
     updated_at: r.updated_at, updated_by: pj(r.updated_by, { kind: "system", why: "unknown" }), read_upto: r.read_upto ?? null,
   }
@@ -114,9 +114,9 @@ export class ChannelsStore {
   // ---- rooms
   createRoom(r: Omit<RoomRow, "created_at" | "updated_at" | "updated_by" | "read_upto">): RoomRow {
     const at = this.iso()
-    this.db.run(`INSERT INTO channel_rooms (id, handle, account_id, name, kind, chat_ref, agent, looks, summary_at, may, who, people, trigger_word, people_count, retention_days, joined_at, scope, owner, created_at, created_by, updated_at, updated_by)
-      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-      [r.id, r.handle, r.account_id, r.name, r.kind, r.chat_ref, r.agent, r.looks, j(r.summary_at), r.may, r.who, j(r.people), r.trigger_word, r.people_count, r.retention_days, r.joined_at, r.scope, r.owner, at, j(r.created_by), at, j(r.created_by)])
+    this.db.run(`INSERT INTO channel_rooms (id, handle, account_id, name, kind, chat_ref, agent, looks, summary_at, may, who, people, trigger_word, people_count, retention_days, joined_at, scope, owner, created_at, created_by, updated_at, updated_by, self_chat)
+      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+      [r.id, r.handle, r.account_id, r.name, r.kind, r.chat_ref, r.agent, r.looks, j(r.summary_at), r.may, r.who, j(r.people), r.trigger_word, r.people_count, r.retention_days, r.joined_at, r.scope, r.owner, at, j(r.created_by), at, j(r.created_by), r.self_chat ? 1 : 0])
     return this.room(r.id)!
   }
   room(id: string): RoomRow | null { const r = this.db.query("SELECT * FROM channel_rooms WHERE id = ?").get(id); return r ? toRoom(r) : null }
@@ -131,7 +131,7 @@ export class ChannelsStore {
     for (const [k, v] of Object.entries(patch)) {
       if (v === undefined) continue
       cols.push(`${k} = ?`)
-      vals.push(k === "summary_at" || k === "people" ? j(v) : v)
+      vals.push(k === "summary_at" || k === "people" ? j(v) : typeof v === "boolean" ? (v ? 1 : 0) : v)
     }
     cols.push("updated_at = ?", "updated_by = ?"); vals.push(this.iso(), j(by), id)
     this.db.run(`UPDATE channel_rooms SET ${cols.join(", ")} WHERE id = ?`, vals)

@@ -44,13 +44,22 @@ class FakeChannelsRepository(
     private val refusedSecret: String = "bad",
     /** The broker's public address (the relay); null = none, so a webhook has no callback URL yet. */
     private val publicUrl: String? = "https://h-studio.relay.supermux.dev",
+    /** Re-read period the pages may use; null (the default) keeps tests free of polling loops. */
+    private val refreshMs: Long? = null,
 ) : ChannelsRepository {
     private val _load = MutableStateFlow<ChannelsLoad>(ChannelsLoad.Ready(snapshot))
     override val load: StateFlow<ChannelsLoad> = _load.asStateFlow()
     override val sessions: StateFlow<List<SessionInfo>> = MutableStateFlow(agents)
     private val _frames = MutableSharedFlow<ServerFrame>(replay = 8, extraBufferCapacity = 16)
     override val frames: Flow<ServerFrame> = _frames
-    override val refreshEveryMs: Long? get() = null
+    override val refreshEveryMs: Long? get() = refreshMs
+
+    /** Chats that start on the service after linking (someone writes to the number for the first time). */
+    private val newChats = mutableMapOf<String, MutableList<ChannelChatInfo>>()
+
+    fun chatStarts(accountId: String, chat: ChannelChatInfo) {
+        newChats.getOrPut(accountId) { mutableListOf() } += chat
+    }
 
     /** Every write, in order ("patchRoom r1 looks=schedule"): what a test asserts on. */
     val log = mutableListOf<String>()
@@ -109,7 +118,7 @@ class FakeChannelsRepository(
         failWith?.let { return ChannelsResult.Failed(it, 400) }
         val a = snapshot.accounts.firstOrNull { it.id == accountId } ?: return ChannelsResult.Failed("no such account", 404)
         val rooms = snapshot.roomsOf(accountId)
-        return ChannelsResult.Ok(prototypeChats(a).map { c -> c.copy(room_id = rooms.firstOrNull { it.name == c.name }?.id) })
+        return ChannelsResult.Ok((prototypeChats(a) + newChats[accountId].orEmpty()).map { c -> c.copy(room_id = rooms.firstOrNull { it.name == c.name }?.id) })
     }
 
     override suspend fun addRooms(accountId: String, rooms: List<NewRoom>) = write("addRooms $accountId ${rooms.joinToString { "${it.chat_ref}>${it.agent}" }}") { s ->
@@ -130,6 +139,7 @@ class FakeChannelsRepository(
                 who = rules.third.wire,
                 summary_at = if (rules.first == RoomLooks.Schedule) listOf("18:00") else emptyList(),
                 people_count = n.people_count ?: chat?.people_count,
+                self_chat = n.is_self == true,
             )
         })
     }
@@ -142,6 +152,7 @@ class FakeChannelsRepository(
                 summary_at = patch.summary_at ?: r.summary_at,
                 may = patch.may ?: r.may,
                 who = patch.who ?: r.who,
+                self_chat = patch.self_chat ?: r.self_chat,
                 trigger_word = when (patch.trigger_word) {
                     null -> r.trigger_word
                     "" -> null
@@ -268,6 +279,7 @@ class FakeChannelsRepository(
         /** What the room picker finds on each kind of account (the prototype's FOUND). */
         fun prototypeChats(a: ChannelAccount): List<ChannelChatInfo> = when (a.service) {
             "whatsapp" -> listOf(
+                ChannelChatInfo("wa:self", "Message yourself", "direct", 1, is_self = true),
                 ChannelChatInfo("wa:annem", "Annem", "direct", last_text = "Yarın geliyor musun?"),
                 ChannelChatInfo("wa:ev", "Ev 🏠", "group", 5, last_text = "Ekmek alan var mı?"),
                 ChannelChatInfo("wa:site", "Site Yönetimi", "group", 112, last_text = "Su kesintisi 14:00–17:00"),
@@ -292,6 +304,7 @@ class FakeChannelsRepository(
         private fun patchText(p: RoomPatch) = listOfNotNull(
             p.agent?.let { "agent=$it" }, p.looks?.let { "looks=$it" }, p.summary_at?.let { "at=${it.joinToString(",")}" },
             p.may?.let { "may=$it" }, p.who?.let { "who=$it" }, p.trigger_word?.let { "word=$it" },
+            p.self_chat?.let { "self=$it" },
         ).joinToString(" ")
     }
 }

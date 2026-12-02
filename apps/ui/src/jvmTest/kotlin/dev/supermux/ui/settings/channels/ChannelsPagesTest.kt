@@ -119,10 +119,74 @@ class ChannelsPagesTest {
         onNodeWithText("vt_7f3c9a1e").assertExists()
     }
 
+    @Test fun the_whatsapp_picker_offers_message_yourself_first() = runComposeUiTest {
+        val repo = FakeChannelsRepository()
+        show(repo, "add:a_c1")
+        waitUntil(timeoutMillis = 5_000) { runCatching { onNodeWithTag("channels_pick_wa:self").assertExists() }.isSuccess }
+        onNodeWithText("Your own chat: talk 1:1 with the Agent there").assertExists()
+        onNodeWithTag("channels_pick_wa:self").performClick()
+        waitForIdle()
+        onNodeWithText("Add 1 room").performScrollTo().performClick()
+        waitForIdle()
+        assertTrue(repo.log.last().endsWith("wa:self>miso"), repo.log.last())
+        assertEquals(true, repo.snapshot.rooms.single { it.name == "Message yourself" }.self_chat)
+    }
+
+    @Test fun a_self_chat_room_says_every_message_goes_to_the_agent_and_has_no_own_number_warning() = runComposeUiTest {
+        val snap = FakeChannelsRepository.prototypeSnapshot().let { s ->
+            s.copy(rooms = s.rooms + dev.supermux.proto.ChannelRoom("r_me", "me", "a_c1", "Message yourself", "direct", "miso", "every", may = "send", self_chat = true))
+        }
+        show(FakeChannelsRepository(snap), "room:a_c1:r_me")
+        onNodeWithText("Every message you write here goes to Miso.").performScrollTo().assertExists()
+        onNodeWithTag("channels_warn_as_you").assertDoesNotExist()
+        onNodeWithTag("channels_self_mark_box").assertDoesNotExist()
+    }
+
+    @Test fun an_older_message_yourself_room_is_marked_with_one_tap() = runComposeUiTest {
+        val snap = FakeChannelsRepository.prototypeSnapshot().let { s ->
+            s.copy(rooms = s.rooms + dev.supermux.proto.ChannelRoom("r_old", "me", "a_c6", "Message yourself", "direct", "miso", "every"))
+        }
+        val repo = FakeChannelsRepository(snap)
+        show(repo, "room:a_c6:r_old")
+        onNodeWithTag("channels_self_mark").performClick()
+        waitForIdle()
+        assertEquals("patchRoom r_old self=true", repo.log.last())
+        onNodeWithTag("channels_self_mark_box").assertDoesNotExist()
+    }
+
+    @Test fun whose_number_can_be_changed_on_the_account_page() = runComposeUiTest {
+        val repo = FakeChannelsRepository()
+        show(repo, "account:a_c6")
+        onNodeWithTag("channels_warn_own").assertDoesNotExist()
+        onNodeWithTag("channels_whose_mine").performScrollTo().performClick()
+        waitForIdle()
+        assertEquals("patchAccount a_c6 own=true", repo.log.last())
+        // Now it is the owner's own number: the ban warning shows.
+        onNodeWithTag("channels_warn_own").assertExists()
+    }
+
+    @Test fun a_chat_that_starts_while_the_picker_is_open_shows_up_and_becomes_an_every_message_room() = runComposeUiTest {
+        val repo = FakeChannelsRepository(refreshMs = 30_000)
+        show(repo, "add:a_c6")
+        waitUntil(timeoutMillis = 5_000) { runCatching { onNodeWithTag("channels_pick_wa:self").assertExists() }.isSuccess }
+        onNodeWithTag("channels_pick_wa:ahmet").assertDoesNotExist()
+        // The owner writes to the spare number from his own WhatsApp.
+        repo.chatStarts("a_c6", dev.supermux.proto.ChannelChatInfo("wa:ahmet", "Ahmet", "direct", 2, last_activity = "2026-12-02T10:00:00Z"))
+        mainClock.advanceTimeBy(11_000)
+        waitUntil(timeoutMillis = 5_000) { runCatching { onNodeWithTag("channels_pick_wa:ahmet").assertExists() }.isSuccess }
+        onNodeWithTag("channels_pick_wa:ahmet").performClick()
+        waitForIdle()
+        onNodeWithText("Add 1 room").performScrollTo().performClick()
+        waitForIdle()
+        val room = repo.snapshot.rooms.single { it.name == "Ahmet" }
+        assertEquals("every", room.looks)
+    }
+
     @Test fun a_spare_number_has_no_ban_warning_on_its_account_page() = runComposeUiTest {
         show(FakeChannelsRepository(), "account:a_c6")
         onNodeWithTag("channels_account_page").assertIsDisplayed()
         onNodeWithTag("channels_warn_own").assertDoesNotExist()
+        onNodeWithText("People who message +90 541 ··· 77 ask first; you let them in.").assertExists()
     }
 
     @Test fun the_own_number_account_page_warns_and_disconnects_after_asking() = runComposeUiTest {

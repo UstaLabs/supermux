@@ -19,7 +19,7 @@
     <string name="ch_sign">Say it is an AI</string>
     <string name="ch_sign_desc">Replies from an Agent end with “— %1$s (AI)”. People in a group can tell who wrote.</string>
     <string name="ch_strangers">Strangers</string>
-    <string name="ch_strangers_desc">Someone who is not in a room writes to a bot or business number: they get a code and you decide.</string>
+    <string name="ch_strangers_desc">Someone who is not in a room writes to a bot, a business number or an Agent’s spare number: they get a code and you decide.</string>
     <string name="ch_strangers_ask">Ask me</string>
     <string name="ch_unavailable">This machine’s supermux can’t connect channels yet. Update it to use this page.</string>
     <string name="ch_loading">Loading channels…</string>
@@ -64,6 +64,7 @@
     <string name="ch_detail_engine_unavailable">The WhatsApp engine is not running on this computer.</string>
 
     <string name="ch_back_channels">Channels</string>
+    <string name="ch_spare_requests">People who message %1$s ask first; you let them in.</string>
     <string name="ch_rooms">Rooms</string>
     <string name="ch_add_room">Add a room</string>
     <string name="ch_account">Account</string>
@@ -105,6 +106,10 @@
     <string name="ch_mention_telegram">Wakes on %1$s, a reply to the bot, or a /command@bot.</string>
     <string name="ch_mention_email">Wakes on mail to its own address (you+%1$s@…) in To or Cc, or a reply in a thread it wrote in.</string>
     <string name="ch_mention_other">Wakes on a mention or a reply.</string>
+    <string name="ch_self_every_desc">Every message you write here goes to %1$s.</string>
+    <string name="ch_self_mention">Wakes on a reply to its message or its trigger word (“%1$s”) at the start of a message.</string>
+    <string name="ch_self_mark_text">This is the number’s own chat (Message yourself). Mark it so what you write here reaches %1$s.</string>
+    <string name="ch_self_mark">Mark it</string>
     <string name="ch_trigger">Trigger word</string>
     <string name="ch_trigger_where">at the start of a message, any case</string>
     <string name="ch_trigger_edit">Change</string>
@@ -191,11 +196,11 @@
     <string name="ch_phone_code_title">Type this code on the phone</string>
     <string name="ch_phone_step2">Settings ▸ Linked devices ▸ Link a device ▸ Link with phone number instead</string>
     <string name="ch_phone_step3">Type the code shown here</string>
-    <string name="ch_whose">Whose number is it?</string>
+    <string name="ch_whose">Whose number is this?</string>
     <string name="ch_whose_mine">Mine</string>
-    <string name="ch_whose_spare">A spare</string>
-    <string name="ch_whose_mine_desc">Your own number: an @mention of it means you, so Agents wake on a trigger word.</string>
-    <string name="ch_whose_spare_desc">A second SIM or eSIM just for Agents: an @mention of it wakes the Agent.</string>
+    <string name="ch_whose_spare">The Agent’s own</string>
+    <string name="ch_whose_mine_desc">The Agent answers when you say its trigger word or reply to it.</string>
+    <string name="ch_whose_spare_desc">A spare number for the Agent: mentions of it wake the Agent.</string>
     <string name="ch_warn_main_title">Before you link your main number</string>
     <string name="ch_warn_main_text">Automating a personal WhatsApp number is against WhatsApp’s terms and numbers do get banned. supermux never starts chats, never bulk-messages, and waits for your OK before sending. A second SIM or an eSIM avoids the risk entirely.</string>
 
@@ -234,7 +239,12 @@
     <!-- Room picker -->
     <string name="ch_pick_lede">Connected as %1$s. Pick the rooms an Agent should read. Everything else stays unread, and you can add rooms later.</string>
     <string name="ch_pick_more_lede">Pick more rooms from %1$s. Everything else stays unread.</string>
-    <string name="ch_pick_people">%1$d people</string>
+    <string name="ch_pick_self">Message yourself</string>
+    <string name="ch_pick_self_sub">Your own chat: talk 1:1 with the Agent there</string>
+    <plurals name="ch_pick_people_n">
+        <item quantity="one">%1$d person</item>
+        <item quantity="other">%1$d people</item>
+    </plurals>
     <string name="ch_pick_give">Give to an Agent</string>
     <string name="ch_pick_hint">New rooms start safe: when mentioned in groups, every message in direct chats, and ask me first before anything is sent. Tap a room afterwards to change it.</string>
     <string name="ch_pick_finish_none">Finish without rooms</string>

@@ -446,7 +446,7 @@ private fun AccountCard(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            ServiceTile(a.mark(), 30.dp)
+            ServiceTile(a, 30.dp)
             Column(Modifier.weight(1f)) {
                 Text(a.title(), fontSize = if (m.phone) 15.sp else 13.5.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(
@@ -546,7 +546,7 @@ private fun AccountBody(repo: ChannelsRepository, snap: ChannelsSnapshot, a: Cha
     val rooms = snap.roomsOf(a.id)
 
     Row(Modifier.padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        ServiceTile(a.mark(), 40.dp)
+        ServiceTile(a, 40.dp)
         Column {
             Text(a.address_masked, fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium, color = c.text)
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
@@ -573,6 +573,10 @@ private fun AccountBody(repo: ChannelsRepository, snap: ChannelsSnapshot, a: Cha
         SetupPanel(repo, a.id)
     }
 
+    // The Agent's own spare number: a new person's message is a request the owner decides, like a bot's.
+    if (a.howKind == AccountHow.LinkedNumber && !a.own_identity) {
+        Hint(localized(Str.ch_spare_requests, a.address_masked.ifBlank { a.label }), Modifier.testTag("channels_spare_requests"))
+    }
     KitSectionHead(localized(Str.ch_rooms))
     BoxedList(Modifier.padding(top = 2.dp)) {
         if (rooms.isEmpty()) {
@@ -587,6 +591,24 @@ private fun AccountBody(repo: ChannelsRepository, snap: ChannelsSnapshot, a: Cha
 
     KitSectionHead(localized(Str.ch_account))
     NameRow(a) { name -> w.run({ repo.patchAccount(a.id, AccountPatch(label = name)) }) }
+    // A linked number: whose it is decides what wakes the Agent (the owner's own → its trigger word; the Agent's own →
+    // a mention of the number). Asked when linking; changeable here.
+    if (a.howKind == AccountHow.LinkedNumber) {
+        KitRow(
+            localized(Str.ch_whose),
+            Modifier.testTag("channels_whose_row"),
+            description = localized(if (a.own_identity) Str.ch_whose_mine_desc else Str.ch_whose_spare_desc),
+            stacked = kitMetrics().phone,
+        ) {
+            KitOptions(
+                listOf(true, false), a.own_identity,
+                onSelect = { mine -> w.run({ repo.patchAccount(a.id, AccountPatch(own_identity = mine)) }) },
+                label = { localized(if (it) Str.ch_whose_mine else Str.ch_whose_spare) },
+                fill = kitMetrics().phone,
+                tag = { if (it) "channels_whose_mine" else "channels_whose_spare" },
+            )
+        }
+    }
     val team = a.scopeKind == ChannelScope.Team
     KitRow(
         localized(Str.ch_shared),
@@ -696,7 +718,7 @@ private fun RoomScope(a: ChannelAccount, r: ChannelRoom) {
         RoomKind.Anyone -> localized(Str.ch_room_anyone, a.title())
         RoomKind.Direct, null -> localized(Str.ch_room_direct, a.title())
     }
-    ScopeLine(where) { ServiceTile(a.mark(), 16.dp) }
+    ScopeLine(where) { ServiceTile(a, 16.dp) }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -710,6 +732,19 @@ private fun RoomBody(repo: ChannelsRepository, a: ChannelAccount, r: ChannelRoom
     val agentName = dir.name(r.agent)
     val looks = r.looksOf ?: RoomLooks.Mention
     val may = r.mayOf ?: RoomMay.Ask
+
+    // A room made before rooms knew their self chat ("Message yourself" picked earlier): one tap marks it.
+    if (!r.self_chat && r.kindOf == RoomKind.Direct && r.name == "Message yourself") { // i18n-ok: the sidecar's wire name
+        Row(
+            Modifier.fillMaxWidth().padding(top = 12.dp).clip(RoundedCornerShape(8.dp)).background(c.wash)
+                .padding(horizontal = 12.dp, vertical = 10.dp).testTag("channels_self_mark_box"),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Text(localized(Str.ch_self_mark_text, agentName), fontSize = 12.5.sp, lineHeight = 18.sp, color = c.dim, modifier = Modifier.weight(1f))
+            KitGhostButton(localized(Str.ch_self_mark), { patch(RoomPatch(self_chat = true)) }, Modifier.testTag("channels_self_mark"))
+        }
+    }
 
     KitSectionHead(localized(Str.ch_agent))
     if (dir.agents.isEmpty()) {
@@ -731,13 +766,15 @@ private fun RoomBody(repo: ChannelsRepository, a: ChannelAccount, r: ChannelRoom
     Hint(localized(Str.ch_agent_hint))
 
     KitSectionHead(localized(Str.ch_when))
-    val mentionText = mentionHow(a, r, agentName) + " " + localized(Str.ch_context_rest)
+    // The account's own chat: what the owner writes there goes to the Agent, on a spare number as on his own.
+    val self = r.self_chat
+    val mentionText = (if (self) localized(Str.ch_self_mention, r.triggerWordOr(agentName)) else mentionHow(a, r, agentName)) + " " + localized(Str.ch_context_rest)
     BoxedList(Modifier.testTag("channels_looks")) {
         RoomLooks.entries.forEachIndexed { i, k ->
             OptionCard(
                 k.label(),
                 when (k) {
-                    RoomLooks.Every -> localized(Str.ch_wake_every_desc)
+                    RoomLooks.Every -> if (self) localized(Str.ch_self_every_desc, agentName) else localized(Str.ch_wake_every_desc)
                     RoomLooks.Mention -> mentionText
                     RoomLooks.Schedule -> localized(Str.ch_wake_schedule_desc)
                 },
@@ -755,9 +792,9 @@ private fun RoomBody(repo: ChannelsRepository, a: ChannelAccount, r: ChannelRoom
             )
         }
     }
-    if (looks == RoomLooks.Mention && a.isOwnLinkedNumber()) {
+    if (looks == RoomLooks.Mention && (a.isOwnLinkedNumber() || self)) {
         TriggerWord(r.triggerWordOr(agentName)) { word -> patch(RoomPatch(trigger_word = word)) }
-        Hint(localized(Str.ch_trigger_spare_hint, agentName))
+        if (!self) Hint(localized(Str.ch_trigger_spare_hint, agentName))
     }
     if (looks == RoomLooks.Schedule) {
         FlowRow(
@@ -797,7 +834,7 @@ private fun RoomBody(repo: ChannelsRepository, a: ChannelAccount, r: ChannelRoom
             )
         }
     }
-    if (may == RoomMay.Send && a.isOwnLinkedNumber()) {
+    if (may == RoomMay.Send && a.isOwnLinkedNumber() && !self) {
         NoteBox(localized(Str.ch_warn_as_you_title), localized(Str.ch_warn_as_you_text), warn = true, modifier = Modifier.testTag("channels_warn_as_you"))
     }
 
