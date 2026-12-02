@@ -74,15 +74,6 @@ object ChannelGlyphs {
     val Team by lazy { g("team", circle(8f, 9f, 2.6f), circle(16f, 9f, 2.6f), "M3 18.5c.7-2.4 2.6-3.8 5-3.8s4.3 1.4 5 3.8", "M11 18.5c.7-2.4 2.6-3.8 5-3.8s4.3 1.4 5 3.8") }
     val Warn by lazy { g("warnTri", "M12 4l9 15.5H3z", "M12 10v4", "M12 16.8h.01") }
 
-    /** The service marks: flat glyphs drawn by hand for the brand-coloured tiles (no logos copied). */
-    val WhatsApp by lazy { g("svcWa", "M12 4.5a7.5 7.5 0 0 0-6.4 11.4L4.5 19.5l3.7-1A7.5 7.5 0 1 0 12 4.5z", "M9.3 8.8c.3 2.6 2.6 5.1 5.4 5.6l1-1.1-1.6-.9-.7.6c-1-.4-1.9-1.3-2.3-2.3l.6-.7-.9-1.6z", stroke = 1.6f) }
-    val Telegram by lazy { g("svcTg", "M4.5 11.5l14.5-6-2.5 13-4.5-3.5-2.5 2.5v-4l6.5-6-8 5z", stroke = 1.6f) }
-    val Email by lazy { g("svcEm", "M4.5 6.5h15v11h-15z", "M5 7l7 5.5L19 7", stroke = 1.6f) }
-    val Slack by lazy { g("svcSl", "M9.5 4.5v15M14.5 4.5v15M4.5 9.5h15M4.5 14.5h15", stroke = 1.6f) }
-    val Discord by lazy { g("svcDc", "M7 7.5c3-1.3 7-1.3 10 0l1.5 8.5c-1.6 1.3-3.3 2-4.5 2l-.8-1.5M7 7.5L5.5 16c1.6 1.3 3.3 2 4.5 2l.8-1.5", "M9.5 12.5h.01M14.5 12.5h.01", stroke = 1.6f) }
-    val Sms by lazy { g("svcSms", "M5 6.5h14v9H10l-4 3v-3H5z", stroke = 1.6f) }
-    val Loop by lazy { g("svcLo", "M7 9a5 5 0 0 1 9-1.5", "M17 15a5 5 0 0 1-9 1.5", "M16.5 4.5v3.5H13", "M7.5 19.5V16H11", stroke = 1.6f) }
-
     private fun g(name: String, vararg paths: String, stroke: Float = 1.5f): ImageVector {
         val b = ImageVector.Builder(
             name = "channels.$name", defaultWidth = 24.dp, defaultHeight = 24.dp, viewportWidth = 24f, viewportHeight = 24f,
@@ -104,27 +95,6 @@ object ChannelGlyphs {
         "M${cx - r} ${cy}a$r $r 0 1 0 ${2 * r} 0a$r $r 0 1 0 ${-2 * r} 0"
 }
 
-/** A service's brand tone and glyph: flat tiles, the prototype's colours. */
-internal fun ServiceMark.tone(): Color = when (this) {
-    ServiceMark.WhatsApp -> Color(0xFF25A35A)
-    ServiceMark.Telegram -> Color(0xFF2A8FD0)
-    ServiceMark.Email -> Color(0xFF7A6A58)
-    ServiceMark.Slack -> Color(0xFF6B3F74)
-    ServiceMark.Discord -> Color(0xFF5865C8)
-    ServiceMark.Sms -> Color(0xFF4C7A3C)
-    ServiceMark.Loopback -> Color(0xFF6B7280)
-}
-
-internal fun ServiceMark.glyph(): ImageVector = when (this) {
-    ServiceMark.WhatsApp -> ChannelGlyphs.WhatsApp
-    ServiceMark.Telegram -> ChannelGlyphs.Telegram
-    ServiceMark.Email -> ChannelGlyphs.Email
-    ServiceMark.Slack -> ChannelGlyphs.Slack
-    ServiceMark.Discord -> ChannelGlyphs.Discord
-    ServiceMark.Sms -> ChannelGlyphs.Sms
-    ServiceMark.Loopback -> ChannelGlyphs.Loop
-}
-
 internal fun ServiceMark.nameKey(): StringKey = when (this) {
     ServiceMark.WhatsApp -> Str.ch_svc_whatsapp
     ServiceMark.Telegram -> Str.ch_svc_telegram
@@ -135,15 +105,26 @@ internal fun ServiceMark.nameKey(): StringKey = when (this) {
     ServiceMark.Loopback -> Str.ch_svc_loopback
 }
 
-/** `.ch-tile`: the service's glyph in white on its tone, corners at 26% of the side. Decoration: the title names it. */
+/** The service's own mark (its logo in its colour, or a glyph on a tile where it has none). Decoration. */
 @Composable
 internal fun ServiceTile(mark: ServiceMark, size: Dp, modifier: Modifier = Modifier) {
-    Box(
-        modifier.size(size).clip(RoundedCornerShape(size * 0.26f)).background(mark.tone()).clearAndSetSemantics {},
-        contentAlignment = Alignment.Center,
-    ) {
-        Icon(mark.glyph(), contentDescription = null, tint = Color.White, modifier = Modifier.size(size * if (size < 20.dp) 0.7f else 0.62f))
-    }
+    dev.supermux.ui.channels.ChannelBrandIcon(mark.brand(), size, modifier)
+}
+
+/** An account's mark: Gmail's for a Gmail mailbox, WhatsApp's for both WhatsApp ways. */
+@Composable
+internal fun ServiceTile(account: dev.supermux.proto.ChannelAccount, size: Dp, modifier: Modifier = Modifier) {
+    dev.supermux.ui.channels.ChannelBrandIcon(dev.supermux.ui.channels.ChannelBrand.of(account.service, account.how, account.address_masked), size, modifier)
+}
+
+internal fun ServiceMark.brand(): dev.supermux.ui.channels.ChannelBrand = when (this) {
+    ServiceMark.WhatsApp -> dev.supermux.ui.channels.ChannelBrand.WhatsApp
+    ServiceMark.Telegram -> dev.supermux.ui.channels.ChannelBrand.Telegram
+    ServiceMark.Email -> dev.supermux.ui.channels.ChannelBrand.Email
+    ServiceMark.Slack -> dev.supermux.ui.channels.ChannelBrand.Slack
+    ServiceMark.Discord -> dev.supermux.ui.channels.ChannelBrand.Discord
+    ServiceMark.Sms -> dev.supermux.ui.channels.ChannelBrand.Sms
+    ServiceMark.Loopback -> dev.supermux.ui.channels.ChannelBrand.Loopback
 }
 
 /** `.ch-dot`: 7 dp, ok-green when connected, warning when it needs you, faint otherwise. */

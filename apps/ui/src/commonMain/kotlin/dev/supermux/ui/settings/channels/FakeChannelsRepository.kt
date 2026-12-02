@@ -268,6 +268,7 @@ class FakeChannelsRepository(
         /** What the room picker finds on each kind of account (the prototype's FOUND). */
         fun prototypeChats(a: ChannelAccount): List<ChannelChatInfo> = when (a.service) {
             "whatsapp" -> listOf(
+                ChannelChatInfo("wa:self", "Message yourself", "direct", 1, is_self = true),
                 ChannelChatInfo("wa:annem", "Annem", "direct", last_text = "Yarın geliyor musun?"),
                 ChannelChatInfo("wa:ev", "Ev 🏠", "group", 5, last_text = "Ekmek alan var mı?"),
                 ChannelChatInfo("wa:site", "Site Yönetimi", "group", 112, last_text = "Su kesintisi 14:00–17:00"),

@@ -337,6 +337,8 @@ data class ChannelChatInfo(
     val last_text: String? = null,
     /** The room this chat already is, if any. */
     val room_id: String? = null,
+    /** The account's own chat with itself (WhatsApp's "Message yourself"). */
+    val is_self: Boolean = false,
 ) {
     val kindOf: RoomKind? get() = RoomKind.of(kind)
 }

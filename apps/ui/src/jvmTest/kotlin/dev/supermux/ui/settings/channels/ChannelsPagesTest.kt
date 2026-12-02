@@ -119,6 +119,18 @@ class ChannelsPagesTest {
         onNodeWithText("vt_7f3c9a1e").assertExists()
     }
 
+    @Test fun the_whatsapp_picker_offers_message_yourself_first() = runComposeUiTest {
+        val repo = FakeChannelsRepository()
+        show(repo, "add:a_c1")
+        waitUntil(timeoutMillis = 5_000) { runCatching { onNodeWithTag("channels_pick_wa:self").assertExists() }.isSuccess }
+        onNodeWithText("Your own chat: talk 1:1 with the Agent there").assertExists()
+        onNodeWithTag("channels_pick_wa:self").performClick()
+        waitForIdle()
+        onNodeWithText("Add 1 room").performScrollTo().performClick()
+        waitForIdle()
+        assertTrue(repo.log.last().endsWith("wa:self>miso"), repo.log.last())
+    }
+
     @Test fun a_spare_number_has_no_ban_warning_on_its_account_page() = runComposeUiTest {
         show(FakeChannelsRepository(), "account:a_c6")
         onNodeWithTag("channels_account_page").assertIsDisplayed()

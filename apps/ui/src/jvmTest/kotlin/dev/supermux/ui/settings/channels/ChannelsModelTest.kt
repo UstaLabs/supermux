@@ -103,4 +103,16 @@ class ChannelsModelTest {
         assertEquals("Token revoked by Telegram", a.copy(status_detail = "Token revoked by Telegram").detailText())
         assertEquals("It was logged out by the service.", a.copy(status_detail = null).detailText())
     }
+
+    @Test fun the_picker_puts_the_self_chat_first_then_one_to_one_chats_newest_first_then_groups() {
+        val chats = listOf(
+            dev.supermux.proto.ChannelChatInfo("g1", "Ev", "group", 5, last_activity = "2026-12-02T09:00:00Z"),
+            dev.supermux.proto.ChannelChatInfo("d1", "Kerem", "direct", last_activity = "2026-12-01T09:00:00Z"),
+            dev.supermux.proto.ChannelChatInfo("me", "Message yourself", "direct", 1),
+            dev.supermux.proto.ChannelChatInfo("d2", "Annem", "direct", last_activity = "2026-12-02T08:00:00Z"),
+        )
+        assertEquals(listOf("me", "d2", "d1", "g1"), chats.orderedForPicker().map { it.chat_ref })
+        assertTrue(dev.supermux.proto.ChannelChatInfo("x", "Me", "direct", is_self = true).isSelfChat())
+        assertTrue(!dev.supermux.proto.ChannelChatInfo("y", "Message yourself", "group").isSelfChat())
+    }
 }

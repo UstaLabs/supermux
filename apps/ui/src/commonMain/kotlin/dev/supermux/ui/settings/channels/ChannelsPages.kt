@@ -446,7 +446,7 @@ private fun AccountCard(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            ServiceTile(a.mark(), 30.dp)
+            ServiceTile(a, 30.dp)
             Column(Modifier.weight(1f)) {
                 Text(a.title(), fontSize = if (m.phone) 15.sp else 13.5.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(
@@ -546,7 +546,7 @@ private fun AccountBody(repo: ChannelsRepository, snap: ChannelsSnapshot, a: Cha
     val rooms = snap.roomsOf(a.id)
 
     Row(Modifier.padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        ServiceTile(a.mark(), 40.dp)
+        ServiceTile(a, 40.dp)
         Column {
             Text(a.address_masked, fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium, color = c.text)
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
@@ -696,7 +696,7 @@ private fun RoomScope(a: ChannelAccount, r: ChannelRoom) {
         RoomKind.Anyone -> localized(Str.ch_room_anyone, a.title())
         RoomKind.Direct, null -> localized(Str.ch_room_direct, a.title())
     }
-    ScopeLine(where) { ServiceTile(a.mark(), 16.dp) }
+    ScopeLine(where) { ServiceTile(a, 16.dp) }
 }
 
 @OptIn(ExperimentalLayoutApi::class)

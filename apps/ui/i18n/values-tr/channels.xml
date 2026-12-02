@@ -221,7 +221,12 @@
 
     <string name="ch_pick_lede">%1$s olarak bağlandı. Bir Ajanın okuyacağı odaları seçin. Diğer her şey okunmadan kalır; daha sonra oda ekleyebilirsiniz.</string>
     <string name="ch_pick_more_lede">%1$s hesabından başka odalar seçin. Diğer her şey okunmadan kalır.</string>
-    <string name="ch_pick_people">%1$d kişi</string>
+    <string name="ch_pick_self">Kendine mesaj</string>
+    <string name="ch_pick_self_sub">Kendi sohbetiniz: Ajanla orada birebir konuşun</string>
+    <plurals name="ch_pick_people_n">
+        <item quantity="one">%1$d kişi</item>
+        <item quantity="other">%1$d kişi</item>
+    </plurals>
     <string name="ch_pick_give">Bir Ajana ver</string>
     <string name="ch_pick_hint">Yeni odalar güvenli başlar: gruplarda anıldığında, birebir sohbetlerde her mesajda bakar ve bir şey göndermeden önce size sorar. Değiştirmek için sonra odaya dokunun.</string>
     <string name="ch_pick_finish_none">Oda eklemeden bitir</string>

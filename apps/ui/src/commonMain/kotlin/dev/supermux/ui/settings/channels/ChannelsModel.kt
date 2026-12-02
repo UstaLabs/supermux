@@ -258,3 +258,20 @@ fun suggestedAgent(snapshot: ChannelsSnapshot, accountId: String, agents: kotlin
     val counts = snapshot.roomsOf(accountId).groupingBy { it.agent }.eachCount()
     return agents.maxByOrNull { counts[it] ?: 0 }?.takeIf { (counts[it] ?: 0) > 0 } ?: agents.firstOrNull()
 }
+
+/**
+ * The account's own chat with itself (WhatsApp's "Message yourself"): flagged by the broker, or, from a sidecar that
+ * does not flag it yet, the one-person direct chat it names so.
+ */
+fun ChannelChatInfo.isSelfChat(): Boolean = is_self || (kindOf == RoomKind.Direct && name == "Message yourself") // i18n-ok: the sidecar's wire name
+
+/**
+ * The picker's order: the self chat first (talk 1:1 with the Agent there), then one-to-one chats, newest first, then
+ * everything else (groups, labels) newest first; chats with no activity keep the broker's order at the end of each.
+ */
+fun List<ChannelChatInfo>.orderedForPicker(): List<ChannelChatInfo> {
+    val newest = compareByDescending<ChannelChatInfo> { it.last_activity?.let(::parseIsoMillis) ?: Long.MIN_VALUE }
+    val (self, rest) = partition { it.isSelfChat() }
+    val (direct, others) = rest.partition { it.kindOf == RoomKind.Direct }
+    return self + direct.sortedWith(newest) + others.sortedWith(newest)
+}

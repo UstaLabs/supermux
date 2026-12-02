@@ -656,7 +656,8 @@ private fun RoomsStep(
             KitTextField(st.query, { st.query = it }, placeholder = localized(Str.ch_pick_search), fieldTag = "channels_pick_search", modifier = Modifier.padding(bottom = 8.dp))
         }
         val q = st.query.trim().lowercase()
-        val shown = if (q.isEmpty()) chats else chats.filter { it.name.lowercase().contains(q) }
+        val ordered = chats.orderedForPicker()
+        val shown = if (q.isEmpty()) ordered else ordered.filter { it.name.lowercase().contains(q) || (it.isSelfChat() && localized(Str.ch_pick_self).lowercase().contains(q)) }
         val agentIds = dir.agents.map { it.id }
         BoxedList(Modifier.testTag("channels_pick")) {
             shown.forEachIndexed { i, chat ->
@@ -714,10 +715,17 @@ private fun PickRow(
         Icon(chat.kindOf.glyph(), contentDescription = null, tint = c.dim, modifier = Modifier.size(18.dp))
         Column(Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(chat.name, fontSize = if (m.phone) 14.5.sp else 13.sp, lineHeight = 20.sp, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-                chat.people_count?.let { Text(localized(Str.ch_pick_people, it), fontSize = 11.5.sp, color = c.faint, modifier = Modifier.padding(start = 4.dp)) }
+                val self = chat.isSelfChat()
+                Text(if (self) localized(Str.ch_pick_self) else chat.name, fontSize = if (m.phone) 14.5.sp else 13.sp, lineHeight = 20.sp, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                if (chat.kindOf == dev.supermux.proto.RoomKind.Group) {
+                    chat.people_count?.let { Text(localizedPlural(Plurals.ch_pick_people_n, it, it), fontSize = 11.5.sp, color = c.faint, modifier = Modifier.padding(start = 4.dp)) }
+                }
             }
-            val sub = if (already) localized(Str.ch_pick_already) else chat.last_text
+            val sub = when {
+                already -> localized(Str.ch_pick_already)
+                chat.isSelfChat() -> localized(Str.ch_pick_self_sub)
+                else -> chat.last_text
+            }
             if (!sub.isNullOrBlank()) Text(sub, fontSize = 11.5.sp, lineHeight = 16.sp, color = c.dim, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         if (agent != null) {
