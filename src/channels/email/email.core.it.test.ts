@@ -142,8 +142,6 @@ run("email through the Channels core", () => {
           smtp_port: smtp.port,
           smtp_secure: false,
           allow_plaintext: true,
-          // Until Core passes the rooms' chat refs itself (asked), the watched folder rides in config.
-          chats: ["INBOX"],
         },
         secrets: { password: "pw" },
       },
@@ -178,6 +176,8 @@ run("email through the Channels core", () => {
     await until(() => wakes.length >= 1)
     await core.idle()
     expect(wakes).toHaveLength(1)
+    const stored = db.query("SELECT subject FROM channel_messages WHERE text LIKE '%Can we do lunch%'").get() as { subject: string | null }
+    expect(stored.subject).toBe("Lunch on Thursday?")
     expect(wakes[0]!.agent).toBe("s-muxie")
     expect(wakes[0]!.text).toContain("Alice")
     expect(wakes[0]!.text).toContain("Can we do lunch on Thursday?")
@@ -202,8 +202,9 @@ run("email through the Channels core", () => {
     expect(got.inReplyTo).toBe(`<c2.${tag}@x>`)
     expect(got.subject).toBe("Re: Lunch on Thursday?")
     expect(got.text).toContain("Thursday works. 12:30?")
-    // Until Core passes from_alias (asked), the Agent's mail goes From the account address.
-    expect([alias, agentAddr]).toContain(got.from?.value[0]?.address ?? "")
+    // The Agent's mail goes From (and Reply-To) its plus-alias, derived from ConnectorSend.agent.
+    expect(got.from?.value[0]).toEqual({ address: alias, name: "Muxie" })
+    expect(got.replyTo?.value[0]?.address).toBe(alias)
   }, 30_000)
 
   test("Alice's answer to Muxie's mail wakes it as a reply, with no alias", async () => {

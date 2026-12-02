@@ -36,7 +36,7 @@ import type {
   ConnectorSend,
 } from "../../core/channels/connector"
 import type { AccountStatus, ChatInfo } from "../../core/channels/types"
-import { isOwnMailbox, mailboxOf, splitAddress } from "./address"
+import { aliasTagFor, isOwnMailbox, mailboxOf, plusAlias, splitAddress } from "./address"
 import { classifyImapError, errorText, withImap } from "./imap"
 import { attachmentAt, MAX_ATTACHMENT_BYTES, parseMail, syntheticId } from "./parse"
 import { EMAIL_PRESETS, presetForAddress } from "./presets"
@@ -139,10 +139,7 @@ export class EmailConnector implements Connector {
     if (entry.chats.size === 0) void this.healthCheck(entry)
   }
 
-  /**
-   * Which chat refs (folders) are rooms. Asked of Core as an optional Connector
-   * method; until it exists the core passes `config.chats` and re-opens.
-   */
+  /** Which chat refs (folders) are rooms: the core calls it after openAccount and on every room change. */
   async setChats(account: string, chatRefs: string[]): Promise<void> {
     const entry = this.open.get(account)
     if (!entry) throw new Error(`email account ${account} is not open`)
@@ -218,10 +215,13 @@ export class EmailConnector implements Connector {
     if (!parent && req.thread) parent = entry.store.latestInThread(req.thread, folderOf(req.chat)) ?? entry.store.latestInThread(req.thread)
     if (!parent) return fail("unsupported", "Email only replies: say which mail (--reply) or thread to answer. supermux never starts a conversation by email.")
 
-    if (req.from_alias) {
-      const s = splitAddress(req.from_alias)
-      if (!s?.tag || !isOwnMailbox(req.from_alias, entry.cfg.address)) {
-        return fail("unsupported", `${req.from_alias} is not a plus-alias of ${entry.cfg.address}.`)
+    // An Agent's mail goes From its plus-alias, so answers come back To it (the native mention). The owner's
+    // composer (no agent) sends From the account address.
+    const fromAlias = req.from_alias ?? (req.agent && aliasTagFor(req.agent.name) ? plusAlias(entry.cfg.address, req.agent.name) : undefined)
+    if (fromAlias) {
+      const s = splitAddress(fromAlias)
+      if (!s?.tag || !isOwnMailbox(fromAlias, entry.cfg.address)) {
+        return fail("unsupported", `${fromAlias} is not a plus-alias of ${entry.cfg.address}.`)
       }
     }
     for (const f of req.files ?? []) {
@@ -236,7 +236,8 @@ export class EmailConnector implements Connector {
           parent: req.subject ? { ...parent, subject: req.subject } : parent,
           text: req.text,
           files: (req.files ?? []).map((f) => ({ path: f.path, name: f.name, ...(f.mime ? { mime: f.mime } : {}) })),
-          ...(req.from_alias ? { fromAlias: req.from_alias } : {}),
+          ...(fromAlias ? { fromAlias } : {}),
+          ...(req.agent ? { fromName: req.agent.name } : {}),
         },
         this.o.send,
       )
@@ -248,7 +249,7 @@ export class EmailConnector implements Connector {
         at: res.at,
         subject: res.subject,
         from: [res.from],
-        replyTo: req.from_alias ? [res.from] : [],
+        replyTo: fromAlias ? [res.from] : [],
         to: res.to,
         cc: res.cc,
         references: res.references,
@@ -471,6 +472,7 @@ export function toInbound(mail: ParsedEmail): Extract<ConnectorEvent, { type: "m
     mentions: mail.addressedTo.map((ref) => ({ ref, is_self: true })),
     reply_to: mail.repliesTo ? { ext_id: mail.repliesTo, sender_is_self: mail.repliesToOwn === mail.repliesTo } : null,
     thread: mail.threadId,
+    ...(mail.subject ? { subject: mail.subject } : {}),
     files: mail.attachments.map((a) => ({
       ref: encodeFileRef({ folder: mail.folder, uidValidity: mail.uidValidity, uid: mail.uid, index: a.index }),
       kind: a.kind,
@@ -558,6 +560,7 @@ export function configFrom(acc: ConnectorAccount): EmailAccountConfig {
 }
 
 function chatsFrom(acc: ConnectorAccount): string[] | undefined {
+  if (Array.isArray(acc.room_chats)) return acc.room_chats.filter((x) => typeof x === "string" && x.length > 0)
   const v = acc.config.chats
   return Array.isArray(v) ? v.filter((x): x is string => typeof x === "string" && x.length > 0) : undefined
 }
