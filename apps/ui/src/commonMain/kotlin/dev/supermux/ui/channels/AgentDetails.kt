@@ -182,7 +182,7 @@ internal fun RoomList(
         for ((accountId, list) in byAccount) {
             val a = state.account(accountId)
             Row(Modifier.fillMaxWidth().padding(start = 8.dp, end = 8.dp, top = 10.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                ServiceTile(a?.service, 14.dp)
+                ServiceTile(a?.service, 14.dp, how = a?.how, address = a?.address_masked)
                 Spacer(Modifier.width(6.dp))
                 Text(accountTitle(a).uppercaseInAppLanguage(), fontSize = 11.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.3.sp, color = cs.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
