@@ -2,7 +2,7 @@
 // the broker-owned summary schedule. Connectors report; this decides. Ports keep it free of main.ts so it is tested
 // on Loopback with fakes, and the broker wires the real wake chain, push, files and secrets.
 
-import { join } from "node:path"
+import { basename, join } from "node:path"
 import { statSync } from "node:fs"
 import type { ChannelsFrame, ChannelsSnapshot, CreateAccountBody, CreateRoomBody, AccountPatch, MessagesResponse, OwnerSendBody, RoomCard, RoomCounts, RoomPatch, ServiceInfo } from "./api"
 import type { Connector, ConnectorAccount, ConnectorCapabilities, ConnectorErrorCode, ConnectorEvent, InboundRoomMessage } from "./connector"
@@ -842,7 +842,7 @@ export class ChannelsCore {
     const ids: string[] = []
     for (const p of args.paths.map(String)) {
       try { statSync(p) } catch { return fail("not_found", `no file ${p}`) }
-      ids.push(await this.ports.files.put(p, { name: p.split(/[\\/]/).pop() }))
+      ids.push(await this.ports.files.put(p, { name: basename(p) }))
     }
     const { paths: _p, ...rest } = args
     return { ok: true, value: { ...rest, files: [...(Array.isArray(args.files) ? args.files.map(String) : []), ...ids] } }
