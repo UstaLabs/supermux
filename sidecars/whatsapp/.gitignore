@@ -1,0 +1,5 @@
+/supermux-wa
+/supermux-wa.exe
+/out/
+*.db
+*.db-*
