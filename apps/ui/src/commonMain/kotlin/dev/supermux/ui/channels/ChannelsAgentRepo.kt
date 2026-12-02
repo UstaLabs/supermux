@@ -56,8 +56,10 @@ data class AgentChannels(
     /** Requests that would reach [agent] once let in. Only the owner sees them; the Agent never does. */
     fun requestsFor(agent: String): List<ChannelRequest> =
         requests.filter { it.stateOf == RequestState.Waiting && landsAgent(it) == agent }
+    /** The Agent a request lands with, or null: with no "anyone who writes in" room it belongs to no Agent until the
+     *  owner picks one (Settings ▸ Channels' Agent picker). The broker sends that as an empty agent. */
     fun landsAgent(q: ChannelRequest): String? =
-        q.lands?.agent ?: q.lands?.room_id?.let { room(it)?.agent }
+        q.lands?.agent?.takeIf { it.isNotBlank() } ?: q.lands?.room_id?.let { room(it)?.agent }
     fun caps(accountId: String?): ChannelCaps? = accountId?.let { capabilities[it] }
     fun draft(id: String?): ChannelDraft? = drafts.firstOrNull { it.id == id }
 }
