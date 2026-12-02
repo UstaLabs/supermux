@@ -125,7 +125,7 @@ export class ChannelsCore {
     for (const k of keys) { const v = await this.ports.secrets.get(SECRET_PREFIX(a.id, k)); if (v !== undefined) secrets[k] = v }
     const { secret_keys: _s, ...config } = a.config
     const hook = this.ports.webhookUrl?.(a.service, a.id)
-    return { id: a.id, how: a.how, config, secrets, data_dir: join(this.ports.dataDir, "accounts", a.id), room_chats: this.store.rooms({ account: a.id }).map((r) => r.chat_ref), ...(hook ? { webhook_url: hook } : {}) }
+    return { id: a.id, how: a.how, config, secrets, data_dir: join(this.ports.dataDir, "accounts", a.id), room_chats: this.store.rooms({ account: a.id }).map((r) => r.chat_ref), own_identity: a.own_identity, ...(hook ? { webhook_url: hook } : {}) }
   }
 
   private async openOnConnector(a: AccountRow): Promise<void> {
@@ -976,6 +976,9 @@ export class ChannelsCore {
       await this.openOnConnector(this.store.account(id)!)
     } else if (patch.secrets && c) {
       await c.closeAccount(id).catch(() => {}); await this.openOnConnector(this.store.account(id)!)
+    } else if (c && this.store.account(id)!.own_identity !== a.own_identity && a.status !== "disabled") {
+      // openAccount is idempotent: the connector applies the new identity (the sidecar keeps less for "Mine").
+      await this.openOnConnector(this.store.account(id)!)
     }
     this.broadcastAccount(id)
     return { ok: true, value: this.publicAccount(this.store.account(id)!) }

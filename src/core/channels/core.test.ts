@@ -512,3 +512,13 @@ describe("a spare linked number", () => {
     expect(t.core.store.db.query("SELECT COUNT(*) AS n FROM channel_messages").get()).toEqual({ n: 0 })
   })
 })
+
+test("the connector is told own_identity at open, and again when the owner changes it", async () => {
+  const t = setup()
+  const opened: any[] = []
+  const orig = t.lb.openAccount.bind(t.lb); t.lb.openAccount = async (acc) => { opened.push(acc.own_identity); return orig(acc) }
+  const { account } = await withRoom(t, {}, { own_identity: false })
+  await t.core.updateAccount(account, { own_identity: true }, OWNER)
+  await t.core.updateAccount(account, { label: "same identity" }, OWNER)
+  expect(opened).toEqual([false, true])
+})
