@@ -74,7 +74,9 @@ export class TelegramConnector implements Connector {
     try { canDelete = this.bots.capabilities(account, chat).delete.supported } catch { /* account not open: report the service's limits */ }
     return {
       ...base,
-      edit: { supported: true, window_sec: H48 },
+      // The bot's own Business messages have no edit window (Bot API: the 48 h limit is for messages not sent by the
+      // bot), but sending and editing both need an incoming message in the last 24 h: reply_window_sec.
+      edit: { supported: true, window_sec: null },
       delete: { supported: canDelete, window_sec: H48 },
       react: false,
       threads: false,

@@ -243,8 +243,9 @@ export class TelegramBots {
     if (room.businessConnectionId) {
       const rights = acc.businessRights.get(room.businessConnectionId)
       return {
-        // Telegram: business messages can be edited for 48 h; the bot needs the connection's can_reply right.
-        edit: { supported: rights?.canReply !== false, windowSec: H48 },
+        // The 48 h edit limit applies only to business messages NOT sent by the bot; its own have none. Editing (like
+        // sending) needs can_reply, which also only works in chats with an incoming message in the last 24 h.
+        edit: { supported: rights?.canReply !== false },
         delete: { supported: !!rights?.canDeleteSent, windowSec: H48 },
         react: { supported: false },
         media: true,

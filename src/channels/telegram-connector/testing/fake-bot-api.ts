@@ -97,7 +97,7 @@ export class FakeBotApi {
       }
       // Numbers that went through FormData come back as numbers above; ids that are strings stay strings.
     } else if (ct.includes("application/json")) {
-      params = await req.json().catch(() => ({}))
+      params = (await req.json().catch(() => ({}))) as Record<string, any>
     }
     if (!bot) return this.err(401, "Unauthorized")
     this.calls.push({ token, method, params, files })

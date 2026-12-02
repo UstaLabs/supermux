@@ -155,7 +155,7 @@ describe("Connector v2: inbound", () => {
     const ev = await until(() => of("message")[0])
     expect(ev.chat).toMatchObject({ ref: "biz:BCONN-abc_123/chat:5551234", kind: "direct" })
     expect(ev.message.sender.is_self).toBe(true)
-    expect(conn.capabilities("a_1", ev.chat.ref)).toMatchObject({ reply_window_sec: 86400, react: false, edit: { window_sec: 172800 } })
+    expect(conn.capabilities("a_1", ev.chat.ref)).toMatchObject({ reply_window_sec: 86400, react: false, edit: { window_sec: null } })
     expect(conn.capabilities("a_1")).toMatchObject({ reply_window_sec: null, react: true, delete: { supported: true, window_sec: 172800 } })
   })
 

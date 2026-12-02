@@ -297,7 +297,7 @@ export function normalizeUpdate(u: TgUpdate, bot: TgBotIdentity, businessOwners:
       owner: senderOf(c.user),
       ownerChatId: String(c.user_chat_id),
       enabled: !!c.is_enabled,
-      // Bot API 9.0 replaced can_reply (bool on the connection) with a rights object; read both.
+      // Bot API 9.0 moved can_reply from the connection into `rights`; read both so an older payload still works.
       canReply: !!(rights.can_reply ?? c.can_reply),
       canDeleteSent: !!rights.can_delete_sent_messages,
       canEdit: !!(rights.can_reply ?? c.can_reply),

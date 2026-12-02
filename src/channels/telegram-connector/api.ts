@@ -74,7 +74,7 @@ export class TgApi {
 
   async call<T = any>(method: string, params: Record<string, unknown> = {}, opts: { signal?: AbortSignal; files?: Record<string, TgInputFile> } = {}): Promise<T> {
     const url = `${this.apiRoot}/bot${this.token}/${method}`
-    let body: BodyInit
+    let body: FormData | string
     let headers: Record<string, string> | undefined
     const uploads = Object.entries(opts.files ?? {}).filter(([, f]) => "path" in f) as Array<[string, { path: string }]>
     if (uploads.length > 0) {
