@@ -33,6 +33,7 @@ import { ChannelsCore, handleRoomOp } from "./core/channels/core"
 import { builtinConnectors } from "./core/channels/connectors"
 import { WhatsAppBusinessConnector } from "./channels/whatsapp-business/connector"
 import { channelsRoute } from "./core/channels/routes"
+import { appendAgentNote } from "./core/channels/agent-chat"
 import { channelsHookUrl } from "./channels/web/channels-hook"
 import { LoopbackConnector } from "./core/channels/loopback"
 import { fileVault } from "../packages/supermux-core/src/accounts/vault.js"
@@ -2546,11 +2547,11 @@ const channelsCore = new ChannelsCore(db, {
     const sent = await deliverToSession(s.id, text, { channel: "web", chat_id: "web", message_id: messageId })
     return sent.handed ? { handed: true, turn: sent.turn } : { handed: false }
   },
+  // An outbound web row is never mirrored by the log's append listener: appendAgentNote broadcasts it itself.
   note: (agent, text, card) => {
     const s = registry.get(agent)
     if (!s) return
-    const id = `room-note-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
-    try { messageLog.append(s.id, { id: `out:web:${id}`, ts: new Date().toISOString(), direction: "outbound", channel: "web", chat_id: "web", message_id: id, text, room_card: card }) }
+    try { appendAgentNote(messageLog, (f) => webChannel?.broadcastToAll(f), s.id, text, card) }
     catch (err: any) { log.error("channels_note_append_failed", { session: s.name, err: err?.message ?? String(err) }) }
   },
   broadcast: (frame) => webChannel?.broadcastToAll(frame),
