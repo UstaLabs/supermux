@@ -1,0 +1,3 @@
+#!/bin/sh
+echo "supermux-wa placeholder: this build has no WhatsApp sidecar" >&2
+exit 3

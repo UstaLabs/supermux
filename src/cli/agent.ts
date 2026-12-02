@@ -63,6 +63,9 @@ const REF: Array<[string, string, string, string?]> = [
   ["comments", "", "comments ls | reply ID TEXT | resolve ID [TEXT] | dismiss ID [TEXT]   the user's comments on browser pages"],
   ["display", "", "display start [--provider P] [--size WxH] | stop ID · device ls     virtual displays, Android devices"],
   ["applet", "", "applet list|info|new|restart|logs|run|backup …   personal web tools supermux runs for the user (not a project's app); 'applet --help' has the rules", "supermux applet new job-tracker --title \"Job tracker\""],
+  ["room", "ls", "room ls [ROOM]                                  your Channels rooms (an Agent's chats on WhatsApp, Telegram, email…): how each looks, what you may do, unread, drafts; with ROOM its settings and what the service supports", "supermux room ls ev"],
+  ["room", "read", "room read ROOM [--new] [--before MSG] [--grep TEXT] [--mine] [--peek] [--limit N]   a room's messages, newest last, with what you did to each (reading moves your unread marker; --peek leaves it)", "supermux room read ev --new"],
+  ["room", "send", "room send ROOM [TEXT|-] [--reply MSG] [--file F]... [--react EMOJI] [--edit MSG | --delete MSG] [--replace DRAFT | --withdraw DRAFT]   the room decides: sent, a draft for the owner, or refused (exit 4); no command takes a phone number or address", "supermux room send ev --reply m_a7 \"Added milk\""],
   ["api", "", "api OP [-f key=value]... [--input FILE]         raw broker op (rarely needed); 'api OP --help' lists its params"],
 ]
 const LINE = (u: string) => `  supermux ${u}`
@@ -209,8 +212,8 @@ export function helpText(noun = "", verb?: string): string {
 }
 
 const OUTBOUND = new Set(["attach", "show_html", "react", "edit_message", "download_attachment"])
-const BOOL = new Set(["json", "interrupt", "stop-now", "public", "all", "help", "h", "yes"])
-const MULTI = new Set(["member", "f"])
+const BOOL = new Set(["json", "interrupt", "stop-now", "public", "all", "help", "h", "yes", "new", "mine", "peek"])
+const MULTI = new Set(["member", "f", "file"])
 /** Output field names, so `--json id` is a field list and `--json codex` is not. */
 const FIELDS = new Set(["id", "name", "agent", "model", "state", "workdir", "mute", "parent", "children", "council", "status", "created_at", "snippet", "path", "heading", "scope", "url", "port", "public", "session", "messages", "session_id"])
 
@@ -248,7 +251,7 @@ export async function runAgentCli(argv: string[], io: AgentCliIo): Promise<numbe
   const sock = socks[0]
   async function call(name: string, args: Record<string, unknown>, timeoutMs?: number): Promise<any> {
     if (!sock) { io.err("supermux: no broker socket"); throw new Exit(5) }
-    let r: { ok: boolean; value?: unknown; error?: string } | "unreachable" | "timeout" = "unreachable"
+    let r: CallResult | "unreachable" | "timeout" = "unreachable"
     for (const endpoint of socks) {
       r = await callOn(endpoint, name, args, timeoutMs)
       if (r !== "unreachable") break
@@ -256,7 +259,7 @@ export async function runAgentCli(argv: string[], io: AgentCliIo): Promise<numbe
     return settle(r)
   }
   function callOn(endpoint: string, name: string, args: Record<string, unknown>, timeoutMs?: number) {
-    return new Promise<{ ok: boolean; value?: unknown; error?: string } | "unreachable" | "timeout">((res) => {
+    return new Promise<CallResult | "unreachable" | "timeout">((res) => {
       const s = connect(endpoint)
       let buf: Buffer = Buffer.alloc(0)
       const timer = setTimeout(() => { s.destroy(); res("timeout") }, timeoutMs ?? io.timeoutMs ?? 30_000)
@@ -266,12 +269,19 @@ export async function runAgentCli(argv: string[], io: AgentCliIo): Promise<numbe
         buf = Buffer.concat([buf, c])
         const { messages, rest: left } = decodeFrames(buf)
         buf = left
-        for (const m of messages as any[]) if (m?.kind === "result") { clearTimeout(timer); s.end(); res({ ok: !!m.ok, value: m.value, error: m.error }) }
+        for (const m of messages as any[]) if (m?.kind === "result") { clearTimeout(timer); s.end(); res({ ok: !!m.ok, value: m.value, error: m.error, code: m.code, hint: m.hint }) }
       })
     })
   }
-  function settle(r: { ok: boolean; value?: unknown; error?: string } | "unreachable" | "timeout"): any {
+  function settle(r: CallResult | "unreachable" | "timeout"): any {
     if (r === "unreachable" || r === "timeout") { io.err(`supermux: the broker ${r === "timeout" ? "did not answer" : "is unreachable"} (${sock})`); throw new Exit(5) }
+    if (!r.ok && r.code) {
+      // #79: ops that say why (room …): the code picks the exit, and --json carries it for an Agent to branch on.
+      const e = String(r.error ?? "failed")
+      const exit = CODE_EXIT[r.code] ?? 1
+      io.err(json ? JSON.stringify({ error: { code: r.code, message: e, ...(r.hint ? { hint: r.hint } : {}) } }) : `supermux: ${e}${r.hint ? ` (${r.hint})` : ""}`)
+      throw new Exit(exit)
+    }
     if (!r.ok) {
       const e = String(r.error ?? "failed")
       const code = /unknown session|no such|not found|no proxy/i.test(e) ? 3 : /permission denied|can only|only agents|not allowed/i.test(e) ? 4 : 1
@@ -514,6 +524,34 @@ export async function runAgentCli(argv: string[], io: AgentCliIo): Promise<numbe
       }
       case "docs": help(verb ?? "")
       // eslint-disable-next-line no-fallthrough
+      case "room": {
+        // #79 Channels. The broker decides everything (which rooms are yours, send vs draft vs refuse); this only
+        // shapes arguments and prints the broker's own human text.
+        const ROOM = (line: string): string => { if (!rest[0]) usage("which room? (supermux room ls)", line); return rest[0]! }
+        const show = (v: any) => out(v?.json, () => io.out(String(v?.human ?? "")))
+        switch (verb) {
+          case undefined: help("room")
+          // eslint-disable-next-line no-fallthrough
+          case "ls": case "list": { show(await call("room_ls", rest[0] ? { room: rest[0] } : {})); return 0 }
+          case "read": {
+            const room = ROOM("room read ROOM [--new] [--before MSG] [--grep TEXT] [--mine] [--peek] [--limit N]")
+            show(await call("room_read", { room, ...(flags.new === true ? { new: true } : {}), ...(flags.mine === true ? { mine: true } : {}), ...(flags.peek === true ? { peek: true } : {}),
+              ...(str("before") ? { before: str("before") } : {}), ...(str("grep") ? { grep: str("grep") } : {}), ...(num("limit") ? { limit: num("limit") } : {}) }))
+            return 0
+          }
+          case "send": {
+            const line = "room send ROOM [TEXT|-] [--reply MSG] [--file F]... [--react EMOJI] [--edit MSG | --delete MSG] [--replace DRAFT | --withdraw DRAFT]"
+            const room = ROOM(line)
+            const body = text(rest[1])
+            const files = ((flags.file as string[] | undefined) ?? []).map(local)
+            show(await call("room_send", { room, ...(body !== undefined ? { text: body } : {}), ...(files.length ? { paths: files } : {}),
+              ...Object.fromEntries(["reply", "react", "edit", "delete", "replace", "withdraw"].filter((k) => str(k)).map((k) => [k, str(k)])) }, 120_000))
+            return 0
+          }
+          default: usage(`unknown: room ${verb}`, "room ls|read|send …")
+        }
+      }
+      // eslint-disable-next-line no-fallthrough
       case "applet": {
         // #117. Every op goes over this session's socket, so the broker knows which session changed an applet.
         const A = (line: string): string => { if (!rest[0]) usage("which applet?", line); return rest[0]! }
@@ -633,8 +671,18 @@ export async function runAgentCli(argv: string[], io: AgentCliIo): Promise<numbe
 /** The broker ops behind `supermux applet` (#117): socket-only, never MCP tools. */
 export const APPLET_OPS = ["applet_list", "applet_info", "applet_new", "applet_restart", "applet_logs", "applet_run", "applet_backup", "applet_widget"]
 
+/** The broker ops behind `supermux room` (#79 Channels): socket-only, never MCP tools. */
+export const ROOM_OPS = ["room_ls", "room_read", "room_send"]
+
 /** Broker ops that are not MCP tools: only the CLI calls them (listed by a bare `supermux api`). */
-export const CLI_ONLY_OPS = ["list_proxies", "cli_adoption", ...APPLET_OPS]
+export const CLI_ONLY_OPS = ["list_proxies", "cli_adoption", ...APPLET_OPS, ...ROOM_OPS]
+
+type CallResult = { ok: boolean; value?: unknown; error?: string; code?: string; hint?: string }
+/** #79: machine-readable error codes → exit codes (2 usage · 3 not found · 4 denied · 1 failed). */
+const CODE_EXIT: Record<string, number> = {
+  usage: 2, ambiguous: 2, not_found: 3,
+  read_only: 4, window_closed: 4, owner_only: 4, not_an_agent: 4, draft_closed: 4, account_logged_out: 4,
+}
 
 /** The CLI nouns `src/cli.ts` routes here (anything else is a broker subcommand). */
-export const AGENT_CLI_NOUNS = new Set(["help", "--help", "-h", "session", "s", "msg", "delegate", "council", "card", "attach", "file", "port", "memory", "comments", "display", "device", "docs", "api", "applet"])
+export const AGENT_CLI_NOUNS = new Set(["help", "--help", "-h", "session", "s", "msg", "delegate", "council", "card", "attach", "file", "port", "memory", "comments", "display", "device", "docs", "api", "applet", "room"])

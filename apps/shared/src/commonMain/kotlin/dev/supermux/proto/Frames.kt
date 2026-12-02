@@ -162,6 +162,8 @@ data class LogEntry(
     @SerialName("from_card") val fromCard: FromCardDto? = null,
     /** #144: the "Compacted" line (op "compaction"): how it went, the context before → after, Claude's summary. */
     val compaction: CompactionDto? = null,
+    /** #183 Channels: a room turn in an Agent's chat (woke · sent · draft · draft_result · edited · summary · request). */
+    val room_card: RoomCard? = null,
 )
 
 /**
@@ -788,6 +790,14 @@ sealed interface ServerFrame {
     @Serializable @SerialName("applets_changed")
     data object AppletsChanged : ServerFrame
 
+    /** #183 Channels: a new or changed room message (edited, deleted, a reaction, a state moved). */
+    @Serializable @SerialName("channels_message")
+    data class ChannelsMessage(val room_id: String, val message: RoomMessage) : ServerFrame
+
+    /** #183 Channels: a draft made or decided. */
+    @Serializable @SerialName("channels_draft")
+    data class ChannelsDraft(val draft: ChannelDraft) : ServerFrame
+
     /** An Agent's avatar changed (set_avatar or an edit on disk); [avatar] is the new hash, null = none. */
     @Serializable @SerialName("agent_avatar_changed")
     data class AgentAvatarChanged(val id: String = "", val avatar: String? = null) : ServerFrame
@@ -842,6 +852,38 @@ sealed interface ServerFrame {
     /** #163: the person's notification settings changed (on any device, or by an older mute path). */
     @Serializable @SerialName("notification_prefs")
     data class NotificationPrefsChanged(val prefs: NotificationPrefs) : ServerFrame
+
+    // ── #79 Channels: accounts, rooms, requests and logins (Settings ▸ Channels, #182). Messages and drafts are the
+    // Agent side's (#183) frames.
+
+    /** An account was added or changed (status, label, a re-link); [capabilities] is its connector's, if open. */
+    @Serializable @SerialName("channels_account")
+    data class ChannelsAccountChanged(val account: ChannelAccount, val capabilities: ChannelCaps? = null) : ServerFrame
+
+    @Serializable @SerialName("channels_account_removed")
+    data class ChannelsAccountRemoved(val id: String) : ServerFrame
+
+    @Serializable @SerialName("channels_room")
+    data class ChannelsRoomChanged(val room: ChannelRoom) : ServerFrame
+
+    @Serializable @SerialName("channels_room_removed")
+    data class ChannelsRoomRemoved(val id: String) : ServerFrame
+
+    /** A stranger's request, new or decided. */
+    @Serializable @SerialName("channels_request")
+    data class ChannelsRequestChanged(val request: ChannelRequest) : ServerFrame
+
+    /** An account's login moved on: a fresh QR, a phone pairing code, done, or failed. */
+    @Serializable @SerialName("channels_login")
+    data class ChannelsLogin(
+        val account: String,
+        val step: String,
+        val qr: String? = null,
+        val code: String? = null,
+        val expires_at: String? = null,
+        val address_masked: String? = null,
+        val error: String? = null,
+    ) : ServerFrame
 
     /**
      * Card #76: more of a reply (or, `kind` "thinking", of the agent's thinking) while it is written. [at] is the

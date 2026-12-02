@@ -1,0 +1,10 @@
+{
+  "data": {
+    "account": "a_test",
+    "chat": "120363000000000001@g.us",
+    "ext_id": "3EB0GROUP1",
+    "at": "2025-12-02T00:00:00Z",
+    "by_self": false
+  },
+  "event": "deleted"
+}

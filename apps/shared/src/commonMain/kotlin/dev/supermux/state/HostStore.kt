@@ -953,6 +953,8 @@ class HostStore(
             ServerFrame.AgentsChanged -> _agentsChanged.tryEmit(Unit)
             is ServerFrame.ProxyCreated, is ServerFrame.ProxyUpdated, is ServerFrame.ProxyRemoved -> refreshPreviewRoutes()
             ServerFrame.AppletsChanged -> refreshApplets()
+            // #183: the Agent side's Channels repository collects these from client.frames itself.
+            is ServerFrame.ChannelsMessage, is ServerFrame.ChannelsDraft -> Unit
             is ServerFrame.AccountLoginState -> _accountLogins.tryEmit(frame.toDto())
             is ServerFrame.AccountsSettings -> {
                 _accountsAutoSwitch.value = frame.autoSwitch

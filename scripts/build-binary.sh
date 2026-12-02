@@ -29,6 +29,14 @@
 #        SUPERMUX_ZMX_DIR=<dir>  use this prebuilt bundle (bin/ + manifest.json)
 #        SUPERMUX_SKIP_ZMX=1     ship the placeholder (wiring tests only — the
 #                                resulting binary says so when asked for a terminal)
+#   4b. stage the WhatsApp sidecar (supermux-wa, every target, Windows included):
+#      scripts/build-wa-sidecar.sh cross-compiles the pinned whatsmeow sidecar
+#      (pure Go, CGO off) for the target and writes its manifest; both are
+#      copied into the committed slots under src/channels/whatsapp-linked/embedded/.
+#      Without it a compiled release has no WhatsApp (linked number) connector,
+#      and Settings says so. Overrides:
+#        SUPERMUX_WA_SIDECAR_DIR=<dir>  use this prebuilt bin/ + manifest.json
+#        SUPERMUX_SKIP_WA_SIDECAR=1     ship the placeholder (wiring tests only)
 #   5. generate the static manifest (turns the committed empty stub into one
 #      `with { type: "file" }` import per staged file so the whole web client is
 #      embedded)
@@ -75,7 +83,8 @@ esac
 # the generated static manifest — 60 lines of embedded imports — behind in the
 # working tree. Copies cannot fail that way.
 BACKUP_DIR="$(mktemp -d)"
-mkdir -p "$BACKUP_DIR/zmx"
+mkdir -p "$BACKUP_DIR/zmx" "$BACKUP_DIR/wa-sidecar"
+cp -a src/channels/whatsapp-linked/embedded/. "$BACKUP_DIR/wa-sidecar/"
 cp src/channels/web/static-manifest.generated.ts "$BACKUP_DIR/static-manifest.generated.ts"
 cp src/core/terminal/pty-helper "$BACKUP_DIR/pty-helper"
 cp -a src/core/terminal/zmx/embedded/. "$BACKUP_DIR/zmx/"
@@ -83,6 +92,7 @@ cleanup() {
   cp "$BACKUP_DIR/static-manifest.generated.ts" src/channels/web/static-manifest.generated.ts 2>/dev/null || true
   cp "$BACKUP_DIR/pty-helper" src/core/terminal/pty-helper 2>/dev/null || true
   cp -a "$BACKUP_DIR/zmx/." src/core/terminal/zmx/embedded/ 2>/dev/null || true
+  cp -a "$BACKUP_DIR/wa-sidecar/." src/channels/whatsapp-linked/embedded/ 2>/dev/null || true
   rm -rf "$BACKUP_DIR"
 }
 trap cleanup EXIT
@@ -158,6 +168,31 @@ if [ "$TARGET" != "windows-x64" ]; then
     cp "$ZMX_DIR/manifest.json" src/core/terminal/zmx/embedded/manifest
     chmod +x src/core/terminal/zmx/embedded/zmx src/core/terminal/zmx/embedded/mux-zmx-helper
   fi
+fi
+
+# The WhatsApp sidecar (#184): one static Go binary per target, Windows included.
+if [ "${SUPERMUX_SKIP_WA_SIDECAR:-}" = "1" ]; then
+  echo "build-binary.sh: WARNING WhatsApp sidecar SKIPPED (SUPERMUX_SKIP_WA_SIDECAR=1) — this binary has no WhatsApp (linked number) connector" >&2
+else
+  if [ -n "${SUPERMUX_WA_SIDECAR_DIR:-}" ]; then
+    WA_DIR="$SUPERMUX_WA_SIDECAR_DIR"
+    echo "build-binary.sh: WhatsApp sidecar from SUPERMUX_WA_SIDECAR_DIR=$WA_DIR"
+  else
+    WA_DIR="build/wa-sidecar/out-$TARGET"
+    echo "build-binary.sh: building the WhatsApp sidecar for $TARGET (scripts/build-wa-sidecar.sh)"
+    bash scripts/build-wa-sidecar.sh --target "$TARGET" --version "$VERSION" --out "$ROOT/$WA_DIR"
+  fi
+  WA_EXE=""; [ "$TARGET" = "windows-x64" ] && WA_EXE=".exe"
+  [ -f "$WA_DIR/bin/supermux-wa$WA_EXE" ] && [ -f "$WA_DIR/manifest.json" ] || { echo "build-binary.sh: no WhatsApp sidecar in $WA_DIR" >&2; exit 1; }
+  # the target it says is the target we build; the broker re-checks the sha256 before it execs anything
+  case "$TARGET" in
+    linux-x64) WA_WANT=linux-amd64 ;; linux-arm64) WA_WANT=linux-arm64 ;; macos-x64) WA_WANT=darwin-amd64 ;;
+    macos-arm64) WA_WANT=darwin-arm64 ;; windows-x64) WA_WANT=windows-amd64 ;;
+  esac
+  grep -q "\"target\": \"$WA_WANT\"" "$WA_DIR/manifest.json" || { echo "build-binary.sh: $WA_DIR holds a sidecar for another target (want $WA_WANT)" >&2; exit 1; }
+  cp "$WA_DIR/bin/supermux-wa$WA_EXE" src/channels/whatsapp-linked/embedded/supermux-wa
+  cp "$WA_DIR/manifest.json" src/channels/whatsapp-linked/embedded/manifest
+  chmod +x src/channels/whatsapp-linked/embedded/supermux-wa
 fi
 
 # Brotli siblings for the staged assets (#142), once, here: idempotent, so a prebuilt bundle that

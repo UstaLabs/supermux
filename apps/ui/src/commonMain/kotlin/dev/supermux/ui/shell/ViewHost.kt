@@ -436,63 +436,72 @@ private fun ChatViewPane(
 
     if (headerMode == ChatHeaderMode.PANEL) {
         CompositionLocalProvider(LocalMarkdownFiles provides markdownFiles) {
-            ChatPanel(
-                session = session,
-                state = state,
-                actions = acts,
-                draft = drafts[sessionId] ?: "",
-                onDraftChange = { drafts[sessionId] = it },
-                modifier = modifier.fillMaxSize().testTag(WorkspaceChatPaneTestIds.VIEW_CHAT),
-                showHeader = true,
-                onOpenWalkthrough = onOpenWalkthrough,
-                onOpenChanges = onOpenChanges,
-                // Mute is the one session control this panel can perform without a dialog; rename/kill
-                // live in OverflowMenu (the header slot below), so they stay out of the slash menu here.
-                onRequestMute = { actions.setMute(sessionId, !(session.mute ?: false)) },
-                forceLinksMenu = forceLinksMenu,
-                onForceLinksMenuConsumed = onForceLinksMenuConsumed,
-                headerLinks = { proxies, force, onForceConsumed ->
-                    SessionLinksMenu(
-                        session = session,
-                        proxies = proxies,
-                        forceOpen = force,
-                        onForceOpenConsumed = onForceConsumed,
-                    )
-                },
-                headerActions = {
-                    // A phone workspace's tab switcher lives here, Chrome-style, beside the ⋮.
-                    LocalPhoneTabsButton.current?.let { PhoneTabCountButton(it) }
-                    OverflowMenu(
-                        session = session,
-                        onRename = { name -> actions.rename(sessionId, name) },
-                        onToggleMute = { muted -> actions.setMute(sessionId, muted) },
-                        onKill = { actions.kill(sessionId) },
-                        onContinue = { handoff ->
-                            actions.continueConversation(
-                                session,
-                                handoff.message,
-                                handoff.agent,
-                                handoff.model,
-                                handoff.reasoningLevel,
-                            )
-                        },
-                        loadContinueAgents = { actions.launcherAgents() },
-                        loadContinueModels = { actions.launcherModels(it) },
-                        loadContinueReasoning = { agent, model -> actions.launcherReasoning(agent, model) },
-                        onContinued = onSelectSession,
-                        showManagementRows = false,
-                    )
-                },
-                externalAttach = externalAttach,
-                onExternalAttachConsumed = onExternalAttachConsumed,
-                externalDictate = externalDictate,
-                onExternalDictateConsumed = onExternalDictateConsumed,
-                focusComposer = focusComposer,
-                onComposerFocusConsumed = onComposerFocusConsumed,
-                pasteImageRequestNonce = pasteImageRequestNonce,
-                onPasteImageRequestConsumed = onPasteImageRequestConsumed,
-                onOpenFile = openTappedPath,
-            )
+            // #183: an Agent's chat carries its Channels panel (details, a room) beside it, or over it on a phone.
+            dev.supermux.ui.channels.ChannelsChatFrame(
+                sessionId = session.id,
+                agentName = session.name,
+                isAgent = session.role == "personal_assistant",
+                agentSubtitle = listOf(session.agent.replaceFirstChar { it.uppercase() }, session.workdir).filter { it.isNotEmpty() }.joinToString(" · "), // i18n-ok: an agent kind and a path
+                modifier = modifier.fillMaxSize(),
+            ) { chatModifier ->
+                ChatPanel(
+                    session = session,
+                    state = state,
+                    actions = acts,
+                    draft = drafts[sessionId] ?: "",
+                    onDraftChange = { drafts[sessionId] = it },
+                    modifier = chatModifier.testTag(WorkspaceChatPaneTestIds.VIEW_CHAT),
+                    showHeader = true,
+                    onOpenWalkthrough = onOpenWalkthrough,
+                    onOpenChanges = onOpenChanges,
+                    // Mute is the one session control this panel can perform without a dialog; rename/kill
+                    // live in OverflowMenu (the header slot below), so they stay out of the slash menu here.
+                    onRequestMute = { actions.setMute(sessionId, !(session.mute ?: false)) },
+                    forceLinksMenu = forceLinksMenu,
+                    onForceLinksMenuConsumed = onForceLinksMenuConsumed,
+                    headerLinks = { proxies, force, onForceConsumed ->
+                        SessionLinksMenu(
+                            session = session,
+                            proxies = proxies,
+                            forceOpen = force,
+                            onForceOpenConsumed = onForceConsumed,
+                        )
+                    },
+                    headerActions = {
+                        // A phone workspace's tab switcher lives here, Chrome-style, beside the ⋮.
+                        LocalPhoneTabsButton.current?.let { PhoneTabCountButton(it) }
+                        OverflowMenu(
+                            session = session,
+                            onRename = { name -> actions.rename(sessionId, name) },
+                            onToggleMute = { muted -> actions.setMute(sessionId, muted) },
+                            onKill = { actions.kill(sessionId) },
+                            onContinue = { handoff ->
+                                actions.continueConversation(
+                                    session,
+                                    handoff.message,
+                                    handoff.agent,
+                                    handoff.model,
+                                    handoff.reasoningLevel,
+                                )
+                            },
+                            loadContinueAgents = { actions.launcherAgents() },
+                            loadContinueModels = { actions.launcherModels(it) },
+                            loadContinueReasoning = { agent, model -> actions.launcherReasoning(agent, model) },
+                            onContinued = onSelectSession,
+                            showManagementRows = false,
+                        )
+                    },
+                    externalAttach = externalAttach,
+                    onExternalAttachConsumed = onExternalAttachConsumed,
+                    externalDictate = externalDictate,
+                    onExternalDictateConsumed = onExternalDictateConsumed,
+                    focusComposer = focusComposer,
+                    onComposerFocusConsumed = onComposerFocusConsumed,
+                    pasteImageRequestNonce = pasteImageRequestNonce,
+                    onPasteImageRequestConsumed = onPasteImageRequestConsumed,
+                    onOpenFile = openTappedPath,
+                )
+            }
         }
         return
     }

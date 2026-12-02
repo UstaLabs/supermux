@@ -60,6 +60,10 @@
     <string name="search_memory_memory_next_kw"></string>
     <string name="search_memory_memory_agent">Done by</string>
     <string name="search_memory_memory_agent_kw"></string>
+    <string name="search_channels_sign">Say it is an AI</string>
+    <string name="search_channels_sign_kw">sign signature bot label disclose</string>
+    <string name="search_channels_strangers">Strangers</string>
+    <string name="search_channels_strangers_kw">requests pairing code approve let in</string>
     <string name="search_notifications_notify_agents">Agents</string>
     <string name="search_notifications_notify_agents_kw">push alert notify bell quiet</string>
     <string name="search_notifications_notify_sessions">Sessions</string>

@@ -11,6 +11,7 @@ import io.ktor.client.request.post
 import io.ktor.client.request.prepareGet
 import io.ktor.client.request.preparePost
 import io.ktor.client.request.put
+import io.ktor.client.request.request
 import io.ktor.client.request.setBody
 import io.ktor.client.request.forms.MultiPartFormDataContent
 import io.ktor.client.request.forms.formData
@@ -22,6 +23,7 @@ import io.ktor.http.isSuccess
 import io.ktor.http.ContentType
 import io.ktor.http.Headers
 import io.ktor.http.HttpHeaders
+import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.contentType
 import io.ktor.http.encodeURLPathPart
@@ -33,7 +35,20 @@ import dev.supermux.util.PerfTrace
 import dev.supermux.proto.ClientLogEntry
 import dev.supermux.proto.LayoutNodeDto
 import dev.supermux.proto.LogEntry
+import dev.supermux.proto.AccountPatch
+import dev.supermux.proto.AccountResponse
+import dev.supermux.proto.ApproveBody
+import dev.supermux.proto.ChannelAccount
+import dev.supermux.proto.ChannelAccountSetup
+import dev.supermux.proto.ChannelAccountSetupResponse
+import dev.supermux.proto.ChannelChatInfo
+import dev.supermux.proto.ChannelChatsResponse
+import dev.supermux.proto.ChannelsSnapshot
+import dev.supermux.proto.CreateAccountBody
+import dev.supermux.proto.LoginBody
+import dev.supermux.proto.NewRoom
 import dev.supermux.proto.NotificationPrefs
+import dev.supermux.proto.RoomPatch
 import dev.supermux.proto.NotificationPrefsPatch
 import dev.supermux.proto.ProjectDto
 import dev.supermux.proto.SlashCommand
@@ -2205,6 +2220,13 @@ private data class RefreshUsageBody(
     val force: Boolean,
 )
 
+/**
+ * A Channels request the broker refused ([status] 4xx/5xx, with its own words as the message) or could not be made
+ * ([status] 0). A CancellationException like every other BrokerApi failure (see `decode`): it must never escape as a
+ * crash on iOS, and the Channels repository catches it and shows the message.
+ */
+class ChannelsApiException(val status: Int, message: String) : CancellationException(message)
+
 /** How every BrokerApi failure's message starts: they are all CancellationExceptions (see `decode`). */
 private const val UNAVAILABLE = "BrokerApi request unavailable"
 
@@ -2579,6 +2601,128 @@ class BrokerApi(
             contentType(ContentType.Application.Json)
             setBody(patch.toJson().toString())
         })
+
+    // ── #79 Channels (Settings ▸ Channels, #182) ─────────────────────────────
+    // Accounts, rooms, requests, the room picker and the connect flow. Every write is recorded under this client's
+    // own identity by the broker; nothing here sends an actor. A refused write throws [ChannelsApiException] with the
+    // broker's own words, which the page shows.
+
+    /** GET /channels: services, accounts, rooms, waiting drafts and requests, and each account's capabilities. */
+    suspend fun getChannels(): ChannelsSnapshot = channelsCall(HttpMethod.Get, "/channels")
+
+    /** POST /channels/accounts: a new account (`connecting`); its login comes next. Secrets go to the broker's store. */
+    suspend fun createChannelAccount(body: CreateAccountBody): ChannelAccount =
+        channelsCall<AccountResponse>(HttpMethod.Post, "/channels/accounts", json.encodeToString(body)).account
+
+    /** PATCH /channels/accounts/<id>: a new name, signing, whose number it is, pause or resume, new secrets. */
+    suspend fun patchChannelAccount(id: String, patch: AccountPatch): ChannelAccount =
+        channelsCall<AccountResponse>(HttpMethod.Patch, "/channels/accounts/${urlEncode(id)}", json.encodeToString(patch)).account
+
+    /** DELETE /channels/accounts/<id>: disconnect it. Agents stop reading at once; its rooms go with it. */
+    suspend fun deleteChannelAccount(id: String) {
+        channelsCall<JsonObject>(HttpMethod.Delete, "/channels/accounts/${urlEncode(id)}")
+    }
+
+    /** POST /channels/accounts/<id>/login (202): progress arrives as `channels_login` frames. */
+    suspend fun loginChannelAccount(id: String, body: LoginBody) {
+        channelsCall<JsonObject>(HttpMethod.Post, "/channels/accounts/${urlEncode(id)}/login", json.encodeToString(body))
+    }
+
+    /** GET /channels/accounts/<id>/chats: the chats the connector can see, for the room picker. */
+    suspend fun channelChats(accountId: String): List<ChannelChatInfo> =
+        channelsCall<ChannelChatsResponse>(HttpMethod.Get, "/channels/accounts/${urlEncode(accountId)}/chats").chats
+
+    /** POST /channels/rooms: a picked chat becomes a room with its Agent. */
+    suspend fun addChannelRoom(room: NewRoom) {
+        channelsCall<JsonObject>(HttpMethod.Post, "/channels/rooms", json.encodeToString(room))
+    }
+
+    /** PATCH /channels/rooms/<id>: its Agent, when it looks, what it may do, who can wake it, its trigger word. */
+    suspend fun patchChannelRoom(id: String, patch: RoomPatch) {
+        channelsCall<JsonObject>(HttpMethod.Patch, "/channels/rooms/${urlEncode(id)}", roomPatchJson(patch))
+    }
+
+    /**
+     * [patch] as the broker reads it. A null field is left out, except a cleared trigger word ("" here), which goes as
+     * JSON null: the broker's "back to the default". An empty string would be kept as the word and match every message.
+     */
+    internal fun roomPatchJson(patch: RoomPatch): String {
+        if (patch.trigger_word?.isBlank() != true) return json.encodeToString(patch)
+        val o = json.parseToJsonElement(json.encodeToString(patch.copy(trigger_word = null))).jsonObject
+        return JsonObject(o + ("trigger_word" to kotlinx.serialization.json.JsonNull)).toString()
+    }
+
+    /** DELETE /channels/rooms/<id>: the Agent stops reading it. */
+    suspend fun deleteChannelRoom(id: String) {
+        channelsCall<JsonObject>(HttpMethod.Delete, "/channels/rooms/${urlEncode(id)}")
+    }
+
+    /** POST /channels/requests/<id>/approve: let the stranger in, where the request says they land. */
+    suspend fun approveChannelRequest(id: String, agent: String? = null) {
+        channelsCall<JsonObject>(HttpMethod.Post, "/channels/requests/${urlEncode(id)}/approve", json.encodeToString(ApproveBody(agent)))
+    }
+
+    /** GET /channels/accounts/<id>/setup: what to paste into the service (a webhook); null when it needs nothing. */
+    suspend fun channelAccountSetup(id: String): ChannelAccountSetup? = try {
+        channelsCall<ChannelAccountSetupResponse>(HttpMethod.Get, "/channels/accounts/${urlEncode(id)}/setup").setup
+            ?.takeIf { it.callback_url != null || it.verify_token != null }
+    } catch (e: ChannelsApiException) {
+        if (e.status == 404 || e.status == 422) null else throw e
+    }
+
+    /** POST /channels/requests/<id>/ignore: they are not told. */
+    suspend fun ignoreChannelRequest(id: String) {
+        channelsCall<JsonObject>(HttpMethod.Post, "/channels/requests/${urlEncode(id)}/ignore", "{}")
+    }
+
+    /** The JSON every Channels call encodes and decodes with (the client's own settings). */
+    internal val channelsJson: Json get() = json
+
+    /**
+     * One Channels request: [body] is JSON (or none), the answer decodes as [T] (an empty answer as `{}`). A refusal
+     * throws [ChannelsApiException] carrying the broker's `error` text, so a page can say what went wrong; a broker
+     * without Channels answers 404. Internal so the Agent side's calls (ChannelMessagesApi.kt) use the same path.
+     */
+    internal suspend inline fun <reified T> channelsCall(method: HttpMethod, path: String, body: String? = null): T {
+        val text = channelsText(method, path, body)
+        return try {
+            channelsJson.decodeFromString(text.ifBlank { "{}" })
+        } catch (e: Throwable) {
+            throw ChannelsApiException(200, "unexpected answer: ${e.message?.take(160)}")
+        }
+    }
+
+    /** [channelsCall]'s request: the answer's text on success, else [ChannelsApiException]. */
+    internal suspend fun channelsText(method: HttpMethod, path: String, body: String? = null): String {
+        val resp = try {
+            http.request("$httpBase$path") {
+                this.method = method
+                authHeader()
+                if (body != null) {
+                    contentType(ContentType.Application.Json)
+                    setBody(body)
+                }
+            }
+        } catch (c: CancellationException) {
+            throw c
+        } catch (e: Throwable) {
+            throw ChannelsApiException(0, e.message ?: "unreachable")
+        }
+        val text = try {
+            resp.bodyAsText()
+        } catch (c: CancellationException) {
+            throw c
+        } catch (_: Throwable) {
+            ""
+        }
+        if (!resp.status.isSuccess()) {
+            val said = runCatching {
+                json.parseToJsonElement(text).jsonObject["error"]?.jsonPrimitive?.contentOrNull
+            }.getOrNull()
+            throw ChannelsApiException(resp.status.value, said ?: text.take(200).ifBlank { "HTTP ${resp.status.value}" })
+        }
+        return text
+    }
 
     /** POST /sessions/<id>/mute {"muted": ...} */
     suspend fun setMute(id: String, muted: Boolean) =

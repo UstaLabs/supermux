@@ -29,6 +29,13 @@ import { makeReadAdvancer } from "./core/session-manager/read-status"
 import { AppletService } from "./core/applets/service"
 import { createWidgetPusher } from "./core/applets/widget-push"
 import { handleAppletOp } from "./core/applets/ops"
+import { ChannelsCore, handleRoomOp } from "./core/channels/core"
+import { builtinConnectors } from "./core/channels/connectors"
+import { WhatsAppBusinessConnector } from "./channels/whatsapp-business/connector"
+import { channelsRoute } from "./core/channels/routes"
+import { channelsHookUrl } from "./channels/web/channels-hook"
+import { LoopbackConnector } from "./core/channels/loopback"
+import { fileVault } from "../packages/supermux-core/src/accounts/vault.js"
 import { ProxyLivenessMonitor, type ProxyStatus } from "./core/proxy/liveness"
 import { exposedLinksPublicUrl, hostRelayUrl } from "./core/relay/public-url"
 
@@ -1515,6 +1522,8 @@ const sessionManager = new SessionManager(registry, {
   orchestration: {
     // #117: `supermux applet …` from any session's shell.
     appletOp: (sessionId, name, args) => handleAppletOp(appletService, name, args, { sessionId, publicUrl: exposedProxyLinksBaseUrl() }),
+    // #79: `supermux room …` — an Agent's rooms; from the operator socket (null), the owner's.
+    roomOp: (sessionId, name, args) => handleRoomOp(channelsCore, sessionId, name, args, { kind: "owner", user: OWNER, device: "cli" }),
     // spawn_session: the app's create path, so the new session gets its workspace and the full frames.
     spawnSession: async (args) => {
       const trace = startTraces.begin()
@@ -2515,6 +2524,84 @@ const appletService = new AppletService({
   // No payload: a device showing applets reloads GET /applets (older apps skip the unknown frame).
   onChange: () => webChannel?.broadcastToAll({ type: "applets_changed" }),
 })
+// #79 Channels: connected accounts → rooms → one Agent per room. The core decides (router, room rules, drafts,
+// requests, the summary schedule); connectors only read and send. Wake turns go through the same chain as a user's
+// message, logged in the Agent's chat with a room card; drafts and requests are "needs you" notifications.
+const CHANNELS_DIR = join(STATE_DIR, "channels")
+const channelsSecrets = fileVault(join(CHANNELS_DIR, "secrets"))
+const channelsIsAgent = (id: string) => { const s = registry.get(id); return !!s && s.role === "personal_assistant" && !s.internal && !s.parent_session_id }
+const channelsCore = new ChannelsCore(db, {
+  sessions: {
+    get: (id) => { const s = registry.get(id); return s ? { id: s.id, name: s.name, isAgent: channelsIsAgent(s.id) } : null },
+    agents: () => registry.list().filter((s) => channelsIsAgent(s.id)).map((s) => ({ id: s.id, name: s.name, isAgent: true })),
+  },
+  wake: async (agent, text, card) => {
+    const s = registry.get(agent)
+    if (!s) return { handed: false }
+    const messageId = `room-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
+    try {
+      messageLog.append(s.id, { id: `in:web:${messageId}`, ts: new Date().toISOString(), direction: "inbound", channel: "web", chat_id: "web", message_id: messageId, text, room_card: card })
+    } catch (err: any) { log.error("channels_wake_append_failed", { session: s.name, err: err?.message ?? String(err) }) }
+    // chat_id "web": the Agent answers in its own chat; a room is only ever written to with `supermux room send`.
+    const sent = await deliverToSession(s.id, text, { channel: "web", chat_id: "web", message_id: messageId })
+    return sent.handed ? { handed: true, turn: sent.turn } : { handed: false }
+  },
+  note: (agent, text, card) => {
+    const s = registry.get(agent)
+    if (!s) return
+    const id = `room-note-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
+    try { messageLog.append(s.id, { id: `out:web:${id}`, ts: new Date().toISOString(), direction: "outbound", channel: "web", chat_id: "web", message_id: id, text, room_card: card }) }
+    catch (err: any) { log.error("channels_note_append_failed", { session: s.name, err: err?.message ?? String(err) }) }
+  },
+  broadcast: (frame) => webChannel?.broadcastToAll(frame),
+  needsYou: (n) => {
+    const agent = n.agent ? registry.get(n.agent) : undefined
+    void firePushToAll({
+      sender: pushSender, nativeSender, nativeDevices,
+      devices: () => pushStore.all().map((s) => s.device),
+      payload: {
+        session: agent?.name ?? "Channels", ...(agent ? { sessionId: agent.id } : {}), text: `${n.title}: ${n.body}`, ts: new Date().toISOString(),
+        ...(agent && n.actions.length ? { request: { requestId: `ch:${n.key}`, kind: "question" as const, options: n.actions } } : {}),
+      },
+      trigger: "channels",
+      decide: () => pushVerdict(agent ? sessionPushSource(agent.id) : { kind: "supermux" }, "request", true),
+    }).catch((err) => log.warn("channels_push_failed", { err: err?.message ?? String(err) }))
+  },
+  secrets: { get: (id) => channelsSecrets.get(id), put: (id, v) => channelsSecrets.put(id, v), delete: (id) => channelsSecrets.delete(id) },
+  files: {
+    put: async (path, meta) => {
+      const bytes = readFileSync(path)
+      const mime = meta.mime
+      const kind = mime?.startsWith("image/") ? "photo" : mime?.startsWith("video/") ? "video" : mime?.startsWith("audio/") ? "audio" : "document"
+      const r = await fileStore.put({ kind, ...(mime ? { mime } : {}), ...(meta.name ? { name: meta.name } : {}), origin: "channels", bytes })
+      // Room history references it (the room view, `supermux file get`); keep it past the unreferenced-file GC.
+      await fileStore.bumpRef(r.file_id)
+      return r.file_id
+    },
+    path: async (fileId) => { const f = await fileStore.get(fileId); return f ? { path: f.path, name: f.name ?? fileId, ...(f.mime ? { mime: f.mime } : {}) } : null },
+  },
+  dataDir: CHANNELS_DIR,
+  webhookUrl: (service, account) => { const base = exposedProxyLinksBaseUrl(); return base ? channelsHookUrl(base, service, account) : undefined },
+  ownerName: () => "the owner",
+  log: { info: (ev, f) => log.info(ev, f), error: (ev, f) => log.error(ev, f) },
+})
+for (const c of builtinConnectors({ env: process.env, dataDir: CHANNELS_DIR, log: { info: (ev, f) => log.info(ev, f), error: (ev, f) => log.error(ev, f) }, telegramRemoteControlToken: () => TG_TOKEN })) channelsCore.register(c)
+// #185: WhatsApp Business shows Meta a callback URL on this broker's public origin (the relay URL can change).
+{ const wab = channelsCore.connector("whatsapp_business"); if (WhatsAppBusinessConnector.is(wab)) wab.setPublicOrigin(() => exposedProxyLinksBaseUrl()) }
+
+/** A Channels notification's button (requestId "ch:draft:<id>" / "ch:request:<id>"), answered from a device. */
+async function answerChannelsNotification(requestId: string, answer: unknown, by: string): Promise<{ ok: true } | { ok: false; error: string }> {
+  const [, kind, id] = requestId.split(":")
+  const option = typeof answer === "object" && answer && "optionId" in answer ? String((answer as { optionId: unknown }).optionId) : String(answer ?? "")
+  const actor = { kind: "owner" as const, user: OWNER, device: by }
+  const r = kind === "draft" && option === "send" ? await channelsCore.draftSend(id ?? "", undefined, actor)
+    : kind === "draft" && option === "drop" ? channelsCore.draftDrop(id ?? "", undefined, actor)
+    : kind === "request" && option === "approve" ? await channelsCore.requestApprove(id ?? "", undefined, actor)
+    : kind === "request" && option === "ignore" ? channelsCore.requestIgnore(id ?? "", actor)
+    : { ok: false as const, code: "usage" as const, error: `unknown answer ${option}` }
+  return r.ok ? { ok: true } : { ok: false, error: r.error }
+}
+
 // loginManager is declared here (before webChannel opts, which close over it) and
 // assigned after webChannel is constructed (so its onChange can reference webChannel).
 // Both closures are arrow functions that run at request/event time — well after both
@@ -3117,6 +3204,8 @@ if (MUX_WEB_PORT && MUX_WEB_PUBLIC_URL) {
     },
     setKeepAwake: (patch) => keepAwake.update(settings.setKeepAwake(patch, process.env)),
     claimStore,
+    // #79: a service calling a connector back (Meta's webhook); the connector verifies the service's signature.
+    channelsWebhook: (service, account, req) => channelsCore.webhook(service, account, req),
     // CSRF trusts this as a second allowed Origin for cookie browsers on the
     // hosted relay. Prefer the live online URL, but fall back to the
     // deterministic host URL whenever MUX_RELAY_DOMAIN is set — the tunnel can be
@@ -3368,7 +3457,24 @@ if (MUX_WEB_PORT && MUX_WEB_PUBLIC_URL) {
       const adapter = s ? sessionManager.adapterFor(s.id) : undefined
       return adapter?.openRequests?.() ?? []
     },
+    channelsRoute: async (req, path, method, device) => {
+      // Throwaway/test brokers only: play "the other people" in a Loopback chat (the manual e2e drives this).
+      if (path === "/channels/debug/loopback" && method === "POST" && (process.env.MUX_TEST_BROKER === "1" || process.env.MUX_CHANNELS_LOOPBACK === "1")) {
+        const lb = channelsCore.connector("loopback") as LoopbackConnector | undefined
+        if (!lb) return new Response(JSON.stringify({ error: "no loopback" }), { status: 503 })
+        const b = await req.json().catch(() => ({})) as any
+        if (b.add_chat) lb.addChat(String(b.account), b.add_chat)
+        const ext = b.text !== undefined ? lb.inject(String(b.account), String(b.chat), b) : null
+        if (b.edit) lb.injectEdit(String(b.account), String(b.chat), String(b.edit.ext_id), String(b.edit.text))
+        if (b.fail !== undefined) lb.setFailure(String(b.account), b.fail ?? undefined)
+        await channelsCore.idle(); await channelsCore.flushWakes()
+        return new Response(JSON.stringify({ ok: true, ext_id: ext, sent: lb.sent }), { headers: { "content-type": "application/json" } })
+      }
+      return channelsRoute(channelsCore, req, path, method, { kind: "owner", user: OWNER, device })
+    },
     respondRequest: async (sessionId, requestId, answer, who) => {
+      // #79: a Channels draft or stranger request answered from its notification (Send / Drop, Let in / Ignore).
+      if (requestId.startsWith("ch:")) return answerChannelsNotification(requestId, answer, who?.by ?? "notification")
       const s = registry.get(sessionId)
       if (!s) return { ok: false, error: "session not found" }
       const adapter = sessionManager.adapterFor(s.id)
@@ -5280,6 +5386,8 @@ await supervisor.superviseAgents()
 // Inbox messages appended but not delivered before the last shutdown (inbox spec §1.3, step 5).
 // Fire-and-forget: a recipient that never becomes deliverable waits up to a minute, and boot must not.
 void inboxDelivery.recoverOnStartup()
+// #79: open the stored Channels accounts, redeliver wakes a restart interrupted, start the summary schedule.
+void channelsCore.start().catch((err) => log.error("channels_start_failed", { err: err?.message ?? String(err) }))
   .catch((err) => log.warn("inbox_recover_failed", { err: err instanceof Error ? err.message : String(err) }))
   .then(seedChildTasks)
 

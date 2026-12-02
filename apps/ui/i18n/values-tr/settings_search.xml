@@ -59,6 +59,10 @@
     <string name="search_memory_memory_next_kw">şimdi çalıştır</string>
     <string name="search_memory_memory_agent">Yapan</string>
     <string name="search_memory_memory_agent_kw">ajan model efor</string>
+    <string name="search_channels_sign">Yapay zekâ olduğunu söyle</string>
+    <string name="search_channels_sign_kw">imza bot etiket belirt</string>
+    <string name="search_channels_strangers">Tanımadıklarınız</string>
+    <string name="search_channels_strangers_kw">istek eşleştirme kodu onayla içeri al</string>
     <string name="search_notifications_notify_agents">Ajanlar</string>
     <string name="search_notifications_notify_agents_kw">bildirim uyarı zil sessiz</string>
     <string name="search_notifications_notify_sessions">Oturumlar</string>

@@ -925,7 +925,22 @@ fun SupermuxApp(
             version = allNotify,
         )
     }
+    // #183 Channels, the Agent side: rooms live on the machine that runs the Agent, so each chat finds its own.
+    val channelsSource = remember(fleet) {
+        dev.supermux.ui.channels.LiveChannelsAgentSource<dev.supermux.state.HostStore>(hostOf = { sid -> fleet.appFor(sid) }, apiOf = { it.api }, framesOf = { it.client.frames })
+    }
+    val channelsUi = remember(chatSearch) {
+        dev.supermux.ui.channels.ChannelsUi(
+            // Settings ▸ Channels (#182), where accounts and rooms are connected.
+            openSettings = {
+                ui.openSettings(dev.supermux.ui.nav.SettingsSection.entries.firstOrNull { it.name == "Channels" })
+            },
+            revealInChat = { sid, entry -> chatSearch.reveal(sid, entry) },
+        )
+    }
     CompositionLocalProvider(
+        dev.supermux.ui.channels.LocalChannelsAgentSource provides channelsSource,
+        dev.supermux.ui.channels.LocalChannelsUi provides channelsUi,
         dev.supermux.ui.notify.LocalNotifyControls provides notifyControls,
         dev.supermux.ui.platform.LocalFolderOpener provides folderOpener,
         dev.supermux.ui.chat.LocalChatSearch provides chatSearch,
