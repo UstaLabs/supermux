@@ -112,6 +112,7 @@ class BrokerChannelsRepository(
     private val apiForSession: (String) -> BrokerApi? = { api() },
     private val isHere: (String) -> Boolean = { true },
     private val liveFrames: () -> Flow<ServerFrame>? = { null },
+    override val refreshEveryMs: Long? = 30_000L,
 ) : ChannelsRepository {
     private val _load = MutableStateFlow<ChannelsLoad>(ChannelsLoad.Loading)
     override val load: StateFlow<ChannelsLoad> = _load.asStateFlow()

@@ -30,6 +30,7 @@ class ContractTest {
             "reply_stream", "reply_stream_thinking", "reply_stream_end", "message_append_live", "activity_append_live", "snapshot_live",
             "proxy_created", "proxy_updated", "proxy_removed", "applets_changed",
             "notification_prefs", "message_append_alert",
+            "channels_account", "channels_account_removed", "channels_room", "channels_room_removed", "channels_request", "channels_login",
         )
         for (n in names) {
             val frame = json.decodeFromString<ServerFrame>(load(n))
@@ -37,6 +38,12 @@ class ContractTest {
             // fail to compile here until it's handled, forcing a matching fixture.
             when (frame) {
                 is ServerFrame.Snapshot -> {}
+                is ServerFrame.ChannelsAccountChanged -> assertEquals(900L, frame.capabilities?.edit?.window_sec)
+                is ServerFrame.ChannelsAccountRemoved -> {}
+                is ServerFrame.ChannelsRoomChanged -> assertEquals("Miso", frame.room.agent_name)
+                is ServerFrame.ChannelsRoomRemoved -> {}
+                is ServerFrame.ChannelsRequestChanged -> assertEquals(true, frame.request.lands?.new_direct)
+                is ServerFrame.ChannelsLogin -> assertEquals("qr", frame.step)
                 is ServerFrame.SessionAdded -> {}
                 is ServerFrame.SessionRemoved -> {}
                 is ServerFrame.SessionRenamed -> {}

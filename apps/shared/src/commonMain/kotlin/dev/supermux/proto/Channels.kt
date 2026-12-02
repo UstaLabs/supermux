@@ -140,6 +140,11 @@ data class ChannelCaps(
     /** A per-conversation reply window (WhatsApp Business: 24 h); null when there is none. */
     val reply_window_sec: Long? = null,
     val instant: Boolean = true,
+    val read_receipts: Boolean = false,
+    /** Kinds and size limit of files it can send ({kinds, max_bytes}), as the connector says. */
+    val files: JsonObject? = null,
+    /** A safety rate limit for sends ({per_minute}); null when only the service's own apply. */
+    val send_rate: JsonObject? = null,
 )
 
 /**
@@ -230,6 +235,8 @@ data class ChannelRoom(
     val drafts: Int = 0,
     val next_summary: String? = null,
     val agent_name: String? = null,
+    /** The connector's chat id: the broker's own; the app never shows it. */
+    val chat_ref: String? = null,
 ) {
     val kindOf: RoomKind? get() = RoomKind.of(kind)
     val looksOf: RoomLooks? get() = RoomLooks.of(looks)
