@@ -32,7 +32,6 @@ import { handleAppletOp } from "./core/applets/ops"
 import { ChannelsCore, handleRoomOp } from "./core/channels/core"
 import { builtinConnectors } from "./core/channels/connectors"
 import { WhatsAppBusinessConnector } from "./channels/whatsapp-business/connector"
-import type { Service as ChannelService } from "./core/channels/types"
 import { channelsRoute } from "./core/channels/routes"
 import { channelsHookUrl } from "./channels/web/channels-hook"
 import { LoopbackConnector } from "./core/channels/loopback"
@@ -3206,10 +3205,7 @@ if (MUX_WEB_PORT && MUX_WEB_PUBLIC_URL) {
     setKeepAwake: (patch) => keepAwake.update(settings.setKeepAwake(patch, process.env)),
     claimStore,
     // #79: a service calling a connector back (Meta's webhook); the connector verifies the service's signature.
-    channelsWebhook: async (service, account, req) => {
-      const c = channelsCore.connector(service as ChannelService) as { webhook?: (account: string, req: Request) => Promise<Response> } | undefined
-      return c?.webhook ? c.webhook(account, req) : new Response("not found", { status: 404 })
-    },
+    channelsWebhook: (service, account, req) => channelsCore.webhook(service, account, req),
     // CSRF trusts this as a second allowed Origin for cookie browsers on the
     // hosted relay. Prefer the live online URL, but fall back to the
     // deterministic host URL whenever MUX_RELAY_DOMAIN is set — the tunnel can be
@@ -3461,8 +3457,6 @@ if (MUX_WEB_PORT && MUX_WEB_PUBLIC_URL) {
       const adapter = s ? sessionManager.adapterFor(s.id) : undefined
       return adapter?.openRequests?.() ?? []
     },
-    // #79: Meta / Telegram calling an account's connector back (no device auth; the connector checks signatures).
-    channelsWebhook: (service, account, req) => channelsCore.webhook(service, account, req),
     channelsRoute: async (req, path, method, device) => {
       // Throwaway/test brokers only: play "the other people" in a Loopback chat (the manual e2e drives this).
       if (path === "/channels/debug/loopback" && method === "POST" && (process.env.MUX_TEST_BROKER === "1" || process.env.MUX_CHANNELS_LOOPBACK === "1")) {
