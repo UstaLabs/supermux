@@ -123,7 +123,7 @@ internal fun GlyphLabel(glyph: ImageVector, text: String, color: Color, size: Dp
     Row(modifier, verticalAlignment = Alignment.CenterVertically) {
         Icon(glyph, null, tint = color, modifier = Modifier.size(size))
         Spacer(Modifier.width(5.dp))
-        Text(text, fontSize = fontSize.sp, fontWeight = weight, color = color, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        Text(text, fontSize = fontSize.sp, fontWeight = weight, color = color, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
     }
 }
 

@@ -108,7 +108,7 @@ private fun WokeCard(card: RoomCard, entry: LogEntry, service: String?, roomName
                 Spacer(Modifier.width(8.dp))
                 Text(mentionText(card.text.orEmpty(), service, null), fontSize = 13.5.sp, lineHeight = 19.sp, color = cs.onSurface, modifier = Modifier.weight(1f))
                 Spacer(Modifier.width(8.dp))
-                Text(clockOf(entry.ts), fontSize = 11.sp, color = cs.onSurfaceVariant)
+                Text(clockOf(entry.ts), fontSize = 11.sp, color = cs.onSurfaceVariant, maxLines = 1, softWrap = false)
             }
             if (card.message_ids.size > 1) {
                 Text(localizedPlural(Plurals.chagent_more_messages, card.message_ids.size - 1, card.message_ids.size - 1), fontSize = 11.5.sp, color = cs.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp))
@@ -151,14 +151,15 @@ private fun OutCard(
                 .padding(start = 14.dp, top = 2.dp, bottom = 2.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
+                val lm = Modifier.weight(1f, fill = false)
                 when {
-                    waiting -> GlyphLabel(ChannelGlyphs.Hand, localized(Str.chagent_st_draft), warn)
-                    dropped -> GlyphLabel(ChannelGlyphs.Close, if (st == MessageState.Expired) localized(Str.chagent_ann_expired) else localized(Str.chagent_st_dropped), cs.onSurfaceVariant)
-                    sentNow -> GlyphLabel(ChannelGlyphs.Send, localized(Str.chagent_st_sent, roomName, if (approved) localized(Str.chagent_how_approved) else localized(Str.chagent_how_own)), cs.primary)
-                    else -> GlyphLabel(ChannelGlyphs.Hand, localized(Str.chagent_st_closed), cs.onSurfaceVariant)
+                    waiting -> GlyphLabel(ChannelGlyphs.Hand, localized(Str.chagent_st_draft), warn, modifier = lm)
+                    dropped -> GlyphLabel(ChannelGlyphs.Close, if (st == MessageState.Expired) localized(Str.chagent_ann_expired) else localized(Str.chagent_st_dropped), cs.onSurfaceVariant, modifier = lm)
+                    sentNow -> GlyphLabel(ChannelGlyphs.Send, localized(Str.chagent_st_sent, roomName, if (approved) localized(Str.chagent_how_approved) else localized(Str.chagent_how_own)), cs.primary, modifier = lm)
+                    else -> GlyphLabel(ChannelGlyphs.Hand, localized(Str.chagent_st_closed), cs.onSurfaceVariant, modifier = lm)
                 }
                 Spacer(Modifier.width(8.dp))
-                Text(clockOf(entry.ts), fontSize = 11.sp, color = cs.onSurfaceVariant)
+                Text(clockOf(entry.ts), fontSize = 11.sp, color = cs.onSurfaceVariant, maxLines = 1, softWrap = false)
             }
             Spacer(Modifier.size(3.dp))
             Text(
@@ -206,9 +207,9 @@ private fun EditedCard(card: RoomCard, entry: LogEntry, roomName: String, open: 
             .padding(start = 14.dp, top = 2.dp, bottom = 2.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            GlyphLabel(ChannelGlyphs.Edit, localized(Str.chagent_edited_in, roomName), cs.primary)
+            GlyphLabel(ChannelGlyphs.Edit, localized(Str.chagent_edited_in, roomName), cs.primary, modifier = Modifier.weight(1f, fill = false))
             Spacer(Modifier.width(8.dp))
-            Text(clockOf(entry.ts), fontSize = 11.sp, color = cs.onSurfaceVariant)
+            Text(clockOf(entry.ts), fontSize = 11.sp, color = cs.onSurfaceVariant, maxLines = 1, softWrap = false)
         }
         Spacer(Modifier.size(3.dp))
         Text(
