@@ -138,7 +138,9 @@ private fun OutCard(
     val st = roomMsg?.stateOf
     val dropped = !waiting && card.kindOf == RoomCardKind.Draft && (st == MessageState.Dropped || st == MessageState.Expired || st == MessageState.Withdrawn)
     val sentNow = card.kindOf == RoomCardKind.Sent || (!waiting && st == MessageState.Sent)
-    val approved = card.approved_by_owner || (roomMsg?.sent_by?.get("kind")?.toString()?.trim('"') == "owner")
+    // Approved: the owner sent it (a draft only ever goes out that way).
+    val approved = card.approved_by_owner || card.kindOf == RoomCardKind.Draft || roomMsg?.draft_id != null ||
+        (roomMsg?.sent_by?.get("kind")?.toString()?.trim('"') == "owner")
     val text = draft?.text ?: roomMsg?.text ?: card.text.orEmpty()
     val signs = state.account(state.room(card.room_id)?.account_id)?.sign_replies ?: true
     Column(Modifier.fillMaxWidth().padding(end = 48.dp)) {

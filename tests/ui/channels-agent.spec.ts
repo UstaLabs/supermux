@@ -61,6 +61,17 @@ async function openAgentChat(page: Page): Promise<void> {
   await byTag(page, "view_chat").waitFor({ state: "attached", timeout: 30_000 })
 }
 
+let current: Page | null = null
+
+/** On a failure: what was on screen, and which ids the accessibility mirror had. */
+async function diagnose(): Promise<void> {
+  const page = current
+  if (!page) return
+  await page.screenshot({ path: join(shotsDir, "FAILED.png") }).catch(() => {})
+  const ids = await page.locator("[id]").evaluateAll((els) => els.map((e) => e.id)).catch(() => [] as string[])
+  console.error(`mirror ids (${ids.length}): ${ids.filter((i) => !/^(cmp_|$)/.test(i)).slice(0, 200).join(" ")}`)
+}
+
 export async function main(): Promise<void> {
   const f = fixtureFromEnv()
   const browser = await launchBrowser()
@@ -69,12 +80,13 @@ export async function main(): Promise<void> {
     console.log("desktop")
     const desk = await browser.newContext({ viewport: { width: 1440, height: 900 } })
     const page = await desk.newPage()
+    current = page
     page.on("pageerror", (e) => console.error(`[pageerror] ${e.message}`))
     await page.goto((await freshPairLink(f)).url, { waitUntil: "domcontentloaded" })
     await openAgentChat(page)
 
     // The Agent's chat: the woke card, the draft card with Send · Edit · Drop, the "1 draft" tag beside the name.
-    await byTag(page, "room_card_woke").waitFor({ state: "attached", timeout: 30_000 })
+    await byTag(page, "room_card_origin").waitFor({ state: "attached", timeout: 30_000 })
     await byTag(page, "card_draft_send").waitFor({ state: "attached", timeout: 30_000 })
     await byTag(page, "chat_header_waiting").waitFor({ state: "attached", timeout: 30_000 })
     await shot(page, "web-1-agent-chat-desktop")
@@ -86,7 +98,7 @@ export async function main(): Promise<void> {
 
     // The room beside the chat, its draft above the composer.
     await tap(byTag(page, `room_row_${f.roomId}`))
-    await byTag(page, "room_view").waitFor({ state: "attached", timeout: 30_000 })
+    await byTag(page, "room_composer").waitFor({ state: "attached", timeout: 30_000 })
     await byTag(page, "composer_draft").waitFor({ state: "attached", timeout: 30_000 })
     await shot(page, "web-3-room-with-draft-desktop")
 
@@ -120,19 +132,23 @@ export async function main(): Promise<void> {
     console.log("phone")
     const phone = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 })
     const p2 = await phone.newPage()
+    current = p2
     p2.on("pageerror", (e) => console.error(`[pageerror] ${e.message}`))
     await p2.goto((await freshPairLink(f, "channels-agent-e2e-phone")).url, { waitUntil: "domcontentloaded" })
     await openAgentChat(p2)
-    await byTag(p2, "room_card_woke").waitFor({ state: "attached", timeout: 30_000 })
+    await byTag(p2, "room_card_origin").waitFor({ state: "attached", timeout: 30_000 })
     await shot(p2, "web-6-agent-chat-phone")
     await tap(byTag(p2, "chat_header_agent_name"))
     await byTag(p2, `room_row_${f.roomId}`).waitFor({ state: "attached", timeout: 30_000 })
     await shot(p2, "web-7-agent-details-phone")
     await tap(byTag(p2, `room_row_${f.roomId}`))
-    await byTag(p2, "room_view").waitFor({ state: "attached", timeout: 30_000 })
+    await byTag(p2, "room_composer").waitFor({ state: "attached", timeout: 30_000 })
     await shot(p2, "web-8-room-phone")
     await phone.close()
     console.log("CHANNELS AGENT WEB E2E PASSED")
+  } catch (e) {
+    await diagnose()
+    throw e
   } finally {
     await browser.close()
   }

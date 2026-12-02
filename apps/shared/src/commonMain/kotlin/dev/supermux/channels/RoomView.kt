@@ -120,7 +120,8 @@ fun annotationOf(m: RoomMessage): Annotation? {
         MessageState.Woke -> Annotation.Woke(m.wakes?.viaOf)
         MessageState.InSummary -> Annotation.InSummary
         MessageState.QueuedForSummary -> Annotation.Queued
-        MessageState.Sent -> if (m.from.agent) Annotation.Sent(approved = kindOf(m.sent_by) == "owner") else Annotation.OwnerSent
+        // A sent message that was a draft went out because the owner sent it: only he decides drafts.
+        MessageState.Sent -> if (m.from.agent) Annotation.Sent(approved = kindOf(m.sent_by) == "owner" || m.draft_id != null) else Annotation.OwnerSent
         MessageState.Sending -> Annotation.Sending
         MessageState.Failed -> Annotation.Failed(m.error)
         MessageState.Draft -> Annotation.Draft

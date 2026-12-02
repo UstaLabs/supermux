@@ -141,7 +141,9 @@ fun annotationText(a: Annotation, agent: String, nextSummary: String?): String =
 }
 
 /** What the owner's composer sends as, and how the room's Agent hears it. */
-fun sendAsText(a: ChannelAccount?, agent: String, triggerWord: String?): String {
+fun sendAsText(a0: ChannelAccount?, agent: String, triggerWord: String?): String {
+    // An account with no address (a test connector) is named by its label.
+    val a = a0?.let { if (it.address_masked.isBlank()) it.copy(address_masked = it.label) else it }
     val who = when {
         a == null -> localized(Str.chagent_cmp_as_you)
         a.how == "linked_number" && a.own_identity -> localized(Str.chagent_cmp_as_you_number, a.address_masked)

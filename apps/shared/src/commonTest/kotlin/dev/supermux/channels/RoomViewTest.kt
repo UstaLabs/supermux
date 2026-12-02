@@ -103,6 +103,8 @@ class RoomViewTest {
         assertEquals(Annotation.Woke(WakeVia.Reply), annotationOf(msg(state = MessageState.Woke, via = WakeVia.Reply)))
         assertEquals(Annotation.Sent(approved = false), annotationOf(msg(agent = true, state = MessageState.Sent).copy(sent_by = actor("session"))))
         assertEquals(Annotation.Sent(approved = true), annotationOf(msg(agent = true, state = MessageState.Sent).copy(sent_by = actor("owner"))))
+        // The broker records the Agent as an approved draft's sender; that it was a draft says the owner sent it.
+        assertEquals(Annotation.Sent(approved = true), annotationOf(msg(agent = true, state = MessageState.Sent).copy(sent_by = actor("session"), draft_id = "d_1")))
         val del = msg(agent = true, state = MessageState.Sent).copy(deleted = RoomDeleted(by = actor("session")))
         assertEquals(Annotation.Deleted(byAgent = true), annotationOf(del))
         val mentionsOwner = msg(state = MessageState.Context).copy(mentions = listOf(RoomMention("Ahmet", owner = true)))
