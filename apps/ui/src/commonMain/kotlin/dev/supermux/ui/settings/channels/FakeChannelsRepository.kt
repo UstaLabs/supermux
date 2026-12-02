@@ -42,6 +42,8 @@ class FakeChannelsRepository(
     var failWith: String? = null,
     /** A secret the fake service refuses ("bad"): its login fails, naming that the token was refused. */
     private val refusedSecret: String = "bad",
+    /** The broker's public address (the relay); null = none, so a webhook has no callback URL yet. */
+    private val publicUrl: String? = "https://h-studio.relay.supermux.dev",
 ) : ChannelsRepository {
     private val _load = MutableStateFlow<ChannelsLoad>(ChannelsLoad.Ready(snapshot))
     override val load: StateFlow<ChannelsLoad> = _load.asStateFlow()
@@ -75,7 +77,7 @@ class FakeChannelsRepository(
         val a = snapshot.accounts.firstOrNull { it.id == accountId } ?: return ChannelsResult.Failed("no such account", 404)
         return ChannelsResult.Ok(
             if (a.service != "whatsapp_business") null
-            else ChannelAccountSetup("https://h-studio.relay.supermux.dev/channels/hooks/whatsapp_business/${a.id}", "vt_7f3c9a1e", listOf("messages")),
+            else ChannelAccountSetup(publicUrl?.let { "$it/channels/hooks/whatsapp_business/${a.id}" }, "vt_7f3c9a1e", listOf("messages")),
         )
     }
 

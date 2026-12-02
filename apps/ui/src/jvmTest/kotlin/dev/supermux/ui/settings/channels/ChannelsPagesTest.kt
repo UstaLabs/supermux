@@ -112,6 +112,13 @@ class ChannelsPagesTest {
         onNodeWithText("vt_7f3c9a1e").assertExists()
     }
 
+    @Test fun without_a_public_address_the_webhook_panel_says_to_turn_on_the_relay() = runComposeUiTest {
+        show(FakeChannelsRepository(publicUrl = null), "account:a_c2")
+        waitUntil(timeoutMillis = 5_000) { runCatching { onNodeWithTag("channels_setup_no_url").assertExists() }.isSuccess }
+        onNodeWithTag("channels_setup_url").assertDoesNotExist()
+        onNodeWithText("vt_7f3c9a1e").assertExists()
+    }
+
     @Test fun a_spare_number_has_no_ban_warning_on_its_account_page() = runComposeUiTest {
         show(FakeChannelsRepository(), "account:a_c6")
         onNodeWithTag("channels_account_page").assertIsDisplayed()

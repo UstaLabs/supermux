@@ -210,8 +210,9 @@
 
     <!-- Connect: Telegram bot -->
     <string name="ch_hook_title">Connect Meta’s webhook</string>
-    <string name="ch_hook_text">In Meta’s App Dashboard ▸ WhatsApp ▸ Configuration ▸ Webhook, paste these two, then subscribe to: %1$s.</string>
+    <string name="ch_hook_text">In Meta: App Dashboard ▸ WhatsApp ▸ Configuration ▸ Webhook ▸ Edit: paste both, Verify and save, then Subscribe to %1$s.</string>
     <string name="ch_hook_url">Callback URL</string>
+    <string name="ch_hook_no_url">Turn on “Reach it from anywhere” on this machine’s page in Settings first: Meta needs a public address to reach this computer.</string>
     <string name="ch_hook_token">Verify token</string>
 
     <string name="ch_bot_token">Bot token from @BotFather</string>

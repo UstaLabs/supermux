@@ -199,8 +199,9 @@
     <string name="ch_biz_safe_text">WhatsApp’ın resmî API’si. Meta botu değil işletmeyi inceler ve yalnızca size yazanlara yanıt vermeye izin verir, genel sohbete değil.</string>
 
     <string name="ch_hook_title">Meta webhook’unu bağlayın</string>
-    <string name="ch_hook_text">Meta App Dashboard ▸ WhatsApp ▸ Configuration ▸ Webhook sayfasına bu ikisini yapıştırın, sonra şuna abone olun: %1$s.</string>
+    <string name="ch_hook_text">Meta’da: App Dashboard ▸ WhatsApp ▸ Configuration ▸ Webhook ▸ Edit: ikisini de yapıştırın, Verify and save’e basın, sonra %1$s alanına abone olun (Subscribe).</string>
     <string name="ch_hook_url">Geri çağırma adresi (Callback URL)</string>
+    <string name="ch_hook_no_url">Önce Ayarlar’da bu makinenin sayfasından “Her yerden erişim” seçeneğini açın: Meta’nın bu bilgisayara ulaşması için herkese açık bir adres gerekir.</string>
     <string name="ch_hook_token">Doğrulama jetonu (Verify token)</string>
 
     <string name="ch_bot_token">@BotFather’dan bot jetonu</string>

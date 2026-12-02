@@ -370,9 +370,13 @@ internal fun SetupPanel(repo: ChannelsRepository, accountId: String, modifier: M
     ) {
         Text(localized(Str.ch_hook_title), fontSize = 12.5.sp, lineHeight = 19.sp, fontWeight = FontWeight.SemiBold, color = c.text)
         Text(localized(Str.ch_hook_text, s.fields.joinToString(", ").ifEmpty { "messages" }), fontSize = 12.sp, lineHeight = 17.5.sp, color = c.dim)
-        s.callback_url?.let {
-            Text(localized(Str.ch_hook_url), fontSize = 12.sp, color = c.dim, modifier = Modifier.padding(top = 4.dp))
-            dev.supermux.ui.settings.kit.KitCopyCommand(it, Modifier.testTag("channels_setup_url"))
+        Text(localized(Str.ch_hook_url), fontSize = 12.sp, color = c.dim, modifier = Modifier.padding(top = 4.dp))
+        val url = s.callback_url
+        if (url != null) {
+            dev.supermux.ui.settings.kit.KitCopyCommand(url, Modifier.testTag("channels_setup_url"))
+        } else {
+            // No public address yet: Meta can only reach this machine through the relay.
+            Text(localized(Str.ch_hook_no_url), fontSize = 12.sp, lineHeight = 17.5.sp, color = c.warn, modifier = Modifier.testTag("channels_setup_no_url"))
         }
         s.verify_token?.let {
             Text(localized(Str.ch_hook_token), fontSize = 12.sp, color = c.dim, modifier = Modifier.padding(top = 4.dp))
