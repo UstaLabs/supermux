@@ -142,4 +142,16 @@ class RoomViewTest {
         val edited = a.copy(text = "new")
         assertEquals("new", mergeMessage(listOf(a, c), edited).first().text)
     }
+
+    @Test fun withDrafts_drawsAWaitingDraftInPlace_once() {
+        val a = msg(id = "a", atMinAgo = 10)
+        val b = msg(id = "b", atMinAgo = 2)
+        val d = ChannelDraft("d_1", "r", text = "Added milk", created_at = ago(5))
+        val rows = withDrafts(listOf(a, b), listOf(d), "Miso")
+        assertEquals(listOf("a", "d_1", "b"), rows.map { it.id })
+        assertTrue(rows[1].from.agent && rows[1].stateOf == MessageState.Draft)
+        // Already a message (the fake, or a broker that folds drafts in): not twice.
+        val folded = listOf(a, msg(id = "m_d", agent = true, state = MessageState.Draft).copy(draft_id = "d_1"))
+        assertEquals(2, withDrafts(folded, listOf(d), "Miso").size)
+    }
 }

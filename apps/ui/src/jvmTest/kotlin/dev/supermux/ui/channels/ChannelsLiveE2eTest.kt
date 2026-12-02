@@ -90,7 +90,10 @@ class ChannelsLiveE2eTest {
             val page0 = repo.page(room.id).value
             assertTrue(page0.messages.any { it.stateOf == MessageState.NotMentioned }, "chatter is kept as not mentioned")
             val woke = page0.messages.first { it.stateOf == MessageState.Woke }
-            assertTrue(page0.messages.any { it.stateOf == MessageState.Draft }, "the draft shows in the room")
+            // The broker's page keeps the waiting draft apart; the room view draws it in place and above the composer.
+            assertEquals(1, page0.drafts.size, "the page carries the waiting draft")
+            onNodeWithTag("room_msg_${page0.drafts.single().id}").assertExists()
+            onNodeWithTag("composer_draft").assertExists()
             shot("e2e-1-room-with-draft")
 
             // 1. The owner edits Miso's draft from the bar above the composer and sends his version.

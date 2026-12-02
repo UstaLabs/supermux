@@ -309,7 +309,7 @@ private fun RoomBody(
     val cs = MaterialTheme.colorScheme
     val list = rememberLazyListState()
     val email = skin == RoomSkin.Email
-    val messages = page.messages
+    val messages = remember(page.messages, page.drafts, agentName) { dev.supermux.channels.withDrafts(page.messages, page.drafts, agentName) }
     val today = remember { localDayOf(dev.supermux.chat.epochMillisToIso(kotlin.time.Clock.System.now().toEpochMilliseconds())) ?: 0L }
     val rows = remember(messages, agentsPart, page.floor, page.reachedFloor) {
         if (email) emptyList() else roomRows(messages, page.floor, page.reachedFloor, agentsPart) { localDayOf(it) }

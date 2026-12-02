@@ -200,3 +200,20 @@ fun mergeMessage(messages: List<RoomMessage>, m: RoomMessage): List<RoomMessage>
     val at = if (t == null) messages.size else messages.indexOfFirst { (parseChatTs(it.at) ?: Long.MIN_VALUE) > t }.let { if (it < 0) messages.size else it }
     return messages.toMutableList().also { it.add(at, m) }
 }
+
+/**
+ * A room's messages with its waiting drafts in place. The broker's room page keeps waiting drafts apart (`drafts`, the
+ * bar above the composer); the room view also draws each one where it would go, as the Agent's dashed bubble.
+ */
+fun withDrafts(messages: List<RoomMessage>, drafts: List<ChannelDraft>, agentName: String): List<RoomMessage> {
+    val shown = messages.mapNotNullTo(HashSet()) { it.draft_id }
+    val extra = drafts.filter { it.stateOf == DraftState.Waiting && it.kindOf == dev.supermux.proto.DraftKind.Send && it.id !in shown }.map { d ->
+        RoomMessage(
+            id = d.id, room_id = d.room_id, at = d.created_at,
+            from = dev.supermux.proto.RoomSender(name = agentName, me = true, agent = true),
+            text = d.text, reply_to = d.reply_to, files = d.files, state = MessageState.Draft.wire, draft_id = d.id,
+        )
+    }
+    if (extra.isEmpty()) return messages
+    return (messages + extra).sortedBy { parseChatTs(it.at) ?: Long.MAX_VALUE }
+}
