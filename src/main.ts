@@ -2563,6 +2563,7 @@ const channelsCore = new ChannelsCore(db, {
       payload: {
         session: agent?.name ?? "Channels", ...(agent ? { sessionId: agent.id } : {}), text: `${n.title}: ${n.body}`, ts: new Date().toISOString(),
         ...(agent && n.actions.length ? { request: { requestId: `ch:${n.key}`, kind: "question" as const, options: n.actions } } : {}),
+        ...(n.open ? { open: n.open } : {}),
       },
       trigger: "channels",
       decide: () => pushVerdict(agent ? sessionPushSource(agent.id) : { kind: "supermux" }, "request", true),

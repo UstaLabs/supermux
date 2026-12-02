@@ -20,6 +20,9 @@ export interface PushPayload {
   request?: PushRequest
   /** #117: the applet that sent it (supermux.notify): a phone refreshes its applet widgets on it. */
   applet?: string
+  /** #79: where a tap on the notification opens the app, as an app route path (e.g. "/settings/channels/request:q_…").
+   * Absent: the app's usual target (the session). Apps that predate it ignore it. */
+  open?: string
 }
 
 /**
