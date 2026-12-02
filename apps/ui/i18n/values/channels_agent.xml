@@ -23,6 +23,8 @@
     <string name="chagent_details_title">Details</string>
     <string name="chagent_rooms">Rooms</string>
     <string name="chagent_next_summaries">Next summaries</string>
+    <string name="chagent_about">About</string>
+    <string name="chagent_notifications">Notifications</string>
     <string name="chagent_empty_title">No rooms yet</string>
     <string name="chagent_empty_body">%1$s only hears you. Give it a chat, a group or an email label from one of your accounts.</string>
     <string name="chagent_connect">Connect a room</string>

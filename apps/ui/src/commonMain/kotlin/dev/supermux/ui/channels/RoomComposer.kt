@@ -129,7 +129,7 @@ internal fun RoomComposer(
                 Modifier.fillMaxWidth().padding(bottom = 8.dp)
                     .clip(RoundedCornerShape(9.dp))
                     .background(warn.copy(alpha = 0.08f))
-                    .border(1.5.dp, warn, RoundedCornerShape(9.dp))
+                    .dashedBorder(warn, RoundedCornerShape(9.dp))
                     .padding(horizontal = 10.dp, vertical = 8.dp)
                     .testTag("composer_draft"),
                 verticalAlignment = Alignment.CenterVertically,

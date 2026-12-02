@@ -111,6 +111,26 @@ internal fun AgentDetailsPanel(
                     }
                 }
             }
+            // About: the Agent's notifications (where the broker has them). Its memory has no count to show yet.
+            item("about") {
+                val notifyItem = dev.supermux.ui.notify.notifyItemOrNull(dev.supermux.ui.notify.NotifyTarget(sessionId, agent = true))
+                val notifyCtl = dev.supermux.ui.notify.LocalNotifyControls.current
+                if (notifyItem != null) {
+                    SectionHead(localized(Str.chagent_about), null)
+                    Row(
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(7.dp))
+                            .then(if (notifyCtl?.openSettings != null) Modifier.clickable { notifyCtl.openSettings.invoke() } else Modifier)
+                            .padding(horizontal = 8.dp, vertical = 7.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(ChannelGlyphs.Bell, null, tint = cs.onSurfaceVariant, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(10.dp))
+                        Text(localized(Str.chagent_notifications), fontSize = 13.sp, color = cs.onSurfaceVariant)
+                        Spacer(Modifier.width(10.dp))
+                        Text(dev.supermux.ui.notify.notifyValueWord(notifyItem), fontSize = 13.sp, color = cs.onSurface)
+                    }
+                }
+            }
         }
     }
 }

@@ -333,9 +333,22 @@ private fun RoomBody(
     val agentLink: (RoomMessage) -> (() -> Unit)? = { m ->
         ui.entryFor(sessionId, m.event_id, m.id, m.draft_id)?.let { entry -> { if (phone) ui.close(sessionId); ui.revealInChat(sessionId, entry); Unit } }
     }
+    val dots = cs.onSurface.copy(alpha = 0.06f)
     LazyColumn(
         state = list,
-        modifier = Modifier.fillMaxSize().testTag("room_body"),
+        modifier = Modifier.fillMaxSize()
+            .then(if (skin == RoomSkin.WhatsApp) Modifier.drawBehind {
+                // The prototype's radial-gradient dots on an 18 px grid.
+                val step = 18.dp.toPx()
+                val r = 1.dp.toPx()
+                var y = step / 2
+                while (y < size.height) {
+                    var x = step / 2
+                    while (x < size.width) { drawCircle(dots, r, Offset(x, y)); x += step }
+                    y += step
+                }
+            } else Modifier)
+            .testTag("room_body"),
         contentPadding = if (skin == RoomSkin.Slack) PaddingValues(top = 8.dp, bottom = 14.dp) else PaddingValues(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 14.dp),
     ) {
         if (page.loading && !page.loaded) item("loading") { Note(ChannelGlyphs.Clock, localized(Str.chagent_loading)) }
@@ -618,7 +631,7 @@ private fun Bubble(
                     .clip(shape)
                     .then(
                         when {
-                            draft -> Modifier.border(1.5.dp, Warn, shape)
+                            draft -> Modifier.dashedBorder(Warn, shape)
                             else -> Modifier.background(if (out) palette.bubbleOut else palette.bubbleIn)
                         },
                     )
@@ -711,7 +724,7 @@ private fun SlackRow(
                 color = cs.onSurface.copy(alpha = if (dropped) 0.5f else 1f),
                 textDecoration = if (dropped) TextDecoration.LineThrough else null,
                 modifier = Modifier
-                    .then(if (draft) Modifier.padding(top = 3.dp).border(1.5.dp, Warn, RoundedCornerShape(7.dp)).padding(horizontal = 8.dp, vertical = 6.dp) else Modifier)
+                    .then(if (draft) Modifier.padding(top = 3.dp).dashedBorder(Warn, RoundedCornerShape(7.dp)).padding(horizontal = 8.dp, vertical = 6.dp) else Modifier)
                     .clickable(enabled = !draft) { vs.selected = if (vs.selected == m.id) null else m.id },
             )
             Reactions(m)

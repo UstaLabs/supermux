@@ -197,6 +197,20 @@ class ChannelsAgentSideTest {
         assertEquals(ChannelsPanel.Details, u.panel(FakeAgents.SAGE))
     }
 
+    @Test fun turkish_roomViewSpeaksTurkish() = runDesktopComposeUiTest(width = 452, height = 1200) {
+        val repo = FakeChannelsAgentRepo()
+        val u = ui()
+        setPlatformContent {
+            dev.supermux.ui.i18n.ProvideAppLanguage(dev.supermux.ui.i18n.AppLanguage.TURKISH) {
+                Providers(repo, u) { RoomViewPanel(FakeAgents.MISO, "Miso", "r1", null, false, repo, u, phone = false, modifier = Modifier.size(452.dp, 1200.dp)) }
+            }
+        }
+        waitUntil(10_000) { dev.supermux.ui.i18n.localized(dev.supermux.ui.i18n.Str.chagent_all) == "Tümü" }
+        waitForIdle()
+        onNodeWithText("Tümü").assertExists()
+        onNodeWithText("Miso taslak yazdı · seni bekliyor").assertExists()
+    }
+
     @Test fun panels_backFromARoomOpenedInTheDetails_returnsToThem() {
         val u = ChannelsUi()
         u.openDetails("a")

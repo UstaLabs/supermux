@@ -25,6 +25,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.PointerIcon
@@ -256,3 +257,18 @@ private fun Color.compositeOver(bg: Color): Color {
     val a = alpha
     return Color(red * a + bg.red * (1 - a), green * a + bg.green * (1 - a), blue * a + bg.blue * (1 - a), 1f)
 }
+
+/** A dashed outline (a draft: not on the service yet), as the prototype's `1.5px dashed`. */
+internal fun Modifier.dashedBorder(color: Color, shape: androidx.compose.ui.graphics.Shape, width: Dp = 1.5.dp, dash: Dp = 5.dp): Modifier =
+    drawWithContent {
+        drawContent()
+        val outline = shape.createOutline(size, layoutDirection, this)
+        val path = androidx.compose.ui.graphics.Path().apply { addOutline(outline) }
+        drawPath(
+            path, color,
+            style = androidx.compose.ui.graphics.drawscope.Stroke(
+                width = width.toPx(),
+                pathEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(dash.toPx(), (dash * 0.7f).toPx())),
+            ),
+        )
+    }
