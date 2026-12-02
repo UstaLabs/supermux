@@ -6,7 +6,7 @@ import type { ConnectorCapabilities, InboundRoomMessage } from "./connector"
 import { HOP_LIMIT, type Account, type MessageState, type Room, type WakeVia } from "./types"
 
 export interface WakeInput {
-  room: Pick<Room, "kind" | "looks" | "who" | "people" | "trigger_word">
+  room: Pick<Room, "kind" | "looks" | "who" | "people" | "trigger_word"> & { self_chat?: boolean }
   account: Pick<Account, "own_identity" | "how">
   agentName: string
   msg: Pick<InboundRoomMessage, "text" | "mentions" | "hops" | "sender">
@@ -50,6 +50,13 @@ export function decideWake(input: WakeInput): WakeDecision {
   // Bots talking to bots: never past the hop limit.
   if (msg.sender.is_bot && (msg.hops ?? 0) >= HOP_LIMIT) return { state: "context", via: null }
   const via = door(input)
+  // "Message yourself": every message is the owner's, so his messages wake by `looks`, as anyone's would elsewhere.
+  if (room.self_chat && input.fromOwner) {
+    if (room.looks === "every") return { state: "woke", via: via ?? "dm" }
+    const word = (room.trigger_word ?? defaultTriggerWord(input.agentName)).trim().toLowerCase()
+    const v = via ?? (word && msg.text.trimStart().toLowerCase().startsWith(word) ? "word" : null)
+    return v ? { state: "woke", via: v } : { state: "not_mentioned", via: null }
+  }
   if (room.looks === "every" && !input.fromOwner) {
     if (!mayWake(input)) return { state: "not_allowed", via: null }
     return { state: "woke", via: via ?? (room.kind === "direct" || room.kind === "anyone" ? "dm" : "every") }
