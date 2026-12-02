@@ -103,7 +103,7 @@ export class ChannelsCore {
     for (const c of this.connectors.values()) await c.start().catch((err) => this.ports.log.error("channels_connector_start_failed", { service: c.service, err: String(err) }))
     for (const a of this.store.accounts()) if (a.status !== "disabled") await this.openOnConnector(a)
     for (const ev of this.store.pendingEvents()) await this.deliverEvent(ev.id)
-    if (opts.tickMs !== 0) this.ticker = setInterval(() => { void this.tick() }, opts.tickMs ?? 30_000)
+    if (opts.tickMs !== 0) { this.ticker = setInterval(() => { void this.tick() }, opts.tickMs ?? 30_000); this.ticker.unref?.() }
   }
 
   async stop(): Promise<void> {
@@ -568,6 +568,8 @@ export class ChannelsCore {
   /** room_ls / room_read / room_send, called with the caller's session id (never trusted from args). */
   async agentOp(session: string, op: string, args: Record<string, unknown>): Promise<OpResult<{ json: unknown; human: string }>> {
     const who = this.agentOf(session); if (!who.ok) return who
+    const ing = await this.ingestPaths(args); if (!ing.ok) return ing
+    args = ing.value
     if (op === "room_ls") return this.roomLs(session, typeof args.room === "string" && args.room ? args.room : null)
     if (op === "room_read") return this.roomRead(session, args)
     if (op === "room_send") return this.roomSendAgent(who.value, args)
@@ -750,6 +752,61 @@ export class ChannelsCore {
     if (kind === "edit") this.ports.note(agent.id, `Edited in ${r.name}`, { kind: "edited", room_id: r.id, room_name: r.name, service: a.service, message_id: m.id, old_text: targetRow!.text, new_text: text })
     const verb = kind === "edit" ? "Edited" : kind === "delete" ? "Deleted" : "Reacted to"
     return { ok: true, value: { json: { status: "sent", message: m.id, room: r.id, signed: false }, human: `${verb} ${m.id} in ${r.name}.` } }
+  }
+
+  /** The bare CLI outside any session is the owner: every room, and `room send` is his composer. */
+  /** `--file` paths from the CLI (read with the caller's own access, as `attach` does) become file-store ids. */
+  private async ingestPaths(args: Record<string, unknown>): Promise<OpResult<Record<string, unknown>>> {
+    if (!Array.isArray(args.paths) || !args.paths.length) return { ok: true, value: args }
+    const ids: string[] = []
+    for (const p of args.paths.map(String)) {
+      try { statSync(p) } catch { return fail("not_found", `no file ${p}`) }
+      ids.push(await this.ports.files.put(p, { name: p.split(/[\\/]/).pop() }))
+    }
+    const { paths: _p, ...rest } = args
+    return { ok: true, value: { ...rest, files: [...(Array.isArray(args.files) ? args.files.map(String) : []), ...ids] } }
+  }
+
+  async ownerOp(op: string, args: Record<string, unknown>, by: Actor): Promise<OpResult<{ json: unknown; human: string }>> {
+    const ing = await this.ingestPaths(args); if (!ing.ok) return ing
+    args = ing.value
+    const all = this.store.rooms()
+    const resolve = (q: unknown): OpResult<RoomRow> => {
+      if (typeof q !== "string" || !q) return fail("usage", "give a ROOM")
+      const exact = all.filter((r) => r.id === q || r.handle === q)
+      if (exact.length === 1) return { ok: true, value: exact[0]! }
+      const lower = q.toLowerCase()
+      const named = all.filter((r) => r.name.toLowerCase().startsWith(lower) || (q.length >= 4 && r.id.startsWith(q)))
+      if (named.length === 1) return { ok: true, value: named[0]! }
+      if (named.length > 1 || exact.length > 1) return fail("ambiguous", `'${q}' matches ${[...exact, ...named].map((r) => `${r.id} (${r.name}, ${this.ports.sessions.get(r.agent)?.name ?? "?"})`).join(", ")}`)
+      return fail("not_found", `no room '${q}'`, "supermux room ls lists them")
+    }
+    if (op === "room_ls") {
+      if (typeof args.room === "string" && args.room) {
+        const r = resolve(args.room); if (!r.ok) return r
+        return this.roomLs(r.value.agent, r.value.id)
+      }
+      const rows = all.map((r) => ({ ...this.lsRow(r), agent: r.agent, agent_name: this.ports.sessions.get(r.agent)?.name ?? "(gone)" }))
+      return { ok: true, value: { json: rows, human: roomLsHuman(rows as RoomLsRow[]) } }
+    }
+    if (op === "room_read") {
+      const r = resolve(args.room); if (!r.ok) return r
+      return this.roomRead(r.value.agent, { ...args, room: r.value.id, peek: true })
+    }
+    if (op === "room_send") {
+      const r = resolve(args.room); if (!r.ok) return r
+      const str = (k: string) => (typeof args[k] === "string" && args[k] ? String(args[k]) : undefined)
+      if (str("replace") || str("withdraw")) return fail("owner_only", "--replace and --withdraw are for an Agent's own drafts; use the app's Send or Drop")
+      const text = str("text")
+      const body: OwnerSendBody = str("react") ? { react: { message: str("reply") ?? "", emoji: str("react")! } }
+        : str("edit") ? { edit: { message: str("edit")!, text: text ?? "" } }
+        : str("delete") ? { delete: { message: str("delete")! } }
+        : { ...(text ? { text } : {}), ...(str("reply") ? { reply_to: str("reply") } : {}), ...(Array.isArray(args.files) ? { files: args.files.map(String) } : {}) }
+      const res = await this.ownerSend(r.value.id, body, by)
+      if (!res.ok) return res
+      return { ok: true, value: { json: { status: "sent", message: res.value.message.id, room: r.value.id, signed: false }, human: `Sent to ${r.value.name} (${res.value.message.id}).` } }
+    }
+    return fail("usage", `unknown room op ${op}`)
   }
 
   // ==== owner ops (the apps, bare CLI) ===============================================================================
@@ -1079,4 +1136,12 @@ function kindOf(mime: string | undefined, name: string): FileKind {
   if (m === "audio/ogg" || /\.(ogg|opus)$/i.test(name)) return "voice"
   if (m.startsWith("audio/")) return "audio"
   return "document"
+}
+
+/** The socket op adapter: `supermux room …` from a session (an Agent) or the operator socket (the owner). */
+export async function handleRoomOp(core: ChannelsCore, sessionId: string | null, name: string, args: Record<string, unknown> | undefined, owner: Actor): Promise<{ ok: boolean; value?: unknown; error?: string; code?: string; hint?: string }> {
+  const a = args ?? {}
+  const r = sessionId === null ? await core.ownerOp(name, a, owner) : await core.agentOp(sessionId, name, a)
+  if (r.ok) return { ok: true, value: r.value }
+  return { ok: false, error: r.error, code: r.code, ...(r.hint ? { hint: r.hint } : {}), ...(r.retry_after_sec ? { value: { retry_after_sec: r.retry_after_sec } } : {}) }
 }

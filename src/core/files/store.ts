@@ -21,7 +21,7 @@ export function chunkBytes(): number {
 // call sites (e.g. channels/telegram/inbound.ts) keep working. New code
 // should import from "./kinds" directly.
 export type { AttachmentKind } from "./kinds"
-export type AttachmentOrigin = "web-upload" | "telegram-dl" | "whatsapp-dl" | "email-dl" | "session-outbound"
+export type AttachmentOrigin = "web-upload" | "telegram-dl" | "whatsapp-dl" | "email-dl" | "session-outbound" | "channels"
 
 export interface FileStorePutInput {
   kind: AttachmentKind

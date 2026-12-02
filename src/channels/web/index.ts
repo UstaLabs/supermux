@@ -204,7 +204,7 @@ async function projectFolderName(workdir: string): Promise<string> {
 
 /** How long a read PR/MR is reused (#72): the pane polls while open; gh / glab calls take a second or two. */
 const PR_CACHE_MS = 15_000
-const API_PREFIXES = ["/api", "/ports", "/sessions", "/archived-sessions", "/archived-workspaces", "/projects", "/project-catalog", "/paths", "/commands", "/devices", "/pair.json", "/pair", "/me", "/logout", "/ws", "/files", "/upload", "/push", "/usage", "/proxies", "/fs", "/displays", "/settings", "/config", "/agents", "/accounts", "/opencode", "/client-logs", "/debug", "/models", "/reasoning-levels", "/system", "/repos", "/forge", "/host", "/transcribe", "/speak", "/workspaces", "/views", "/worktrees", "/search", "/html", "/applets", "/notifications"]
+const API_PREFIXES = ["/api", "/ports", "/sessions", "/archived-sessions", "/archived-workspaces", "/projects", "/project-catalog", "/paths", "/commands", "/devices", "/pair.json", "/pair", "/me", "/logout", "/ws", "/files", "/upload", "/push", "/usage", "/proxies", "/fs", "/displays", "/settings", "/config", "/agents", "/accounts", "/opencode", "/client-logs", "/debug", "/models", "/reasoning-levels", "/system", "/repos", "/forge", "/host", "/transcribe", "/speak", "/workspaces", "/views", "/worktrees", "/search", "/html", "/applets", "/notifications", "/channels"]
 const MAX_CLIENT_LOG_RING = 800
 // randomUUID() shape: version 4, RFC 4122 variant. A client-minted view id must
 // match what the store would have generated itself — it ends up in layout trees
@@ -436,6 +436,8 @@ export interface WebChannelOpts {
   getSessionRequests?: (id: string) => unknown[]
   /** [who].by: the answering device's name (#143: request_closed says who answered; a user, once there are users). */
   respondRequest?: (sessionId: string, requestId: string, answer: unknown, who?: { by: string }) => Promise<{ ok: true } | { ok: false; error: string }>
+  /** #79 Channels: everything under /channels (src/core/channels/routes.ts); the caller is an authenticated device. */
+  channelsRoute?: (req: Request, path: string, method: string, device: string) => Promise<Response | null>
   /** #167: whether a session already has this inbound (channel, client message id), so a retried share is accepted once. */
   hasInboundMessage?: (sessionId: string, chatId: string, messageId: string) => boolean
   getSessionAgent?: (name: string) => { agent: AgentKind; model?: string; reasoningLevel?: string } | undefined
@@ -3403,6 +3405,12 @@ export class WebChannel implements Channel {
 
     const auth = this.requireAuth(req)
     if (!auth.ok) return this.authFailureResponse(auth)
+
+    // #79 Channels: accounts, rooms, drafts and requests (owner-only: every paired device is the owner).
+    if (path === "/channels" || path.startsWith("/channels/")) {
+      const r = this.opts.channelsRoute ? await this.opts.channelsRoute(req, path, method, auth.device.name) : null
+      return r ?? this.json({ error: "Channels isn't running on this broker" }, 503)
+    }
 
     // Mint a one-time pairing claim so an already-paired client (or the local
     // desktop wizard) can add ANOTHER device (spec §3.4). Authed-only.

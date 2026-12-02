@@ -73,7 +73,8 @@ export const ORCH_DEDUP_MS = 10_000
  * OWNER, never as a session: these ops, nothing that needs a session of its own (spawn, delegate, ports, cards…).
  */
 export const OPERATOR_SESSION = "operator"
-export const OPERATOR_OPS = new Set(["list_sessions", "find_sessions", "read_session", "memory_search", "list_proxies", "cli_adoption", "message_session"])
+// #79: `supermux room …` from outside a session is the owner (the composer): room_* ops run as the owner there.
+export const OPERATOR_OPS = new Set(["list_sessions", "find_sessions", "read_session", "memory_search", "list_proxies", "cli_adoption", "message_session", "room_ls", "room_read", "room_send"])
 /** Who acted through the operator socket: the OS user who owns this broker (team-ready: the id names the user). */
 export type OperatorActor = { id: string; name: string; pid?: number; uid?: number | null }
 
@@ -196,6 +197,9 @@ export type SessionManagerPorts = {
     createAgentDeps(): CreateAgentDeps
     /** set_avatar saved a new avatar for this Agent: tell the clients. */
     agentAvatarChanged?(agentId: string): void
+    /** #79: `supermux room …` ops (room_*). sessionId null = the owner (operator socket). The handler decides who may
+     *  do what (only Agents have rooms); undefined = Channels isn't running on this broker. */
+    roomOp?(sessionId: string | null, name: string, args: Record<string, unknown> | undefined): Promise<OpResult>
     /** #117: `supermux applet …` ops (applet_*), open to every session; undefined = no applets on this broker. */
     appletOp?(sessionId: string, name: string, args: Record<string, unknown> | undefined): Promise<{ ok: true; value: unknown } | { ok: false; error: string }>
     /** delegate (spec §3): start a child session for parentId and hand it the task. */
@@ -699,7 +703,7 @@ export class SessionManager {
     if (opts.dedup === false) return this.runOrchestration(fromSession, op).catch((err: unknown): OpResult => ({ ok: false, error: `handler threw: ${err instanceof Error ? err.message : String(err)}` }))
     // #117: `supermux applet` comes from a shell, never an MCP retry: an info right after a backup, or a second
     // `applet run`, must not get the previous call's answer.
-    if (op.name.startsWith("applet_")) return this.runOrchestration(fromSession, op).catch((err: unknown): OpResult => ({ ok: false, error: `handler threw: ${err instanceof Error ? err.message : String(err)}` }))
+    if (op.name.startsWith("applet_") || op.name.startsWith("room_")) return this.runOrchestration(fromSession, op).catch((err: unknown): OpResult => ({ ok: false, error: `handler threw: ${err instanceof Error ? err.message : String(err)}` }))
     const key = `${fromSession}|${op.name}|${JSON.stringify(op.args)}`
     const inflight = this.orchInflight.get(key)
     if (inflight) {
@@ -727,6 +731,13 @@ export class SessionManager {
     // personal assistants have: today that leaves mute_session, set_active and get_active (spec §4).
     // A new tool meant for every session must be added here.
     const NO_ORCHESTRATE_REQUIRED = new Set(["rename_session", "expose_port", "unexpose_port", "set_proxy_public", "start_display", "stop_display", "list_devices", "rpc_resolve", "rpc_reject", "memory_search", "find_sessions", "read_session", "walkthrough", "reply_comment", "browser_comments", "resolve_browser_comment", "reply_browser_comment", "dismiss_browser_comment", "message_session", "list_models", "spawn_session", "kill_session", "list_sessions", "delegate", "council", "council_round", "council_add", "council_remove", "council_end", "council_report", "preview_avatar", "set_avatar", "list_proxies", "cli_adoption"])
+    if (op.name.startsWith("room_")) {
+      const rooms = this.ports.orchestration.roomOp
+      if (!rooms) return { ok: false, error: "Channels are not available on this broker", code: "service_error" }
+      if (operator) return await rooms(null, op.name, op.args)
+      if (!s) return { ok: false, error: "unknown session", code: "not_found" }
+      return await rooms(s.id, op.name, op.args)
+    }
     if (op.name.startsWith("applet_")) {
       if (!s) return { ok: false, error: "unknown session" }
       const applets = this.ports.orchestration.appletOp
