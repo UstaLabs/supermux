@@ -536,3 +536,8 @@ function countBodyParams(components: unknown[] | undefined): number {
 }
 
 function mb(n: number): string { return n >= 1024 * 1024 ? `${(n / 1024 / 1024).toFixed(1)} MB` : `${Math.ceil(n / 1024)} KB` }
+
+/** The registry's factory: one connector serves every WhatsApp Business account. */
+export function createWhatsAppBusinessConnector(opts?: WhatsAppBusinessConnectorOpts): WhatsAppBusinessConnector {
+  return new WhatsAppBusinessConnector(opts)
+}
