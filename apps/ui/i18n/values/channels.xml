@@ -19,7 +19,7 @@
     <string name="ch_sign">Say it is an AI</string>
     <string name="ch_sign_desc">Replies from an Agent end with “— %1$s (AI)”. People in a group can tell who wrote.</string>
     <string name="ch_strangers">Strangers</string>
-    <string name="ch_strangers_desc">Someone who is not in a room writes to a bot or business number: they get a code and you decide.</string>
+    <string name="ch_strangers_desc">Someone who is not in a room writes to a bot, a business number or an Agent’s spare number: they get a code and you decide.</string>
     <string name="ch_strangers_ask">Ask me</string>
     <string name="ch_unavailable">This machine’s supermux can’t connect channels yet. Update it to use this page.</string>
     <string name="ch_loading">Loading channels…</string>
@@ -64,6 +64,7 @@
     <string name="ch_detail_engine_unavailable">The WhatsApp engine is not running on this computer.</string>
 
     <string name="ch_back_channels">Channels</string>
+    <string name="ch_spare_requests">People who message %1$s ask first; you let them in.</string>
     <string name="ch_rooms">Rooms</string>
     <string name="ch_add_room">Add a room</string>
     <string name="ch_account">Account</string>

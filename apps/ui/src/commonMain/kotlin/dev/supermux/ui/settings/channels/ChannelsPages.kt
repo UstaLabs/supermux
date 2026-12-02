@@ -573,6 +573,10 @@ private fun AccountBody(repo: ChannelsRepository, snap: ChannelsSnapshot, a: Cha
         SetupPanel(repo, a.id)
     }
 
+    // The Agent's own spare number: a new person's message is a request the owner decides, like a bot's.
+    if (a.howKind == AccountHow.LinkedNumber && !a.own_identity) {
+        Hint(localized(Str.ch_spare_requests, a.address_masked.ifBlank { a.label }), Modifier.testTag("channels_spare_requests"))
+    }
     KitSectionHead(localized(Str.ch_rooms))
     BoxedList(Modifier.padding(top = 2.dp)) {
         if (rooms.isEmpty()) {

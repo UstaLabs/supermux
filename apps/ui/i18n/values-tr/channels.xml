@@ -18,7 +18,7 @@
     <string name="ch_sign">Yapay zekâ olduğunu söyle</string>
     <string name="ch_sign_desc">Ajanın yanıtları “— %1$s (AI)” ile biter. Gruptakiler kimin yazdığını anlar.</string>
     <string name="ch_strangers">Tanımadıklarınız</string>
-    <string name="ch_strangers_desc">Bir odada olmayan biri bota ya da işletme numarasına yazarsa bir kod alır ve kararı siz verirsiniz.</string>
+    <string name="ch_strangers_desc">Bir odada olmayan biri bota, işletme numarasına ya da bir Ajanın yedek numarasına yazarsa bir kod alır ve kararı siz verirsiniz.</string>
     <string name="ch_strangers_ask">Bana sor</string>
     <string name="ch_unavailable">Bu makinedeki supermux henüz kanal bağlayamıyor. Bu sayfayı kullanmak için güncelleyin.</string>
     <string name="ch_loading">Kanallar yükleniyor…</string>
@@ -59,6 +59,7 @@
     <string name="ch_detail_engine_unavailable">WhatsApp motoru bu bilgisayarda çalışmıyor.</string>
 
     <string name="ch_back_channels">Kanallar</string>
+    <string name="ch_spare_requests">%1$s numarasına yazan kişiler önce izin ister; içeri siz alırsınız.</string>
     <string name="ch_rooms">Odalar</string>
     <string name="ch_add_room">Oda ekle</string>
     <string name="ch_account">Hesap</string>
