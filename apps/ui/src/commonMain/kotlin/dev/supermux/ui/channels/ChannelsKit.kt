@@ -96,18 +96,21 @@ internal fun OriginLine(service: String?, roomName: String, accountTitle: String
         Modifier.fillMaxWidth().clip(RoundedCornerShape(4.dp)).clickable(onClick = onOpen).pointerHoverIcon(PointerIcon.Hand).padding(bottom = 6.dp).testTag("room_card_origin"),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        ServiceTile(service, 14.dp)
-        Spacer(Modifier.width(6.dp))
-        Text(roomName, fontSize = 11.5.sp, fontWeight = FontWeight.Medium, color = cs.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-        if (accountTitle.isNotEmpty()) {
+        // The room, its account and any extra hug the left in the space left over; "Open room ›" keeps the right edge.
+        Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+            ServiceTile(service, 14.dp)
             Spacer(Modifier.width(6.dp))
-            Text(accountTitle, fontSize = 11.5.sp, color = cs.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+            Text(roomName, fontSize = 11.5.sp, fontWeight = FontWeight.Medium, color = cs.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+            if (accountTitle.isNotEmpty()) {
+                Spacer(Modifier.width(6.dp))
+                Text(accountTitle, fontSize = 11.5.sp, color = cs.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+            }
+            if (extra != null) {
+                Spacer(Modifier.width(6.dp))
+                extra()
+            }
         }
-        if (extra != null) {
-            Spacer(Modifier.width(6.dp))
-            extra()
-        }
-        Spacer(Modifier.weight(1f))
+        Spacer(Modifier.width(8.dp))
         Text(localized(Str.chagent_open_room), fontSize = 11.5.sp, color = cs.primary, maxLines = 1)
         Icon(ChannelGlyphs.Chevron, null, tint = cs.primary, modifier = Modifier.size(12.dp))
     }
