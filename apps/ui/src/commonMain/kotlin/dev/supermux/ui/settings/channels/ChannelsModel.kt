@@ -5,6 +5,7 @@ package dev.supermux.ui.settings.channels
 import dev.supermux.proto.AccountHow
 import dev.supermux.proto.AccountStatus
 import dev.supermux.proto.ChannelAccount
+import dev.supermux.proto.ChannelChatInfo
 import dev.supermux.proto.ChannelRequest
 import dev.supermux.proto.ChannelRoom
 import dev.supermux.proto.ChannelService
