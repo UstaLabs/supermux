@@ -92,7 +92,7 @@ class ChannelsAgentShots {
                 }
                 waitForIdle()
                 // The Turkish catalog loads off the main thread: shoot once it is in, or the frame is English.
-                if (lang == AppLanguage.TURKISH) waitUntil(10_000) { dev.supermux.ui.i18n.localized(dev.supermux.ui.i18n.Str.chagent_all) == "Tümü" }
+                if (lang == AppLanguage.TURKISH) waitUntil(timeoutMillis = 10_000) { dev.supermux.ui.i18n.localized(dev.supermux.ui.i18n.Str.chagent_all) == "Tümü" }
                 waitForIdle()
                 mainClock.advanceTimeBy(600)
                 val tag = "${s.name}-${if (phone) "phone" else "desk"}-${if (dark) "dark" else "light"}-${if (lang == AppLanguage.TURKISH) "tr" else "en"}"

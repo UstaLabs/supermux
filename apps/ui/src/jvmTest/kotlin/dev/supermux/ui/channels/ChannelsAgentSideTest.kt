@@ -205,7 +205,7 @@ class ChannelsAgentSideTest {
                 Providers(repo, u) { RoomViewPanel(FakeAgents.MISO, "Miso", "r1", null, false, repo, u, phone = false, modifier = Modifier.size(452.dp, 1200.dp)) }
             }
         }
-        waitUntil(10_000) { dev.supermux.ui.i18n.localized(dev.supermux.ui.i18n.Str.chagent_all) == "Tümü" }
+        waitUntil(timeoutMillis = 10_000) { dev.supermux.ui.i18n.localized(dev.supermux.ui.i18n.Str.chagent_all) == "Tümü" }
         waitForIdle()
         onNodeWithText("Tümü").assertExists()
         onNodeWithText("Miso taslak yazdı · seni bekliyor").assertExists()
