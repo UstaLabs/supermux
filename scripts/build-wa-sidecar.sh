@@ -125,7 +125,13 @@ CGO_ENABLED=0 GOOS="$GOOS" GOARCH="$GOARCH" "$GO" build -trimpath -buildvcs=fals
   -ldflags "-s -w -X main.SidecarVersion=$VERSION" -o "$BIN.tmp" .
 mv -f "$BIN.tmp" "$BIN"
 
-sha="$( (sha256sum "$BIN" 2>/dev/null || shasum -a 256 "$BIN") | awk '{print $1}')"
+sha256_of() { (sha256sum "$@" 2>/dev/null || shasum -a 256 "$@") | awk '{print $1}'; }
+sha="$(sha256_of "$BIN")"
+# What the binary was built from: every non-test .go file plus go.mod and go.sum, as "<path>\n<sha256>\n" in
+# byte order of path, hashed. A source-checkout broker recomputes this (src/channels/whatsapp-linked/binary.ts,
+# sidecarSourceHash) and rebuilds when it differs, so a git pull never leaves a stale sidecar running.
+source_sha="$(find . -type f \( \( -name '*.go' ! -name '*_test.go' \) -o -name go.mod -o -name go.sum \) | sed 's#^\./##' | LC_ALL=C sort \
+  | while IFS= read -r f; do printf '%s\n%s\n' "$f" "$(sha256_of "$f")"; done | (sha256sum 2>/dev/null || shasum -a 256) | awk '{print $1}')"
 wm="$("$GO" list -m -f '{{.Version}}' go.mau.fi/whatsmeow)"
 gov="$("$GO" env GOVERSION)"
 protocol="$(sed -n 's/^const ProtocolVersion = \([0-9][0-9]*\)$/\1/p' protocol.go)"
@@ -138,7 +144,8 @@ cat > "$OUT/manifest.json.tmp" <<JSON
   "whatsmeow": "$wm",
   "go": "$gov",
   "binary": "supermux-wa$EXE",
-  "sha256": "$sha"
+  "sha256": "$sha",
+  "source_sha256": "$source_sha"
 }
 JSON
 mv -f "$OUT/manifest.json.tmp" "$OUT/manifest.json"

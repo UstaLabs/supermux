@@ -10,7 +10,7 @@
 // store in `config.store` (absolute path): that is how the number linked on 2 Dec with ~/work/wa-login is adopted
 // without a re-scan. `config.device_jid` pins the device when a store holds several; otherwise "auto".
 import { renameSync, rmSync } from "fs"
-import { files } from "@supermux/platform"
+import { files, proc } from "@supermux/platform"
 import { createHash } from "crypto"
 import { dirname, isAbsolute, join } from "path"
 import type {
@@ -26,7 +26,8 @@ import type { ServiceInfo } from "../../core/channels/api"
 import type { ChatInfo, FileKind } from "../../core/channels/types"
 import { makeLogger } from "../../shared/log"
 import { extFromMime } from "../../core/files/mime"
-import { describeSidecar, resolveSidecarBinary, type SidecarBinary } from "./binary"
+import { describeSidecar, resolveSidecarBinary, SIDECAR_BUILD_SCRIPT, sourceBuildDir, type SidecarBinary } from "./binary"
+import { spawnProcess } from "../../core/process/launcher"
 import { SidecarProcess } from "./sidecar"
 
 const log = makeLogger("wa-linked")
@@ -56,6 +57,9 @@ const UNSUPPORTED_TEXT: Record<string, string> = {
   event: "📅 An event",
 }
 
+/** Builds the sidecar for a source checkout; resolves when done. */
+export type SidecarBuild = () => Promise<{ ok: true } | { ok: false; error: string }>
+
 export interface WhatsAppConnectorOpts {
   stateDir: string
   /** Inject a binary (tests); default resolves it (embedded / source build / MUX_WA_SIDECAR_BIN). */
@@ -64,6 +68,10 @@ export interface WhatsAppConnectorOpts {
   sidecarArgs?: string[]
   requestTimeoutMs?: number
   backoff?: number[]
+  /** Source checkouts: how to build the sidecar when it is missing or stale (default: none, it stays unavailable). */
+  build?: SidecarBuild
+  /** Re-resolve the binary after a build (tests); default resolveSidecarBinary(stateDir). */
+  resolve?: () => SidecarBinary
 }
 
 interface OpenAccount {
@@ -79,6 +87,7 @@ export class WhatsAppConnector implements Connector {
   private proc: SidecarProcess | null = null
   private bin: SidecarBinary
   private downReason: string | null = null
+  private building: Promise<void> | null = null
 
   constructor(private opts: WhatsAppConnectorOpts) {
     this.bin = opts.binary ?? resolveSidecarBinary(opts.stateDir)
@@ -86,7 +95,10 @@ export class WhatsAppConnector implements Connector {
 
   /** false when this broker cannot run WhatsApp (no sidecar in this build, or it will not start). */
   get available(): boolean { return this.bin.ok && this.downReason === null }
-  get unavailableReason(): string | null { return this.bin.ok ? this.downReason : this.bin.reason }
+  get unavailableReason(): string | null {
+    if (this.building) return "WhatsApp is getting ready (building its engine on first use, a few minutes)"
+    return this.downReason ?? (this.bin.ok ? null : this.bin.reason)
+  }
   /** The sidecar's hello (versions, WhatsApp Web version state, engine age) for Settings and the staleness alert. */
   get engine(): Record<string, unknown> | null { return this.proc?.lastHello ?? null }
 
@@ -100,9 +112,45 @@ export class WhatsAppConnector implements Connector {
 
   async start(): Promise<void> {
     if (!this.bin.ok) {
+      if (this.bin.buildable && this.opts.build) {
+        // a source checkout: build the engine in the background (minutes on first use); accounts wait as "connecting"
+        this.building = this.buildThenStart(this.opts.build)
+        return
+      }
       log.warn(`WhatsApp (linked number) unavailable: ${this.bin.reason}`)
       return
     }
+    await this.startSidecar()
+  }
+
+  /** Resolves when a background engine build (source checkouts) has finished and the sidecar started, or failed. */
+  get ready(): Promise<void> { return this.building ?? Promise.resolve() }
+
+  private async buildThenStart(build: SidecarBuild): Promise<void> {
+    const why = this.bin.ok ? "" : this.bin.reason
+    log.info(`building the WhatsApp engine for this checkout (${why}); scripts/build-wa-sidecar.sh`)
+    const r = await build()
+    if (!r.ok) {
+      this.building = null
+      this.downReason = `the WhatsApp engine could not be built here: ${r.error}`
+      log.error(this.downReason)
+      for (const a of this.accounts.keys()) this.emit({ type: "status", account: a, status: "error", detail: `engine_unavailable: ${this.downReason}` })
+      return
+    }
+    this.bin = this.opts.resolve ? this.opts.resolve() : resolveSidecarBinary(this.opts.stateDir)
+    this.building = null
+    if (!this.bin.ok) {
+      this.downReason = this.bin.reason
+      log.error(`the WhatsApp engine was built but is not usable: ${this.bin.reason}`)
+      for (const a of this.accounts.keys()) this.emit({ type: "status", account: a, status: "error", detail: `engine_unavailable: ${this.bin.reason}` })
+      return
+    }
+    log.info("the WhatsApp engine is built")
+    await this.startSidecar() // its onReady opens every account that was added meanwhile
+  }
+
+  private async startSidecar(): Promise<void> {
+    if (!this.bin.ok) return
     log.info(`starting ${describeSidecar(this.bin)}`)
     this.proc = new SidecarProcess({
       bin: this.bin.path,
@@ -218,7 +266,8 @@ export class WhatsAppConnector implements Connector {
   private async openInSidecar(account: string): Promise<void> {
     const a = this.accounts.get(account)
     if (!a || !this.proc) {
-      if (a && !this.available) this.emit({ type: "status", account, status: "error", detail: `engine_unavailable: ${this.unavailableReason}` })
+      if (a && this.building) this.emit({ type: "status", account, status: "connecting", detail: this.unavailableReason ?? undefined })
+      else if (a && !this.available) this.emit({ type: "status", account, status: "error", detail: `engine_unavailable: ${this.unavailableReason}` })
       return
     }
     const r = await this.proc.request("open", { account, store: a.store, device_jid: a.deviceJid })
@@ -304,11 +353,34 @@ export function whatsappServiceInfo(c?: WhatsAppConnector): ServiceInfo {
 export function whatsappLinkedConnector(e: { env: Record<string, string | undefined>; dataDir: string; log: { info(ev: string, f?: Record<string, unknown>): void } }): WhatsAppConnector | null {
   const stateDir = dirname(e.dataDir)
   const bin = resolveSidecarBinary(stateDir, e.env)
-  if (!bin.ok) {
-    e.log.info("channels_whatsapp_unavailable", { reason: bin.reason })
-    return null
+  if (bin.ok) return new WhatsAppConnector({ stateDir, binary: bin })
+  if (bin.buildable && e.env.MUX_WA_SIDECAR_BUILD !== "0") {
+    // a source checkout (dev box, Docker-less self-host): the engine is built here with the pinned Go, like zmx's
+    // build script, on first use and again whenever its sources change. MUX_WA_SIDECAR_BUILD=0 turns that off.
+    e.log.info("channels_whatsapp_will_build", { reason: bin.reason })
+    return new WhatsAppConnector({ stateDir, binary: bin, build: () => buildSidecarFromSource() })
   }
-  return new WhatsAppConnector({ stateDir, binary: bin })
+  e.log.info("channels_whatsapp_unavailable", { reason: bin.reason })
+  return null
+}
+
+/** Runs scripts/build-wa-sidecar.sh for this machine into the checkout's build dir. */
+export async function buildSidecarFromSource(timeoutMs = 20 * 60_000): Promise<{ ok: true } | { ok: false; error: string }> {
+  let child
+  try {
+    child = spawnProcess(["bash", SIDECAR_BUILD_SCRIPT, "--out", sourceBuildDir()], { stdin: "ignore", stdout: "pipe", stderr: "pipe" })
+  } catch (err) {
+    return { ok: false, error: `cannot run the build script (bash is needed): ${(err as Error).message}` }
+  }
+  const timer = setTimeout(() => proc.stop(child, { graceMs: 2000 }), timeoutMs)
+  const [out, err, code] = await Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text(), child.exited])
+  clearTimeout(timer)
+  if (code === 0) {
+    log.info(out.trim().split("\n").at(-1) ?? "built")
+    return { ok: true }
+  }
+  const tail = (err || out).trim().split("\n").slice(-3).join(" | ")
+  return { ok: false, error: `build-wa-sidecar.sh exited ${code}: ${tail}` }
 }
 
 /** The registry's factory: one connector (one sidecar process) serves every linked WhatsApp number. */

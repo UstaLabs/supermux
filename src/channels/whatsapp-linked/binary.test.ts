@@ -36,3 +36,33 @@ describe("sidecar binary verification", () => {
     expect(resolveSidecarBinary("/unused", { MUX_WA_SIDECAR_BIN: join(dir, "missing") }).ok).toBe(false)
   })
 })
+
+describe("the source hash a checkout rebuilds on", () => {
+  const { sidecarSourceHash } = require("./binary") as typeof import("./binary")
+  function tree() {
+    const dir = mkdtempSync(join(tmpdir(), "wa-src-"))
+    writeFileSync(join(dir, "go.mod"), "module x\n")
+    writeFileSync(join(dir, "go.sum"), "")
+    writeFileSync(join(dir, "main.go"), "package main\n")
+    return dir
+  }
+  test("changes with the code, ignores tests and test data", () => {
+    const dir = tree()
+    const a = sidecarSourceHash(dir)
+    writeFileSync(join(dir, "main_test.go"), "package main\n")
+    mkdirSync(join(dir, "testdata")); writeFileSync(join(dir, "testdata", "x.json"), "{}")
+    expect(sidecarSourceHash(dir)).toBe(a)
+    writeFileSync(join(dir, "main.go"), "package main\n// changed\n")
+    expect(sidecarSourceHash(dir)).not.toBe(a)
+  })
+  test("no sources, no hash", () => {
+    expect(sidecarSourceHash(join(tmpdir(), "nowhere-" + Date.now()))).toBeNull()
+  })
+  test("matches what scripts/build-wa-sidecar.sh records, when this checkout has a build", () => {
+    const { sourceBuildDir } = require("./binary") as typeof import("./binary")
+    const m = join(sourceBuildDir(), "manifest.json")
+    if (!require("fs").existsSync(m)) return
+    const manifest = JSON.parse(require("fs").readFileSync(m, "utf8"))
+    if (manifest.source_sha256) expect(manifest.source_sha256).toBe(sidecarSourceHash())
+  })
+})

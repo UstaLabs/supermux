@@ -67,10 +67,14 @@ describe.skipIf(process.platform === "win32")("WhatsAppConnector over a fake sid
     await c.openAccount(acc("a_two", state))
     const proc = (c as any).proc
     await proc.request("crash", {})
-    for (let i = 0; i < 60 && proc.restartCount < 1; i++) await Bun.sleep(50)
-    await Bun.sleep(300)
-    const ping = await proc.request("ping", {})
-    expect(ping.ok && (ping.result as any).opened.sort()).toEqual(["a_one", "a_two"])
+    // poll: the restart backs off and re-opens asynchronously (slow on a loaded machine)
+    let opened: string[] = []
+    for (let i = 0; i < 200 && opened.length < 2; i++) {
+      await Bun.sleep(50)
+      const ping = proc.restartCount >= 1 ? await proc.request("ping", {}) : null
+      opened = ping?.ok ? [...(ping.result as any).opened].sort() : []
+    }
+    expect(opened).toEqual(["a_one", "a_two"])
   })
 
   test("fetchFile downloads into the account's media dir with an extension", async () => {
@@ -103,6 +107,49 @@ describe.skipIf(process.platform === "win32")("WhatsAppConnector over a fake sid
     await c.openAccount(acc("a_new", state))
     expect(await c.login("a_new", { kind: "secrets" })).toMatchObject({ ok: false, code: "unsupported" })
     expect(await c.login("a_new", { kind: "qr" })).toEqual({ ok: true, value: undefined })
+  })
+})
+
+describe.skipIf(process.platform === "win32")("a source checkout builds the engine on first use", () => {
+  test("accounts wait as connecting while it builds, then open in the fresh sidecar", async () => {
+    const state = mkdtempSync(join(tmpdir(), "wa-build-"))
+    let finish!: () => void
+    const built = new Promise<void>((r) => { finish = r })
+    const c = new WhatsAppConnector({
+      stateDir: state, binary: { ok: false, reason: "not built yet", buildable: true },
+      build: async () => { await built; return { ok: true } },
+      resolve: () => ({ ok: true, path: fakeBinary(), manifest: null }),
+      backoff: [50],
+    })
+    conns.push(c)
+    const events: ConnectorEvent[] = []
+    c.on("event", (e) => events.push(e))
+    await c.start()
+    expect(c.available).toBe(false)
+    expect(c.unavailableReason).toMatch(/getting ready/)
+    await c.openAccount(acc("a_linked", state, { store: join(state, "linked.db") }))
+    expect(events.at(-1)).toMatchObject({ type: "status", account: "a_linked", status: "connecting" })
+    expect(await c.send({ account: "a_linked", chat: "x", text: "hi" })).toMatchObject({ ok: false, code: "service_error", message: expect.stringMatching(/getting ready/) })
+    finish()
+    await c.ready
+    for (let i = 0; i < 40 && !events.some((e) => e.type === "status" && e.status === "connected"); i++) await Bun.sleep(25)
+    expect(c.available).toBe(true)
+    expect(events).toContainEqual({ type: "status", account: "a_linked", status: "connected" })
+    expect((await c.send({ account: "a_linked", chat: "x", text: "hi" })).ok).toBe(true)
+  })
+
+  test("a failed build says why, on every account", async () => {
+    const state = mkdtempSync(join(tmpdir(), "wa-build-"))
+    const c = new WhatsAppConnector({ stateDir: state, binary: { ok: false, reason: "not built", buildable: true }, build: async () => ({ ok: false, error: "no Go and no network" }) })
+    conns.push(c)
+    const events: ConnectorEvent[] = []
+    c.on("event", (e) => events.push(e))
+    await c.openAccount(acc("a_x", state))
+    await c.start()
+    await c.ready
+    expect(c.available).toBe(false)
+    expect(c.unavailableReason).toMatch(/no Go and no network/)
+    expect(events.at(-1)).toMatchObject({ type: "status", account: "a_x", status: "error", detail: expect.stringMatching(/^engine_unavailable: .*no Go/) })
   })
 })
 
