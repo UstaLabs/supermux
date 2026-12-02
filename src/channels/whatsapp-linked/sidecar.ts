@@ -6,7 +6,9 @@
 // The sidecar's stdin is its life line: when the broker exits, stdin closes and the sidecar exits with it, so a
 // crashed broker never leaves an orphan holding the WhatsApp session.
 import type { Subprocess } from "bun"
+import { proc } from "@supermux/platform"
 import { makeLogger } from "../../shared/log"
+import { spawnProcess } from "../../core/process/launcher"
 import {
   SIDECAR_PROTOCOL_VERSION,
   isSidecarReply,
@@ -72,11 +74,8 @@ export class SidecarProcess {
     if (!p || p.exitCode !== null) return
     try { p.stdin.end() } catch {}
     const exited = await Promise.race([p.exited.then(() => true), Bun.sleep(3000).then(() => false)])
-    if (!exited) {
-      p.kill("SIGTERM")
-      const gone = await Promise.race([p.exited.then(() => true), Bun.sleep(2000).then(() => false)])
-      if (!gone) p.kill("SIGKILL")
-    }
+    // closing stdin is the polite request (the sidecar disconnects cleanly and exits); after that, the platform's stop
+    if (!exited) proc.stop(p, { alone: true, graceMs: 2000 })
   }
 
   /** Send one request; resolves with its reply (never rejects: transport problems become service_error replies). */
@@ -111,9 +110,10 @@ export class SidecarProcess {
     return new Promise<void>((resolve, reject) => {
       this.readyResolve = resolve
       this.readyReject = reject
-      let proc: Subprocess<"pipe", "pipe", "pipe">
+      let child: Subprocess<"pipe", "pipe", "pipe">
       try {
-        proc = Bun.spawn([this.opts.bin, ...(this.opts.args ?? [])], {
+        // through the launcher: on Windows that means no console window for the sidecar
+        child = spawnProcess([this.opts.bin, ...(this.opts.args ?? [])], {
           stdin: "pipe", stdout: "pipe", stderr: "pipe",
           env: { ...(this.opts.env ?? {}) },
         })
@@ -121,10 +121,10 @@ export class SidecarProcess {
         this.onStartFailed(`cannot start the WhatsApp sidecar: ${(err as Error).message}`)
         return
       }
-      this.proc = proc
-      this.readLines(proc)
-      this.readStderr(proc)
-      proc.exited.then((code) => this.onExit(proc, code))
+      this.proc = child
+      this.readLines(child)
+      this.readStderr(child)
+      child.exited.then((code) => this.onExit(child, code))
     })
   }
 
@@ -200,13 +200,13 @@ export class SidecarProcess {
     })
     if (!reply.ok) {
       log.error(`WhatsApp sidecar hello failed: ${reply.error.message}`)
-      proc.kill("SIGTERM") // onExit restarts or gives up
+      stopChild(proc) // onExit restarts or gives up
       return
     }
     const hello = reply.result as unknown as Record<string, unknown>
     if (hello.protocol !== SIDECAR_PROTOCOL_VERSION) {
       this.stopping = true
-      proc.kill("SIGTERM")
+      stopChild(proc)
       this.giveUp(`the WhatsApp sidecar speaks protocol ${hello.protocol}, the broker ${SIDECAR_PROTOCOL_VERSION}`)
       return
     }
@@ -268,4 +268,8 @@ export class SidecarProcess {
     }
     this.pending.clear()
   }
+}
+
+function stopChild(p: Subprocess<"pipe", "pipe", "pipe">): void {
+  proc.stop(p, { alone: true, graceMs: 2000 })
 }

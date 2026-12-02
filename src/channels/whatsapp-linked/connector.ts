@@ -9,7 +9,8 @@
 // an account is deleting its directory and two accounts never share keys. An account may instead name an existing
 // store in `config.store` (absolute path): that is how the number linked on 2 Dec with ~/work/wa-login is adopted
 // without a re-scan. `config.device_jid` pins the device when a store holds several; otherwise "auto".
-import { mkdirSync, renameSync, rmSync } from "fs"
+import { renameSync, rmSync } from "fs"
+import { files } from "@supermux/platform"
 import { createHash } from "crypto"
 import { dirname, isAbsolute, join } from "path"
 import type {
@@ -133,7 +134,7 @@ export class WhatsAppConnector implements Connector {
   async openAccount(acc: ConnectorAccount): Promise<void> {
     const cfgStore = typeof acc.config.store === "string" ? acc.config.store : ""
     if (cfgStore && !isAbsolute(cfgStore)) throw new Error("config.store must be an absolute path")
-    mkdirSync(acc.data_dir, { recursive: true, mode: 0o700 })
+    files.mkdirPrivate(acc.data_dir, { recursive: true })
     const store = cfgStore || join(acc.data_dir, "session.db")
     const deviceJid = typeof acc.config.device_jid === "string" && acc.config.device_jid ? acc.config.device_jid : "auto"
     this.accounts.set(acc.id, { acc, store, deviceJid })
@@ -195,7 +196,7 @@ export class WhatsAppConnector implements Connector {
     const a = this.accounts.get(account)
     if (!a) return { ok: false, code: "not_found", message: "this WhatsApp account is not open" }
     const dir = join(a.acc.data_dir, "media")
-    mkdirSync(dir, { recursive: true, mode: 0o700 })
+    files.mkdirPrivate(dir, { recursive: true })
     // the ref is the sidecar's opaque media handle (it carries the file's keys); name the file by its hash
     const dest = join(dir, createHash("sha256").update(ref).digest("hex").slice(0, 32))
     const r = await this.call("media", { account, ref, dest }, 5 * 60_000)
