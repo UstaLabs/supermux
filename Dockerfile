@@ -125,6 +125,26 @@ RUN set -eu; \
     MUX_ZIG_JOBS=4 bash scripts/build-zmx.sh --target "$zmx_target" --no-test --out /opt/supermux/zmx; \
     bash scripts/check-zmx-bundle.sh /opt/supermux/zmx "$zmx_target"
 
+# ── 0d. The WhatsApp sidecar (#184) ───────────────────────────────────────────
+# supermux-wa, our whatsmeow sidecar: pure Go with CGO off, so it cross-compiles
+# for the target arch on the build platform in a minute. Go itself comes from the
+# script's pinned, sha256-checked release archive (the image has no Go).
+FROM --platform=$BUILDPLATFORM debian:bookworm-slim AS wabuild
+ARG TARGETARCH
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends ca-certificates curl \
+ && rm -rf /var/lib/apt/lists/*
+WORKDIR /src
+COPY sidecars/whatsapp ./sidecars/whatsapp
+COPY scripts/build-wa-sidecar.sh ./scripts/
+RUN set -eu; \
+    case "$TARGETARCH" in \
+      amd64) wa_target=linux-x64 ;; \
+      arm64) wa_target=linux-arm64 ;; \
+      *) echo "no WhatsApp sidecar target for TARGETARCH=$TARGETARCH" >&2; exit 1 ;; \
+    esac; \
+    bash scripts/build-wa-sidecar.sh --target "$wa_target" --out /opt/supermux/wa-sidecar
+
 # ── 1. Base image ─────────────────────────────────────────────────────────────
 # oven/bun:1 is the official Bun image based on Debian Bookworm.
 FROM oven/bun:1
@@ -221,6 +241,10 @@ RUN bun scripts/precompress-static.ts src/channels/web/static
 # workspace terminals run. Nothing is fetched or installed at startup.
 COPY --from=zmxbuild /opt/supermux/zmx /opt/supermux/zmx
 ENV MUX_ZMX_BIN_DIR=/opt/supermux/zmx
+# The WhatsApp sidecar, with its manifest one level up: the broker checks the
+# binary's sha256 against it before it ever execs it.
+COPY --from=wabuild /opt/supermux/wa-sidecar /opt/supermux/wa-sidecar
+ENV MUX_WA_SIDECAR_BIN=/opt/supermux/wa-sidecar/bin/supermux-wa
 
 # ── 6. Runtime defaults ───────────────────────────────────────────────────────
 # MUX_WEB_PORT is the port the broker's HTTP server listens on inside the container.

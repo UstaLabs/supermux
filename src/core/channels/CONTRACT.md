@@ -18,7 +18,7 @@ Owner: **Channels Core** (cards #176–#181). Ask Core before changing anything 
 - `may` binds the Agent only. The owner writes in any room (composer); only the service's own limits bind him.
 - Every row has `owner`; every write records an `Actor` JSON (`owner` / `session` / `connector` / `system`).
 - Account secrets live in a `fileVault` (packages/supermux-core, 0600 per secret) at `<STATE_DIR>/channels/secrets/`,
-  keyed `<account id>.<key>`, never in rows; per-account private data dirs are `<STATE_DIR>/channels/accounts/<id>/`; `chat_ref` and sender ids never reach
+  keyed `<account id>__<key>`, never in rows; per-account private data dirs are `<STATE_DIR>/channels/accounts/<id>/`; `chat_ref` and sender ids never reach
   an Agent (they see `m_`/`r_` ids, display names and masked addresses only).
 
 ## Connectors (who implements what)
@@ -35,7 +35,8 @@ Owner: **Channels Core** (cards #176–#181). Ask Core before changing anything 
 ## WhatsApp sidecar
 See `sidecar-protocol.ts`. Stdio JSON lines, `{id, op, params}` → `{id, ok, result|error}`, unsolicited
 `{event, data}` where `data` is a `ConnectorEvent` without `type`. First line `ready`, first request `hello`
-(protocol 1). One process, many accounts (one whatsmeow device each, store `~/.mux/state/whatsapp/session.db`).
+(protocol 1). One process, many accounts; each account's store is `<data_dir>/session.db` unless `config.store`
+(absolute) adopts an existing one (tonight's test number: `~/.mux/state/whatsapp/session.db`).
 No port. The TS side (`WhatsAppConnector`) is a thin pass-through owned by the sidecar session.
 
 ## Router rules (Core implements; listed so connectors/apps know what to expect)
@@ -80,5 +81,33 @@ Routes and frames in `api.ts`. Start with `GET /channels` (snapshot), then live 
 the Agent's chat come on the transcript entry as `room_card` (`RoomCard`). Drafts and requests are "needs you"
 notifications with Send/Drop (drafts) and Let in/Ignore (requests) actions.
 
+## v2 additions (2026-12-02)
+- `capabilities(account, chat?)`: the broker passes the room's chat_ref when it checks limits.
+- Capabilities `paid?`, `templates?`. `ConnectorAccount.room_chats?` (chats that are rooms) and `webhook_url?`.
+- `Connector.setChats?(account, chats)` — called after openAccount and on every room create/delete/move.
+- `Connector.webhook?(account, req)` — mounted at `/channels/hooks/<service>/<account>` (no device auth);
+  `Connector.templates?(account)`; `GET /channels/accounts/:id/templates`; `OwnerSendBody.template`.
+- `ConnectorSend`: `reply_to_sender` (raw sender of the quoted message, WhatsApp groups), `thread` (the quoted
+  message's thread/topic), `subject` ("Re: …" of the quoted mail), `agent {id,name}` (absent = owner; email derives
+  its plus-alias From from it), `template`. `react(…, sender?)`. `send` may return `ext_ids` (split long texts).
+- Events `delivery` (only `failed` acts: the message turns failed, the Agent is told), `chat_moved` (room's
+  chat_ref is rewritten), `chat_left` (owner gets a needs-you). `InboundRoomMessage.subject`; `RoomMessage.subject`.
+- Router: a `chat:X/topic:N` message with no room of its own lands in the `chat:X` room (thread = N; replies go back
+  into the topic). "Reply to the Agent" is decided by matching `reply_to.ext_id` against the room's stored messages
+  first (`from_agent`); `sender_is_self` only counts when no row is found AND the account isn't the owner's identity.
+- Reply window: when `reply_window_sec` is set, the window is open until the other side's last message + the window
+  (per conversation in "anyone" rooms). Agent sends AND drafts and the owner's free text are refused with
+  `window_closed` after it; the owner can still send a template. `MessagesResponse.window` carries it.
+- `status: error` raises a needs-you too (sidecar details like `client_outdated:` are shown as is).
+- `own_identity` exists only for linked numbers (and Loopback for tests); email/bot/business are always false.
+
+## Agent chat entries (for the app)
+- woke / summary: the broker's INBOUND entry that wakes the Agent (text = wake turn) carries `room_card`; draw the
+  card, hide the raw text. The Agent's own reply is the next normal outbound entry (for summary: that IS the summary).
+- draft_result: inbound too (it wakes the Agent).
+- sent / draft / edited / request: OUTBOUND note entries written by the broker when it happens (text = one line).
+- Room → chat: `RoomMessage.event_id` = `room_card.event_id` (woke); `message_id` / `draft_id` for the rest.
+
 ## Changelog
+- 2026-12-02 v2 — see "v2 additions".
 - 2026-12-02 v1 — first publication.

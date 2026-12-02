@@ -114,7 +114,11 @@ export async function parseMail(source: Buffer | Uint8Array, ctx: ParseContext):
   })
 
   const note = skipped.length ? `\n\n[Not kept: ${skipped.join(", ")}]` : ""
-  const date = mail.date && !Number.isNaN(mail.date.getTime()) ? mail.date : ctx.internalDate ?? new Date()
+  // When it ARRIVED (the server's INTERNALDATE), not the sender's Date header: that is the sender's clock at
+  // writing time, and a mail delayed in transit (greylisting, a slow relay) would otherwise land before the room
+  // existed and be hidden under the room's floor.
+  const headerDate = mail.date && !Number.isNaN(mail.date.getTime()) ? mail.date : undefined
+  const date = ctx.internalDate ?? headerDate ?? new Date()
 
   // Plus-addresses of our own mailbox; the bare account address is the owner's, not an Agent's.
   const addressedTo = [...new Set(

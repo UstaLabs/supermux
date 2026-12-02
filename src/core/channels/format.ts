@@ -89,7 +89,7 @@ export function roomReadHuman(header: string, msgs: RoomMessage[], older: string
   for (const m of msgs) {
     const d = new Date(m.at).toDateString()
     if (d !== day) { day = d; out.push(`— ${d === new Date().toDateString() ? "Today" : d} —`) }
-    const who = m.from.agent ? "you" : m.from.owner ? `${m.from.name} (owner)` : m.from.name
+    const who = m.from.agent ? "you" : m.from.owner ? (m.from.name === "the owner" ? "owner" : `${m.from.name} (owner)`) : m.from.name
     const text = m.deleted ? "This message was deleted" : m.text
     const extra = [m.draft_id && m.state === "draft" ? m.draft_id : "", m.edited ? "edited" : "", m.reply_to ? `↩ ${m.reply_to}` : "",
       ...m.files.map((f) => `${f.kind} ${f.file_id}`)].filter(Boolean).join(" · ")

@@ -54,6 +54,8 @@ export interface ChannelsPorts {
   }
   /** <STATE_DIR>/channels */
   dataDir: string
+  /** v2: the public webhook URL for an account, or undefined when this broker has no public origin. */
+  webhookUrl?(service: Service, account: string): string | undefined
   /** The owner's display name ("Ahmet"); "the owner" when unknown. */
   ownerName(): string
   log: { info(ev: string, f?: Record<string, unknown>): void; error(ev: string, f?: Record<string, unknown>): void }
@@ -65,7 +67,8 @@ export interface ChannelsCoreOpts {
   batchMs?: number
 }
 
-const SECRET_PREFIX = (account: string, key: string) => `${account}.${key.replace(/[^a-zA-Z0-9_-]/g, "_")}`
+/** Vault ids are [a-zA-Z0-9_-]: "<account>__<key>". */
+const SECRET_PREFIX = (account: string, key: string) => `${account}__${key.replace(/[^a-zA-Z0-9_-]/g, "_")}`
 
 export class ChannelsCore {
   readonly store: ChannelsStore
@@ -120,18 +123,45 @@ export class ChannelsCore {
     const secrets: Record<string, string> = {}
     for (const k of keys) { const v = await this.ports.secrets.get(SECRET_PREFIX(a.id, k)); if (v !== undefined) secrets[k] = v }
     const { secret_keys: _s, ...config } = a.config
-    return { id: a.id, how: a.how, config, secrets, data_dir: join(this.ports.dataDir, "accounts", a.id) }
+    const hook = this.ports.webhookUrl?.(a.service, a.id)
+    return { id: a.id, how: a.how, config, secrets, data_dir: join(this.ports.dataDir, "accounts", a.id), room_chats: this.store.rooms({ account: a.id }).map((r) => r.chat_ref), ...(hook ? { webhook_url: hook } : {}) }
   }
 
   private async openOnConnector(a: AccountRow): Promise<void> {
     const c = this.connectors.get(a.service)
     if (!c) { this.ports.log.error("channels_no_connector", { account: a.id, service: a.service }); return }
-    try { await c.openAccount(await this.connectorAccount(a)) } catch (err) {
+    try { await c.openAccount(await this.connectorAccount(a)); await this.syncChats(a.id) } catch (err) {
       this.setStatus(a.id, "error", String((err as Error)?.message ?? err))
     }
   }
 
-  private caps(a: AccountRow): ConnectorCapabilities | null { return this.connectors.get(a.service)?.capabilities(a.id) ?? null }
+  /** Tells the connector which chats are rooms (email watches only those folders). */
+  private async syncChats(account: string): Promise<void> {
+    const a = this.store.account(account)
+    const c = a ? this.connectors.get(a.service) : undefined
+    if (!a || !c?.setChats || a.status === "disabled") return
+    await c.setChats(account, this.store.rooms({ account }).map((r) => r.chat_ref)).catch((err) => this.ports.log.error("channels_set_chats_failed", { account, err: String(err) }))
+  }
+
+  /** The room for a chat; a Telegram forum topic with no room of its own falls back to its group's room. */
+  private roomFor(account: string, chat: string): RoomRow | null {
+    const r = this.store.roomByChat(account, chat)
+    if (r) return r
+    const i = chat.indexOf("/topic:")
+    return i > 0 ? this.store.roomByChat(account, chat.slice(0, i)) : null
+  }
+
+  /** The reply window (WhatsApp Business, Telegram Business): open until the other side's last message + the window. */
+  windowFor(r: RoomRow, convo: string | null): { open_until: string } | null {
+    const a = this.store.account(r.account_id)
+    const caps = a ? this.caps(a, convo ?? r.chat_ref) : null
+    if (!caps?.reply_window_sec) return null
+    const last = this.store.lastInbound(r.id, convo)
+    const until = last ? new Date(new Date(last.at).getTime() + caps.reply_window_sec * 1000) : new Date(0)
+    return { open_until: until.toISOString() }
+  }
+
+  private caps(a: AccountRow, chat?: string): ConnectorCapabilities | null { return this.connectors.get(a.service)?.capabilities(a.id, chat) ?? null }
 
   // ==== periodic work: summaries, draft expiry, request codes, retention =============================================
 
@@ -204,6 +234,27 @@ export class ChannelsCore {
         return
       }
       case "status": return this.setStatus(ev.account, ev.status, ev.detail ?? null)
+      case "delivery": {
+        if (ev.state !== "failed") return
+        const m = this.findByExt(ev.account, ev.chat, ev.ext_id); if (!m) return
+        this.updateMessage(m.id, { state: "failed", error: ev.error?.message ?? "the service could not deliver it" })
+        if (m.from.agent) {
+          const r = this.store.room(m.room_id)
+          if (r) this.ports.note(r.agent, `Not delivered in ${r.name}: ${ev.error?.message ?? "the service could not deliver it"}`, { kind: "sent", room_id: r.id, room_name: r.name, service: this.store.account(ev.account)!.service, message_id: m.id, approved_by_owner: false, text: m.text })
+        }
+        return
+      }
+      case "chat_moved": {
+        const r = this.store.moveChat(ev.account, ev.from, ev.to)
+        if (r) { this.broadcastRoom(r.id); await this.syncChats(ev.account) }
+        return
+      }
+      case "chat_left": {
+        const r = this.roomFor(ev.account, ev.chat); if (!r) return
+        const a = this.store.account(ev.account)!
+        this.ports.needsYou({ key: `room-left:${r.id}`, title: `${SERVICE_NAME[a.service]} · ${a.label} is no longer in ${r.name}`, body: ev.reason ?? "Nothing more arrives in this room until it is added back.", agent: null, actions: [] })
+        return
+      }
       case "login": {
         const a = this.store.account(ev.account); if (!a) return
         if (ev.step === "done") {
@@ -230,11 +281,14 @@ export class ChannelsCore {
     this.broadcastAccount(account)
     if (status === "logged_out") {
       this.ports.needsYou({ key: `account:${account}`, title: `${SERVICE_NAME[a.service]} · ${a.label} needs to be re-linked`, body: detail ?? "The service signed this account out. Nothing is read or sent until you link it again.", agent: null, actions: [{ id: "relink", label: "Re-link" }] })
+    } else if (status === "error") {
+      // An error is as urgent as a log-out: a client too old for WhatsApp ("client_outdated:") went unnoticed before.
+      this.ports.needsYou({ key: `account:${account}`, title: `${SERVICE_NAME[a.service]} · ${a.label} has a problem`, body: detail ?? "The connection failed.", agent: null, actions: [] })
     } else if (status === "connected") this.ports.clearNeedsYou?.(`account:${account}`)
   }
 
   private findByExt(account: string, chat: string, ext: string): MessageRow | null {
-    const r = this.store.roomByChat(account, chat)
+    const r = this.roomFor(account, chat)
     if (r) return this.store.messageByExt(r.id, ext)
     // An "anyone" room holds many conversations.
     for (const room of this.store.rooms({ account })) if (room.kind === "anyone") { const m = this.store.messageByExt(room.id, ext); if (m) return m }
@@ -253,7 +307,7 @@ export class ChannelsCore {
       const i = fl?.indexOf(msg.text) ?? -1
       if (fl && i >= 0) { fl.splice(i, 1); return }
     }
-    let room = this.store.roomByChat(account, chat.ref)
+    let room = this.roomFor(account, chat.ref)
     let convo: string | null = null
     const sref = senderRef(account, msg.sender.ref)
     if (!room) {
@@ -283,7 +337,7 @@ export class ChannelsCore {
     const row = this.store.addMessage({
       id: newId("m"), room_id: room.id, ext_id: msg.ext_id, at: msg.at,
       from: { ref: sref, name: fromOwner ? this.ports.ownerName() : msg.sender.name, me: msg.sender.is_self, owner: fromOwner, agent: false },
-      text: msg.text, reply_to: replyRow?.id ?? null, reply_to_ext: msg.reply_to?.ext_id ?? null, thread: msg.thread, chat_ref: convo, files,
+      text: msg.text, reply_to: replyRow?.id ?? null, reply_to_ext: msg.reply_to?.ext_id ?? null, thread: msg.thread, chat_ref: convo, sender_ext: msg.sender.ref, subject: msg.subject ?? null, files,
       mentions: msg.mentions.map((m) => ({ name: m.name ?? "", you: m.is_self && !a.own_identity, owner: m.is_self && a.own_identity })),
       wakes: decision.via && decision.state === "woke" ? { via: decision.via } : null, state: decision.state,
       edited: null, deleted: null, reactions: [], draft_id: null, event_id: null, sent_by: null, error: null, summary_run: null,
@@ -417,7 +471,7 @@ export class ChannelsCore {
 
   /** A message as Agents and apps see it: no service ids, no chat refs. */
   publicMessage(m: MessageRow): RoomMessage {
-    const { ext_id: _e, seq: _s, reply_to_ext: _r, summary_run: _sr, chat_ref: _c, ...pub } = m
+    const { ext_id: _e, seq: _s, reply_to_ext: _r, summary_run: _sr, chat_ref: _c, sender_ext: _x, ...pub } = m
     return pub
   }
 
@@ -452,7 +506,7 @@ export class ChannelsCore {
   // ==== sending (Agent and owner) ====================================================================================
 
   private async perform(a: AccountRow, r: RoomRow, op:
-    | { kind: "send"; text: string; reply_to: MessageRow | null; files: RoomFile[]; convo: string | null }
+    | { kind: "send"; text: string; reply_to: MessageRow | null; files: RoomFile[]; convo: string | null; template?: { name: string; language: string; params?: string[] } }
     | { kind: "edit"; target: MessageRow; text: string }
     | { kind: "delete"; target: MessageRow }
     | { kind: "react"; target: MessageRow; emoji: string },
@@ -461,13 +515,19 @@ export class ChannelsCore {
     const c = this.connectors.get(a.service)
     if (!c) return fail("service_error", `${SERVICE_NAME[a.service]} isn't running on this computer`)
     if (a.status === "logged_out" || a.status === "disabled") return fail("account_logged_out", `${SERVICE_NAME[a.service]} · ${a.label} needs the owner to re-link it`)
-    const caps = c.capabilities(a.id)
+    const chat = op.kind === "send" ? (op.convo ?? r.chat_ref) : (op.target.chat_ref ?? r.chat_ref)
+    const caps = c.capabilities(a.id, chat)
     if (op.kind === "edit" || op.kind === "delete") {
       const chk = checkChangeWindow(op.kind, caps, SERVICE_NAME[a.service], op.target.at, this.now())
       if (!chk.ok) return fail(chk.code, chk.message)
     }
     if (op.kind === "react" && !caps.react) return fail("unsupported", `${SERVICE_NAME[a.service]} has no reactions`)
-    const chat = op.kind === "send" ? (op.convo ?? r.chat_ref) : (op.target.chat_ref ?? r.chat_ref)
+    if (op.kind === "send" && !op.template) {
+      const w = this.windowFor(r, op.convo)
+      if (w && w.open_until < this.now().toISOString()) {
+        return fail("window_closed", `the reply window in ${r.name} closed at ${new Date(w.open_until).toISOString().slice(0, 16).replace("T", " ")} UTC (${caps.templates ? "only an approved template can reopen it" : "they have to write first"}; ask the owner)`)
+      }
+    }
     if (op.kind === "send" || op.kind === "edit") {
       const rl = this.limiter.take(a.id, caps.send_rate?.per_minute ?? null)
       if (!rl.ok) return { ok: false, code: "rate_limited", error: `slow down: ${caps.send_rate!.per_minute} messages a minute on ${SERVICE_NAME[a.service]} · ${a.label} (try again in ${rl.retry_after_sec} s)`, retry_after_sec: rl.retry_after_sec }
@@ -486,13 +546,23 @@ export class ChannelsCore {
         : this.store.addMessage({
           id: newId("m"), room_id: r.id, ext_id: null, at: this.now().toISOString(),
           from: { ref: "me", name: opts.asAgent ? agentName : this.ports.ownerName(), me: true, owner: !opts.asAgent, agent: opts.asAgent },
-          text: op.text, reply_to: op.reply_to?.id ?? null, reply_to_ext: op.reply_to?.ext_id ?? null, thread: null, chat_ref: op.convo, files: op.files,
+          text: op.template ? `[template ${op.template.name}] ${(op.template.params ?? []).join(" · ")}`.trim() : op.text, reply_to: op.reply_to?.id ?? null, reply_to_ext: op.reply_to?.ext_id ?? null, thread: op.reply_to?.thread ?? null, chat_ref: op.convo, sender_ext: null, subject: null, files: op.files,
           mentions: [], wakes: null, state: "sending", edited: null, deleted: null, reactions: [], draft_id: null, event_id: null, sent_by: by, error: null, summary_run: null,
         })
       if (!opts.existingRow) this.ports.broadcast({ type: "channels_message", room_id: r.id, message: this.publicMessage(row) })
       const k = this.flightKey(a.id, chat)
       const fl = this.inFlight.get(k) ?? []; fl.push(text); this.inFlight.set(k, fl)
-      const res: Awaited<ReturnType<Connector["send"]>> = await c.send({ account: a.id, chat, text, ...(op.reply_to?.ext_id ? { reply_to: op.reply_to.ext_id } : {}), ...(files.length ? { files } : {}) })
+      const agentInfo = opts.asAgent ? { id: r.agent, name: agentName } : null
+      const res: Awaited<ReturnType<Connector["send"]>> = await c.send({
+        account: a.id, chat, text,
+        ...(op.reply_to?.ext_id ? { reply_to: op.reply_to.ext_id } : {}),
+        ...(op.reply_to?.sender_ext ? { reply_to_sender: op.reply_to.sender_ext } : {}),
+        ...(op.reply_to?.thread ? { thread: op.reply_to.thread } : {}),
+        ...(op.reply_to?.subject ? { subject: /^re:/i.test(op.reply_to.subject) ? op.reply_to.subject : `Re: ${op.reply_to.subject}` } : {}),
+        ...(files.length ? { files } : {}),
+        ...(agentInfo ? { agent: agentInfo } : {}),
+        ...(op.template ? { template: op.template } : {}),
+      })
         .catch((err) => ({ ok: false as const, code: "service_error" as const, message: String(err?.message ?? err) }))
       // Keep the echo guard briefly: services echo our send just after accepting it.
       setTimeout(() => { const l = this.inFlight.get(k); const i = l?.indexOf(text) ?? -1; if (l && i >= 0) l.splice(i, 1) }, 30_000).unref?.()
@@ -513,7 +583,7 @@ export class ChannelsCore {
       if (!res.ok) return { ok: false, code: res.code, error: res.message }
       return { ok: true, value: { message: this.updateMessage(op.target.id, { deleted: { at: res.value.at, by } })! } }
     }
-    const res = await c.react(a.id, chat, op.target.ext_id, op.emoji).catch((err) => ({ ok: false as const, code: "service_error" as const, message: String(err) }))
+    const res = await c.react(a.id, chat, op.target.ext_id, op.emoji, op.target.sender_ext ?? undefined).catch((err) => ({ ok: false as const, code: "service_error" as const, message: String(err) }))
     if (!res.ok) return { ok: false, code: res.code, error: res.message }
     const rest = op.target.reactions.filter((x) => !x.me)
     return { ok: true, value: { message: this.updateMessage(op.target.id, { reactions: op.emoji ? [...rest, { emoji: op.emoji, from: "me", me: true }] : rest })! } }
@@ -706,6 +776,10 @@ export class ChannelsCore {
       files = fr.value.files
     }
     if (a.status === "logged_out" || a.status === "disabled") return fail("account_logged_out", `${SERVICE_NAME[a.service]} · ${a.label} needs ${this.ports.ownerName()} to re-link it`)
+    if (kind === "send") {
+      const w = this.windowFor(r, convo)
+      if (w && w.open_until < this.now().toISOString()) return fail("window_closed", `the reply window in ${r.name} closed at ${w.open_until.slice(0, 16).replace("T", " ")} UTC (ask the owner)`)
+    }
 
     if (outcome.kind === "draft") {
       const now = this.now()
@@ -715,7 +789,7 @@ export class ChannelsCore {
         const row = this.store.addMessage({
           id: newId("m"), room_id: r.id, ext_id: null, at: now.toISOString(),
           from: { ref: "me", name: agent.name, me: true, owner: false, agent: true },
-          text, reply_to: replyRow?.id ?? null, reply_to_ext: replyRow?.ext_id ?? null, thread: null, chat_ref: convo, files,
+          text, reply_to: replyRow?.id ?? null, reply_to_ext: replyRow?.ext_id ?? null, thread: replyRow?.thread ?? null, chat_ref: convo, sender_ext: null, subject: null, files,
           mentions: [], wakes: null, state: "draft", edited: null, deleted: null, reactions: [], draft_id: id, event_id: null, sent_by: by, error: null, summary_run: null,
         })
         messageId = row.id
@@ -852,7 +926,7 @@ export class ChannelsCore {
     for (const [k, v] of Object.entries(secrets)) if (typeof v === "string" && v) await this.ports.secrets.put(SECRET_PREFIX(id, k), v)
     const a = this.store.createAccount({
       id, service: body.service, how: body.how, label: body.label.trim(), address_masked: "", status: "connecting", status_detail: null,
-      own_identity: body.own_identity ?? body.how === "linked_number", read_receipts: false, sign_replies: true,
+      own_identity: body.how === "linked_number" ? (body.own_identity ?? true) : body.how === "loopback" ? (body.own_identity ?? false) : false, read_receipts: false, sign_replies: true,
       scope: body.scope ?? "private", owner: OWNER_USER, created_by: by, self_ref: null,
       config: { ...(body.config ?? {}), secret_keys: Object.keys(secrets) },
     })
@@ -872,7 +946,8 @@ export class ChannelsCore {
       ...(typeof patch.label === "string" && patch.label.trim() ? { label: patch.label.trim() } : {}),
       ...(typeof patch.read_receipts === "boolean" ? { read_receipts: patch.read_receipts } : {}),
       ...(typeof patch.sign_replies === "boolean" ? { sign_replies: patch.sign_replies } : {}),
-      ...(typeof patch.own_identity === "boolean" ? { own_identity: patch.own_identity } : {}),
+      // Only a linked number can be the owner's own identity; a bot, a business number or a mailbox alias never is.
+      ...(typeof patch.own_identity === "boolean" && (a.how === "linked_number" || a.how === "loopback") ? { own_identity: patch.own_identity } : {}),
     }, by)
     const c = this.connectors.get(a.service)
     if (patch.disabled === true && a.status !== "disabled") {
@@ -920,6 +995,22 @@ export class ChannelsCore {
     return { ok: true, value: r.value.map((ch) => ({ ...ch, room_id: this.store.roomByChat(id, ch.chat_ref)?.id ?? null })) }
   }
 
+  async templates(id: string): Promise<OpResult<{ templates: Array<{ name: string; language: string; category?: string; params: number }> }>> {
+    const a = this.store.account(id); if (!a) return fail("not_found", "no such account")
+    const c = this.connectors.get(a.service)
+    if (!c?.templates) return fail("unsupported", `${SERVICE_NAME[a.service]} has no templates`)
+    const r = await c.templates(id)
+    return r.ok ? { ok: true, value: { templates: r.value } } : { ok: false, code: r.code, error: r.message }
+  }
+
+  /** The public webhook of an account (no device auth; the connector verifies the service's signature). */
+  async webhook(service: string, account: string, req: Request): Promise<Response> {
+    const a = this.store.account(account)
+    const c = a && a.service === service ? this.connectors.get(a.service) : undefined
+    if (!a || !c?.webhook) return new Response("not found", { status: 404 })
+    return c.webhook(account, req)
+  }
+
   createRoom(body: CreateRoomBody, by: Actor): OpResult<ReturnType<ChannelsCore["publicRoom"]>> {
     if (!body || typeof body.account_id !== "string" || typeof body.chat_ref !== "string" || typeof body.agent !== "string") return fail("usage", "account_id, chat_ref and agent are required")
     const a = this.store.account(body.account_id); if (!a) return fail("not_found", "no such account")
@@ -941,6 +1032,7 @@ export class ChannelsCore {
       joined_at: this.now().toISOString(), scope: a.scope, owner: a.owner, created_by: by,
     })
     this.broadcastRoom(r.id)
+    void this.syncChats(a.id)
     return { ok: true, value: this.publicRoom(r) }
   }
 
@@ -979,6 +1071,7 @@ export class ChannelsCore {
   deleteRoom(id: string, _by: Actor): OpResult<{ ok: true }> {
     const r = this.store.room(id); if (!r) return fail("not_found", "no such room")
     this.store.deleteRoom(id)
+    void this.syncChats(r.account_id)
     this.ports.broadcast({ type: "channels_room_removed", id })
     return { ok: true, value: { ok: true } }
   }
@@ -989,7 +1082,7 @@ export class ChannelsCore {
     const oldest = rows[0]
     const older = oldest && this.store.messages(id, { before: oldest.id, limit: 1 }).length ? oldest.id : null
     if (q.agentOnly) rows = rows.filter((m) => m.from.agent || m.state === "woke" || m.state === "in_summary" || m.draft_id)
-    return { ok: true, value: { room: this.publicRoom(r), messages: rows.map((m) => this.publicMessage(m)), drafts: this.store.drafts({ room: id, state: "waiting" }), older, floor: this.floorOf(r), window: null } }
+    return { ok: true, value: { room: this.publicRoom(r), messages: rows.map((m) => this.publicMessage(m)), drafts: this.store.drafts({ room: id, state: "waiting" }), older, floor: this.floorOf(r), window: r.kind === "anyone" ? null : this.windowFor(r, null) } }
   }
 
   /** The owner's composer. The room's `may` doesn't bind him; the service's limits do. His messages are context for
@@ -1009,6 +1102,16 @@ export class ChannelsCore {
       const res = body.edit
         ? await this.perform(a, r, { kind: "edit", target: t, text: body.edit.text }, by, { asAgent: false })
         : await this.perform(a, r, { kind: "delete", target: t }, by, { asAgent: false })
+      return res.ok ? { ok: true, value: { message: this.publicMessage(res.value.message) } } : res
+    }
+    if (body.template) {
+      const t = body.template
+      if (typeof t.name !== "string" || typeof t.language !== "string") return fail("usage", "template needs name and language")
+      const replyT = body.reply_to ? pick(body.reply_to) : null
+      const convoT = r.kind === "anyone" ? (replyT?.chat_ref ?? null) : null
+      if (r.kind === "anyone" && !convoT) return fail("usage", "reply to a message so the template goes to that conversation")
+      if (!this.caps(a, convoT ?? r.chat_ref)?.templates) return fail("unsupported", `${SERVICE_NAME[a.service]} has no templates`)
+      const res = await this.perform(a, r, { kind: "send", text: "", reply_to: replyT, files: [], convo: convoT, template: { name: t.name, language: t.language, ...(Array.isArray(t.params) ? { params: t.params.map(String) } : {}) } }, by, { asAgent: false })
       return res.ok ? { ok: true, value: { message: this.publicMessage(res.value.message) } } : res
     }
     const text = typeof body.text === "string" ? body.text : ""

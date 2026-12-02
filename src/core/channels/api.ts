@@ -118,7 +118,12 @@ export interface OwnerSendBody {
   react?: { message: string; emoji: string }  // emoji "" removes
   edit?: { message: string; text: string }    // the owner's own sent messages only
   delete?: { message: string }
+  /** v2: an approved template (WhatsApp Business outside the window); reply_to picks the conversation in "anyone". */
+  template?: { name: string; language: string; params?: string[] }
 }
+
+/** GET /channels/accounts/:id/templates → { templates } (WhatsApp Business; 422 unsupported elsewhere). */
+export interface TemplatesResponse { templates: Array<{ name: string; language: string; category?: string; params: number }> }
 
 /** POST /channels/drafts/:id/send { text? } → { draft, message }   (text = the owner edited it before sending)
  *  POST /channels/drafts/:id/drop { reason? } → { draft }

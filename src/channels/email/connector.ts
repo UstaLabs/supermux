@@ -36,7 +36,7 @@ import type {
   ConnectorSend,
 } from "../../core/channels/connector"
 import type { AccountStatus, ChatInfo } from "../../core/channels/types"
-import { isOwnMailbox, mailboxOf, splitAddress } from "./address"
+import { aliasTagFor, isOwnMailbox, mailboxOf, plusAlias, splitAddress } from "./address"
 import { classifyImapError, errorText, withImap } from "./imap"
 import { attachmentAt, MAX_ATTACHMENT_BYTES, parseMail, syntheticId } from "./parse"
 import { EMAIL_PRESETS, presetForAddress } from "./presets"
@@ -139,10 +139,7 @@ export class EmailConnector implements Connector {
     if (entry.chats.size === 0) void this.healthCheck(entry)
   }
 
-  /**
-   * Which chat refs (folders) are rooms. Asked of Core as an optional Connector
-   * method; until it exists the core passes `config.chats` and re-opens.
-   */
+  /** Which chat refs (folders) are rooms: the core calls it after openAccount and on every room change. */
   async setChats(account: string, chatRefs: string[]): Promise<void> {
     const entry = this.open.get(account)
     if (!entry) throw new Error(`email account ${account} is not open`)
@@ -215,13 +212,16 @@ export class EmailConnector implements Connector {
 
     let parent = req.reply_to ? entry.store.getMail(req.reply_to) : undefined
     if (req.reply_to && !parent) return fail("not_found", "The mail to reply to is not known to this account (older than 90 days, or never seen).")
-    if (!parent && req.thread) parent = entry.store.latestInThread(req.thread, req.chat) ?? entry.store.latestInThread(req.thread)
+    if (!parent && req.thread) parent = entry.store.latestInThread(req.thread, folderOf(req.chat)) ?? entry.store.latestInThread(req.thread)
     if (!parent) return fail("unsupported", "Email only replies: say which mail (--reply) or thread to answer. supermux never starts a conversation by email.")
 
-    if (req.from_alias) {
-      const s = splitAddress(req.from_alias)
-      if (!s?.tag || !isOwnMailbox(req.from_alias, entry.cfg.address)) {
-        return fail("unsupported", `${req.from_alias} is not a plus-alias of ${entry.cfg.address}.`)
+    // An Agent's mail goes From its plus-alias, so answers come back To it (the native mention). The owner's
+    // composer (no agent) sends From the account address.
+    const fromAlias = req.from_alias ?? (req.agent && aliasTagFor(req.agent.name) ? plusAlias(entry.cfg.address, req.agent.name) : undefined)
+    if (fromAlias) {
+      const s = splitAddress(fromAlias)
+      if (!s?.tag || !isOwnMailbox(fromAlias, entry.cfg.address)) {
+        return fail("unsupported", `${fromAlias} is not a plus-alias of ${entry.cfg.address}.`)
       }
     }
     for (const f of req.files ?? []) {
@@ -236,19 +236,20 @@ export class EmailConnector implements Connector {
           parent: req.subject ? { ...parent, subject: req.subject } : parent,
           text: req.text,
           files: (req.files ?? []).map((f) => ({ path: f.path, name: f.name, ...(f.mime ? { mime: f.mime } : {}) })),
-          ...(req.from_alias ? { fromAlias: req.from_alias } : {}),
+          ...(fromAlias ? { fromAlias } : {}),
+          ...(req.agent ? { fromName: req.agent.name } : {}),
         },
         this.o.send,
       )
       entry.store.rememberSent(entry.acc.id, res.messageId, { ts: res.at })
       entry.store.rememberMail({
         messageId: res.messageId,
-        folder: req.chat,
+        folder: folderOf(req.chat),
         thread: parent.thread,
         at: res.at,
         subject: res.subject,
         from: [res.from],
-        replyTo: req.from_alias ? [res.from] : [],
+        replyTo: fromAlias ? [res.from] : [],
         to: res.to,
         cc: res.cc,
         references: res.references,
@@ -310,14 +311,15 @@ export class EmailConnector implements Connector {
 
   private applyChats(entry: Open, chatRefs: string[]): void {
     entry.chats = new Set(chatRefs)
+    const folders = new Set([...entry.chats].map(folderOf))
     for (const [folder, w] of entry.watchers) {
-      if (!entry.chats.has(folder)) {
+      if (!folders.has(folder)) {
         entry.watchers.delete(folder)
         entry.folderState.delete(folder)
         void w.stop()
       }
     }
-    for (const folder of entry.chats) if (!entry.watchers.has(folder)) this.restartWatcher(entry, folder)
+    for (const folder of folders) if (!entry.watchers.has(folder)) this.restartWatcher(entry, folder)
     this.rollUpStatus(entry)
   }
 
@@ -344,7 +346,9 @@ export class EmailConnector implements Connector {
   }
 
   private async handleMail(entry: Open, folder: string, m: FetchedMail): Promise<void> {
-    if (this.open.get(entry.acc.id) !== entry || !entry.chats.has(folder)) return
+    // Read the rooms at delivery time: a room removed meanwhile gets nothing.
+    const refs = [...entry.chats].filter((r) => folderOf(r) === folder)
+    if (this.open.get(entry.acc.id) !== entry || refs.length === 0) return
     let mail: ParsedEmail
     try {
       mail = await parseMail(m.source, {
@@ -359,10 +363,10 @@ export class EmailConnector implements Connector {
     } catch (err) {
       // Never drop a mail silently: the room still sees that one came and could not be read.
       this.log(`[${entry.acc.id}] ${folder} uid ${m.uid} unreadable: ${errorText(err)}`)
-      this.emit({
+      for (const ref of refs) this.emit({
         type: "message",
         account: entry.acc.id,
-        chat: chatOf(folder),
+        chat: chatOf(ref),
         message: {
           ext_id: syntheticId(folder, m.uidValidity, m.uid),
           at: (m.internalDate ?? new Date()).toISOString(),
@@ -388,7 +392,8 @@ export class EmailConnector implements Connector {
       cc: mail.cc,
       references: mail.references,
     })
-    this.emit({ type: "message", account: entry.acc.id, chat: chatOf(folder), message: toInbound(mail) })
+    const message = toInbound(mail)
+    for (const ref of refs) this.emit({ type: "message", account: entry.acc.id, chat: chatOf(ref), message })
   }
 
   // ── status ──────────────────────────────────────────────────────────────────
@@ -438,8 +443,16 @@ export class EmailConnector implements Connector {
 
 // ── mapping ─────────────────────────────────────────────────────────────────
 
-function chatOf(folder: string): { ref: string; name: string; kind: "anyone" | "label" } {
-  return folder === INBOX ? { ref: folder, name: "Inbox", kind: "anyone" } : { ref: folder, name: folder, kind: "label" }
+/** Core's generic "anyone who writes in" chat ref; on email it is the Inbox. */
+export const ANYONE = "*"
+
+/** The IMAP folder a room's chat ref reads. */
+export function folderOf(ref: string): string {
+  return ref === ANYONE ? INBOX : ref
+}
+
+function chatOf(ref: string): { ref: string; name: string; kind: "anyone" | "label" } {
+  return ref === INBOX || ref === ANYONE ? { ref, name: "Inbox", kind: "anyone" } : { ref, name: ref, kind: "label" }
 }
 
 export function toInbound(mail: ParsedEmail): Extract<ConnectorEvent, { type: "message" }>["message"] {
@@ -454,9 +467,12 @@ export function toInbound(mail: ParsedEmail): Extract<ConnectorEvent, { type: "m
       ...(mail.automated ? { is_bot: true } : {}),
     },
     text: subjectLine + mail.text,
-    mentions: [],
+    // The Agent's plus-alias in To/Cc is the native mention on email (Core: is_self = true; a room has one Agent,
+    // and an alias is that Agent's own address, never the owner's).
+    mentions: mail.addressedTo.map((ref) => ({ ref, is_self: true })),
     reply_to: mail.repliesTo ? { ext_id: mail.repliesTo, sender_is_self: mail.repliesToOwn === mail.repliesTo } : null,
     thread: mail.threadId,
+    ...(mail.subject ? { subject: mail.subject } : {}),
     files: mail.attachments.map((a) => ({
       ref: encodeFileRef({ folder: mail.folder, uidValidity: mail.uidValidity, uid: mail.uid, index: a.index }),
       kind: a.kind,
@@ -522,9 +538,10 @@ export function configFrom(acc: ConnectorAccount): EmailAccountConfig {
   const base = preset === "custom" ? undefined : EMAIL_PRESETS[preset]
   const endpoint = (kind: "imap" | "smtp"): ServerEndpoint => {
     const host = str(c[`${kind}_host`]) ?? base?.[kind].host
-    const port = num(c[`${kind}_port`]) ?? base?.[kind].port
+    // Custom with no port: the implicit-TLS ports every provider offers (993 / 465).
+    const port = num(c[`${kind}_port`]) ?? base?.[kind].port ?? (kind === "imap" ? 993 : 465)
     const secure = bool(c[`${kind}_secure`]) ?? base?.[kind].secure ?? (kind === "imap" ? port === 993 : port === 465)
-    if (!host || !port) throw new Error(`email account config needs ${kind}_host and ${kind}_port`)
+    if (!host) throw new Error(`email account config needs ${kind}_host`)
     return { host, port, secure }
   }
   const password = acc.secrets.app_password ?? acc.secrets.password ?? ""
@@ -543,6 +560,7 @@ export function configFrom(acc: ConnectorAccount): EmailAccountConfig {
 }
 
 function chatsFrom(acc: ConnectorAccount): string[] | undefined {
+  if (Array.isArray(acc.room_chats)) return acc.room_chats.filter((x) => typeof x === "string" && x.length > 0)
   const v = acc.config.chats
   return Array.isArray(v) ? v.filter((x): x is string => typeof x === "string" && x.length > 0) : undefined
 }

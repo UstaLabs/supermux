@@ -103,6 +103,10 @@ export class LoopbackConnector implements Connector {
   on(_event: "event", handler: (ev: ConnectorEvent) => void): void { this.ee.on("event", handler) }
   private emit(ev: ConnectorEvent): void { this.ee.emit("event", ev) }
 
+  /** The chats the core says are rooms, per account (setChats). */
+  readonly roomChats = new Map<string, string[]>()
+  async setChats(account: string, chats: string[]): Promise<void> { this.roomChats.set(account, chats) }
+
   // ---- test / demo controls ----------------------------------------------------------------------------------------
 
   /** Make a chat visible to the room picker. */
@@ -131,6 +135,8 @@ export class LoopbackConnector implements Connector {
     })
     return ext_id
   }
+  /** Any connector event (delivery, chat_moved, chat_left…), as a service would report it. */
+  emitEvent(ev: ConnectorEvent): void { this.emit(ev) }
   injectEdit(account: string, chat: string, ext_id: string, text: string): void {
     this.emit({ type: "edited", account, chat, ext_id, text, at: this.now().toISOString(), by_self: false })
   }

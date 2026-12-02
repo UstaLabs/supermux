@@ -19,7 +19,7 @@ fake.start()
 
 let n = 0
 function account(over?: Partial<ConnectorAccount>): ConnectorAccount {
-  return { id: `a_${++n}`, how: "business_api", config: { phone_number_id: PN, waba_id: "WABA1" }, secrets: { access_token: TOKEN, app_secret: SECRET, verify_token: VERIFY }, data_dir: join(scratch, `acc${n}`), ...over }
+  return { id: `a_${++n}`, how: "business_api", config: { phone_number_id: PN, waba_id: "WABA1" }, secrets: { token: TOKEN, app_secret: SECRET, verify_token: VERIFY }, data_dir: join(scratch, `acc${n}`), ...over }
 }
 async function open(over?: Partial<ConnectorAccount>) {
   const c = new WhatsAppBusinessConnector({ graphBaseUrl: fake.baseUrl })
@@ -46,13 +46,28 @@ describe("connect", () => {
     expect(maskNumber(SELF)).not.toContain("0783")
   })
   test("a bad token: login failed and logged_out (a red account), not a silent failure later", async () => {
-    const { events, c, acc } = await open({ secrets: { access_token: "bad", app_secret: SECRET, verify_token: VERIFY } })
+    const { events, c, acc } = await open({ secrets: { token: "bad", app_secret: SECRET, verify_token: VERIFY } })
     expect(events.map((e) => e.type + ":" + ((e as any).status ?? (e as any).step))).toEqual(["status:logged_out", "login:failed"])
     expect(await c.login(acc.id, { kind: "qr" })).toMatchObject({ ok: false, code: "unsupported" })
   })
   test("missing secrets is an error status naming what is missing", async () => {
-    const { events } = await open({ secrets: { access_token: TOKEN } })
-    expect(events).toEqual([{ type: "status", account: expect.any(String), status: "error", detail: "Missing app secret, verify token" }])
+    const { events } = await open({ secrets: { token: TOKEN } })
+    expect(events).toEqual([{ type: "status", account: expect.any(String), status: "error", detail: "Missing app secret" }])
+  })
+  test("no verify token given: one is made, kept across restarts, and setupInfo shows it with the callback URL", async () => {
+    const acc = account({ secrets: { access_token: TOKEN, app_secret: SECRET } })
+    const c = new WhatsAppBusinessConnector({ graphBaseUrl: fake.baseUrl, publicOrigin: () => "https://h-abc.relay.supermux.dev" })
+    await c.openAccount(acc)
+    const info = c.setupInfo(acc.id)!
+    expect(info.callback_url).toBe(`https://h-abc.relay.supermux.dev/channels/hooks/whatsapp_business/${acc.id}`)
+    expect(info.verify_token.length).toBeGreaterThanOrEqual(20)
+    expect(info.fields).toEqual(["messages"])
+    const ok = await c.webhook(acc.id, new Request(`https://x/h?hub.mode=subscribe&hub.verify_token=${info.verify_token}&hub.challenge=42`))
+    expect(await ok.text()).toBe("42")
+    await c.closeAccount(acc.id)
+    const c2 = new WhatsAppBusinessConnector({ graphBaseUrl: fake.baseUrl })
+    await c2.openAccount(acc)
+    expect(c2.setupInfo(acc.id)).toEqual({ callback_url: undefined, verify_token: info.verify_token, fields: ["messages"] })
   })
   test("capabilities: no edit, no delete, react, 24 h window, no groups or mentions", () => {
     const caps = new WhatsAppBusinessConnector().capabilities("a")

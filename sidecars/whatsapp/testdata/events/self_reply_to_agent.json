@@ -1,0 +1,28 @@
+{
+  "data": {
+    "account": "a_test",
+    "chat": {
+      "ref": "15550000001@s.whatsapp.net",
+      "name": "Message yourself",
+      "kind": "direct"
+    },
+    "message": {
+      "ext_id": "3EB0self_reply_to_agent",
+      "at": "2025-12-02T00:00:00Z",
+      "sender": {
+        "ref": "15550000001@s.whatsapp.net",
+        "name": "Someone",
+        "is_self": true
+      },
+      "text": "yes, book it",
+      "mentions": [],
+      "reply_to": {
+        "ext_id": "AGENT_EXT",
+        "sender_is_self": true
+      },
+      "thread": null,
+      "files": []
+    }
+  },
+  "event": "message"
+}

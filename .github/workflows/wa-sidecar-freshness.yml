@@ -1,0 +1,38 @@
+# #184 Keep the WhatsApp engine current. GOWA's build went "Client outdated (405)" and WhatsApp unlinked the
+# device on 19 Nov 2026; nobody noticed for two weeks. This job runs every Monday: it reports how far the pinned
+# whatsmeow is behind upstream main, then proves the newest one still builds and passes our tests, so updating
+# is a one-line change. It FAILS (and GitHub mails the repo owner) when the pin is more than 30 days behind.
+name: WhatsApp sidecar freshness
+on:
+  schedule:
+    - cron: "17 6 * * 1"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  freshness:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: How far behind is the pin
+        id: check
+        run: |
+          out="$(bash scripts/build-wa-sidecar.sh --check-latest)"
+          echo "$out"
+          echo "behind=$(echo "$out" | sed -E 's/.*"behind_days":(-?[0-9]+).*/\1/')" >> "$GITHUB_OUTPUT"
+          echo "latest=$(echo "$out" | sed -E 's/.*"latest":"([^"]+)".*/\1/')" >> "$GITHUB_OUTPUT"
+          echo "### whatsmeow pin: $out" >> "$GITHUB_STEP_SUMMARY"
+      - name: The newest whatsmeow still builds and passes our tests
+        working-directory: sidecars/whatsapp
+        run: |
+          go get go.mau.fi/whatsmeow@${{ steps.check.outputs.latest }}
+          go mod tidy
+          CGO_ENABLED=0 go vet ./...
+          CGO_ENABLED=0 go test ./...
+          echo "Update with: cd sidecars/whatsapp && go get go.mau.fi/whatsmeow@${{ steps.check.outputs.latest }} && go mod tidy" >> "$GITHUB_STEP_SUMMARY"
+      - name: Fail when the pin is more than 30 days behind
+        if: steps.check.outputs.behind > 30
+        run: |
+          echo "::error::The pinned whatsmeow is ${{ steps.check.outputs.behind }} days behind main. WhatsApp turns old clients away with 405; update sidecars/whatsapp/go.mod."
+          exit 1

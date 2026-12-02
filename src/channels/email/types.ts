@@ -64,7 +64,7 @@ export interface ParsedEmail {
   to: MailAddress[]
   cc: MailAddress[]
   subject: string
-  /** The Date header, else the server's INTERNALDATE, ISO 8601. */
+  /** When the server received it (INTERNALDATE), else the Date header; ISO 8601. */
   ts: string
   /** The new text for the Agent (quoted thread cut, HTML converted). */
   text: string

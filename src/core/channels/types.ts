@@ -141,6 +141,8 @@ export interface RoomMessage {
   text: string
   reply_to: string | null       // m_… when we have the quoted message
   thread: string | null
+  /** v2: email subject; null elsewhere. */
+  subject: string | null
   files: RoomFile[]
   mentions: Array<{ name: string; you: boolean; owner: boolean }>
   wakes: { via: WakeVia } | null

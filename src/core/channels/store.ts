@@ -23,7 +23,7 @@ export interface AccountRow extends Account { self_ref: string | null; config: R
 /** The room row plus the Agent's read marker. */
 export interface RoomRow extends Room { read_upto: string | null }
 /** The message row plus what only the broker sees. */
-export interface MessageRow extends RoomMessage { ext_id: string | null; seq: number; reply_to_ext: string | null; summary_run: string | null; chat_ref: string | null }
+export interface MessageRow extends RoomMessage { ext_id: string | null; seq: number; reply_to_ext: string | null; summary_run: string | null; chat_ref: string | null; sender_ext: string | null }
 
 function toAccount(r: any): AccountRow {
   return {
@@ -53,7 +53,7 @@ function toMessage(r: any): MessageRow {
     mentions: pj(r.mentions, []), wakes: r.wakes_via ? { via: r.wakes_via } : null, state: r.state,
     edited: pj(r.edited, null), deleted: pj(r.deleted, null), reactions: pj(r.reactions, []),
     draft_id: r.draft_id ?? null, event_id: r.event_id ?? null, sent_by: pj(r.sent_by, null), error: r.error ?? null,
-    ext_id: r.ext_id ?? null, seq: r.seq, reply_to_ext: r.reply_to_ext ?? null, summary_run: r.summary_run ?? null, chat_ref: r.chat_ref ?? null,
+    ext_id: r.ext_id ?? null, seq: r.seq, reply_to_ext: r.reply_to_ext ?? null, summary_run: r.summary_run ?? null, chat_ref: r.chat_ref ?? null, sender_ext: r.sender_ext ?? null, subject: r.subject ?? null,
   }
 }
 
@@ -144,15 +144,28 @@ export class ChannelsStore {
   // ---- messages
   private nextSeq(): number { return ((this.db.query("SELECT MAX(seq) AS s FROM channel_messages").get() as any)?.s ?? 0) + 1 }
   addMessage(m: Omit<MessageRow, "seq">): MessageRow {
-    this.db.run(`INSERT INTO channel_messages (id, room_id, ext_id, seq, at, sender_ref, sender_name, from_me, from_owner, from_agent, text, reply_to, reply_to_ext, thread, chat_ref, files, mentions, wakes_via, state, edited, deleted, reactions, draft_id, event_id, summary_run, sent_by, error)
-      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+    this.db.run(`INSERT INTO channel_messages (id, room_id, ext_id, seq, at, sender_ref, sender_name, from_me, from_owner, from_agent, text, reply_to, reply_to_ext, thread, chat_ref, sender_ext, subject, files, mentions, wakes_via, state, edited, deleted, reactions, draft_id, event_id, summary_run, sent_by, error)
+      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
       [m.id, m.room_id, m.ext_id, this.nextSeq(), m.at, m.from.ref, m.from.name, m.from.me ? 1 : 0, m.from.owner ? 1 : 0, m.from.agent ? 1 : 0,
-       m.text, m.reply_to, m.reply_to_ext, m.thread, m.chat_ref, j(m.files), j(m.mentions), m.wakes?.via ?? null, m.state,
+       m.text, m.reply_to, m.reply_to_ext, m.thread, m.chat_ref, m.sender_ext, m.subject, j(m.files), j(m.mentions), m.wakes?.via ?? null, m.state,
        m.edited ? j(m.edited) : null, m.deleted ? j(m.deleted) : null, j(m.reactions), m.draft_id, m.event_id, m.summary_run, m.sent_by ? j(m.sent_by) : null, m.error])
     return this.message(m.id)!
   }
   message(id: string): MessageRow | null { const r = this.db.query("SELECT * FROM channel_messages WHERE id = ?").get(id); return r ? toMessage(r) : null }
   messageByExt(room: string, ext: string): MessageRow | null { const r = this.db.query("SELECT * FROM channel_messages WHERE room_id = ? AND ext_id = ?").get(room, ext); return r ? toMessage(r) : null }
+  /** v2: a Telegram group became a supergroup: every message and room keeps working under the new ref. */
+  moveChat(account: string, from: string, to: string): RoomRow | null {
+    const r = this.roomByChat(account, from)
+    this.db.run("UPDATE channel_rooms SET chat_ref = ? WHERE account_id = ? AND chat_ref = ?", [to, account, from])
+    return r ? this.room(r.id) : null
+  }
+  /** The newest message from someone else in a room (or one conversation of an "anyone" room): the reply window. */
+  lastInbound(room: string, convo: string | null): MessageRow | null {
+    const r = convo
+      ? this.db.query("SELECT * FROM channel_messages WHERE room_id = ? AND chat_ref = ? AND from_me = 0 ORDER BY seq DESC LIMIT 1").get(room, convo)
+      : this.db.query("SELECT * FROM channel_messages WHERE room_id = ? AND from_me = 0 ORDER BY seq DESC LIMIT 1").get(room)
+    return r ? toMessage(r) : null
+  }
   updateMessage(id: string, patch: { ext_id?: string | null; at?: string; text?: string; state?: MessageState; edited?: RoomMessage["edited"]; deleted?: RoomMessage["deleted"]; reactions?: RoomMessage["reactions"]; event_id?: string | null; summary_run?: string | null; error?: string | null; sent_by?: Actor | null; wakes_via?: string | null; draft_id?: string | null }): MessageRow | null {
     const cols: string[] = []; const vals: any[] = []
     for (const [k, v] of Object.entries(patch)) {
