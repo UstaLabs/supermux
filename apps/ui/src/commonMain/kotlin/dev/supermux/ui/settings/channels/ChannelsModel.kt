@@ -276,3 +276,16 @@ fun List<ChannelChatInfo>.orderedForPicker(): List<ChannelChatInfo> {
     val (direct, others) = rest.partition { it.kindOf == RoomKind.Direct }
     return self + direct.sortedWith(newest) + others.sortedWith(newest)
 }
+
+/**
+ * A room's name from a picked chat: a chat named only by its phone number ("+62 812 3456 7808", the sidecar's name
+ * for someone with no push name) gets the masked form the broker uses ("+628 ··· 08"), because a room's name is shown
+ * to its Agent and so goes to the model provider; any other name is kept. The picker itself, the owner's alone, shows
+ * the number whole, as WhatsApp does.
+ */
+fun roomNameFor(chatName: String): String {
+    val digits = chatName.filter { it.isDigit() }
+    val numberOnly = digits.length >= 7 && chatName.all { it.isDigit() || it in "+ -()." }
+    if (!numberOnly) return chatName
+    return (if (chatName.trimStart().startsWith("+")) "+" else "") + digits.take(3) + " ··· " + digits.takeLast(2)
+}

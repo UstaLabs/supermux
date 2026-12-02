@@ -115,4 +115,11 @@ class ChannelsModelTest {
         assertTrue(dev.supermux.proto.ChannelChatInfo("x", "Me", "direct", is_self = true).isSelfChat())
         assertTrue(!dev.supermux.proto.ChannelChatInfo("y", "Message yourself", "group").isSelfChat())
     }
+
+    @Test fun a_room_named_only_by_a_phone_number_is_masked_other_names_are_kept() {
+        assertEquals("+628 ··· 08", roomNameFor("+62 812-3456-7808"))
+        assertEquals("Ahmet", roomNameFor("Ahmet"))
+        assertEquals("Ev 🏠", roomNameFor("Ev 🏠"))
+        assertEquals("Room 2026", roomNameFor("Room 2026"))
+    }
 }
