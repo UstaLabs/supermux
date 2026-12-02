@@ -52,6 +52,12 @@
     <string name="ch_relink">Yeniden bağla</string>
     <string name="ch_logged_out_default">Servis oturumu kapattı.</string>
 
+    <string name="ch_detail_client_outdated">WhatsApp bu supermux sürümünün bağlı kalamayacak kadar eski olduğunu söylüyor. supermux’ı güncelleyip yeniden bağlayın.</string>
+    <string name="ch_detail_temporary_ban">WhatsApp bu numarayı bir süreliğine engelledi. Yeniden bağlamadan önce bekleyin ve yedek bir numara kullanın.</string>
+    <string name="ch_detail_stream_replaced">Bu numara başka bir yerde yeniden bağlandı ve oradaki bağlantı devraldı.</string>
+    <string name="ch_detail_offline_long">Çok uzun süre çevrimdışı kaldığı için WhatsApp oturumu kapattı.</string>
+    <string name="ch_detail_engine_unavailable">WhatsApp motoru bu bilgisayarda çalışmıyor.</string>
+
     <string name="ch_back_channels">Kanallar</string>
     <string name="ch_rooms">Odalar</string>
     <string name="ch_add_room">Oda ekle</string>
@@ -191,6 +197,11 @@
     <string name="ch_biz_hint">Meta geliştirici uygulamasında: WhatsApp ▸ API kurulumu sayfası telefon numarası kimliğini ve hesap kimliğini gösterir. Bir sistem kullanıcısının kalıcı jetonunu kullanın.</string>
     <string name="ch_biz_safe_title">Neden güvenli yol bu</string>
     <string name="ch_biz_safe_text">WhatsApp’ın resmî API’si. Meta botu değil işletmeyi inceler ve yalnızca size yazanlara yanıt vermeye izin verir, genel sohbete değil.</string>
+
+    <string name="ch_hook_title">Meta webhook’unu bağlayın</string>
+    <string name="ch_hook_text">Meta App Dashboard ▸ WhatsApp ▸ Configuration ▸ Webhook sayfasına bu ikisini yapıştırın, sonra şuna abone olun: %1$s.</string>
+    <string name="ch_hook_url">Geri çağırma adresi (Callback URL)</string>
+    <string name="ch_hook_token">Doğrulama jetonu (Verify token)</string>
 
     <string name="ch_bot_token">@BotFather’dan bot jetonu</string>
     <string name="ch_bot_hint">1. Telegram’da @BotFather’ı açın ▸ /newbot. 2. Jetonu buraya yapıştırın. 3. Botu istediğiniz gruplara ekleyin.</string>

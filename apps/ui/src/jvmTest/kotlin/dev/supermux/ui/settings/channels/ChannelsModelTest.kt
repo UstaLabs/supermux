@@ -96,4 +96,11 @@ class ChannelsModelTest {
         assertTrue(ServiceMark.WhatsApp.connectable())
         assertTrue(!ServiceMark.Slack.connectable() && !ServiceMark.Sms.connectable())
     }
+
+    @Test fun whatsapps_engine_codes_read_as_sentences_and_other_details_as_said() {
+        val a = dev.supermux.proto.ChannelAccount("a_1", "whatsapp", "linked_number", status = "logged_out", status_detail = "temporary_ban: 24h")
+        assertEquals("WhatsApp has blocked this number for a while. Wait before linking again, and use a spare number.", a.detailText())
+        assertEquals("Token revoked by Telegram", a.copy(status_detail = "Token revoked by Telegram").detailText())
+        assertEquals("It was logged out by the service.", a.copy(status_detail = null).detailText())
+    }
 }

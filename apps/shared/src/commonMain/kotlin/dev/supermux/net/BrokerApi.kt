@@ -39,6 +39,7 @@ import dev.supermux.proto.AccountPatch
 import dev.supermux.proto.AccountResponse
 import dev.supermux.proto.ApproveBody
 import dev.supermux.proto.ChannelAccount
+import dev.supermux.proto.ChannelAccountSetup
 import dev.supermux.proto.ChannelChatInfo
 import dev.supermux.proto.ChannelChatsResponse
 import dev.supermux.proto.ChannelsSnapshot
@@ -2648,6 +2649,14 @@ class BrokerApi(
     /** POST /channels/requests/<id>/approve: let the stranger in, where the request says they land. */
     suspend fun approveChannelRequest(id: String, agent: String? = null) {
         channelsCall<JsonObject>(HttpMethod.Post, "/channels/requests/${urlEncode(id)}/approve", json.encodeToString(ApproveBody(agent)))
+    }
+
+    /** GET /channels/accounts/<id>/setup: what to paste into the service (a webhook); null when it needs nothing. */
+    suspend fun channelAccountSetup(id: String): ChannelAccountSetup? = try {
+        channelsCall<ChannelAccountSetup>(HttpMethod.Get, "/channels/accounts/${urlEncode(id)}/setup")
+            .takeIf { it.callback_url != null || it.verify_token != null }
+    } catch (e: ChannelsApiException) {
+        if (e.status == 404 || e.status == 422) null else throw e
     }
 
     /** POST /channels/requests/<id>/ignore: they are not told. */

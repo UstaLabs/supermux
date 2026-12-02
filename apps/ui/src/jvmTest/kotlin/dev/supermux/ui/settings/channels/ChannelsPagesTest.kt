@@ -105,6 +105,13 @@ class ChannelsPagesTest {
         assertEquals("patchRoom r7 word=Hey,", repo.log.last())
     }
 
+    @Test fun a_business_number_shows_what_to_paste_into_meta() = runComposeUiTest {
+        show(FakeChannelsRepository(), "account:a_c2")
+        waitUntil(timeoutMillis = 5_000) { runCatching { onNodeWithTag("channels_setup").assertExists() }.isSuccess }
+        onNodeWithText("https://h-studio.relay.supermux.dev/channels/hooks/whatsapp_business/a_c2").assertExists()
+        onNodeWithText("vt_7f3c9a1e").assertExists()
+    }
+
     @Test fun a_spare_number_has_no_ban_warning_on_its_account_page() = runComposeUiTest {
         show(FakeChannelsRepository(), "account:a_c6")
         onNodeWithTag("channels_account_page").assertIsDisplayed()

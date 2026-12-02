@@ -22,7 +22,7 @@ import dev.supermux.proto.SessionInfo
 import dev.supermux.state.cioHttpFactory
 import dev.supermux.ui.adaptive.WindowWidthClass
 import dev.supermux.ui.chat.setPlatformContent
-import io.ktor.client.request.bearer
+import io.ktor.client.request.header
 import io.ktor.client.request.post
 import io.ktor.client.request.setBody
 import io.ktor.http.ContentType
@@ -67,10 +67,12 @@ class ChannelsLiveE2E {
         )
         fun snap(): ChannelsSnapshot = runBlocking { api.getChannels() }
         fun debug(body: String) = runBlocking {
-            http.post("$url/channels/debug/loopback") { bearer(token); contentType(ContentType.Application.Json); setBody(body) }
+            http.post("$url/channels/debug/loopback") { header("Authorization", "Bearer $token"); contentType(ContentType.Application.Json); setBody(body) }
         }
         val log = mutableListOf<String>()
         try {
+            // Start from an empty broker (an earlier run may have stopped half way).
+            runBlocking { api.getChannels().accounts.forEach { api.deleteChannelAccount(it.id) } }
             assertTrue(snap().accounts.isEmpty(), "start from an empty broker")
             runDesktopComposeUiTest(width = 1180, height = 1250) {
                 var sub by mutableStateOf<String?>(null)
@@ -109,6 +111,7 @@ class ChannelsLiveE2E {
                 onNodeWithTag("channels_room_$room").performClick(); waitTag("channels_room_page")
                 onNodeWithTag("channels_looks_schedule").performScrollTo().performClick()
                 waitBroker("looks schedule at 18:00") { s -> s.rooms.single().let { it.looks == "schedule" && it.summary_at == listOf("18:00") } }
+                waitTag("channels_time_09:00")
                 onNodeWithTag("channels_time_09:00").performScrollTo().performClick()
                 waitBroker("summaries 09:00 and 18:00") { s -> s.rooms.single().summary_at == listOf("09:00", "18:00") }
                 onNodeWithTag("channels_may_send").performScrollTo().performClick()

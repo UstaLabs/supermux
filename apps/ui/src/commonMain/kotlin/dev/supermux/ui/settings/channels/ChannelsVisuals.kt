@@ -28,6 +28,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -347,5 +348,35 @@ internal fun StepNav(onBack: (() -> Unit)?, modifier: Modifier = Modifier, butto
         }
         Box(Modifier.weight(1f))
         buttons()
+    }
+}
+
+/**
+ * What to paste into the service after connecting (WhatsApp Business: Meta's webhook), read from the broker; nothing
+ * when the account needs nothing.
+ */
+@Composable
+internal fun SetupPanel(repo: ChannelsRepository, accountId: String, modifier: Modifier = Modifier) {
+    val c = kitColors()
+    var setup by androidx.compose.runtime.remember(accountId) { androidx.compose.runtime.mutableStateOf<dev.supermux.proto.ChannelAccountSetup?>(null) }
+    androidx.compose.runtime.LaunchedEffect(accountId) {
+        setup = (repo.setup(accountId) as? ChannelsResult.Ok)?.value
+    }
+    val s = setup ?: return
+    Column(
+        modifier.fillMaxWidth().padding(top = 12.dp).clip(RoundedCornerShape(8.dp)).border(1.dp, c.line, RoundedCornerShape(8.dp))
+            .padding(horizontal = 13.dp, vertical = 11.dp).testTag("channels_setup"),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Text(localized(Str.ch_hook_title), fontSize = 12.5.sp, lineHeight = 19.sp, fontWeight = FontWeight.SemiBold, color = c.text)
+        Text(localized(Str.ch_hook_text, s.fields.joinToString(", ").ifEmpty { "messages" }), fontSize = 12.sp, lineHeight = 17.5.sp, color = c.dim)
+        s.callback_url?.let {
+            Text(localized(Str.ch_hook_url), fontSize = 12.sp, color = c.dim, modifier = Modifier.padding(top = 4.dp))
+            dev.supermux.ui.settings.kit.KitCopyCommand(it, Modifier.testTag("channels_setup_url"))
+        }
+        s.verify_token?.let {
+            Text(localized(Str.ch_hook_token), fontSize = 12.sp, color = c.dim, modifier = Modifier.padding(top = 4.dp))
+            dev.supermux.ui.settings.kit.KitCopyCommand(it, Modifier.testTag("channels_setup_token"))
+        }
     }
 }

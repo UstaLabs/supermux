@@ -251,6 +251,24 @@ internal fun ChannelAccount.howLine(): String = localized(
     },
 )
 
+/**
+ * Why an account stopped, in words: the WhatsApp engine's codes ("temporary_ban: …") get their own sentence, any
+ * other detail is the broker's own words.
+ */
+internal fun ChannelAccount.detailText(): String {
+    val d = status_detail?.trim().orEmpty()
+    val key = when {
+        d.startsWith("client_outdated") -> Str.ch_detail_client_outdated
+        d.startsWith("temporary_ban") -> Str.ch_detail_temporary_ban
+        d.startsWith("stream_replaced") -> Str.ch_detail_stream_replaced
+        d.startsWith("offline_long") -> Str.ch_detail_offline_long
+        d.startsWith("engine_unavailable") -> Str.ch_detail_engine_unavailable
+        d.isEmpty() -> Str.ch_logged_out_default
+        else -> null
+    }
+    return key?.let { localized(it) } ?: d
+}
+
 internal fun ChannelAccount.statusWord(): String = localized(
     when (statusKind) {
         AccountStatus.Connected, null -> Str.ch_status_connected
@@ -432,7 +450,7 @@ private fun AccountCard(
             Column(Modifier.weight(1f)) {
                 Text(a.title(), fontSize = if (m.phone) 15.sp else 13.5.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(
-                    if (a.needsYou()) a.statusWord() + " · " + (a.status_detail ?: localized(Str.ch_logged_out_default)) else a.address_masked + " · " + a.howLine(),
+                    if (a.needsYou()) a.statusWord() + " · " + (a.detailText()) else a.address_masked + " · " + a.howLine(),
                     fontSize = 11.5.sp, lineHeight = 16.sp, color = if (a.needsYou()) c.warn else c.dim, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
             }
@@ -541,7 +559,7 @@ private fun AccountBody(repo: ChannelsRepository, snap: ChannelsSnapshot, a: Cha
     if (a.needsYou()) {
         NoteBox(
             localized(Str.ch_relink_title),
-            localized(Str.ch_relink_text, a.status_detail ?: localized(Str.ch_logged_out_default)),
+            localized(Str.ch_relink_text, a.detailText()),
             warn = true,
             modifier = Modifier.testTag("channels_relink_box"),
         )
@@ -550,7 +568,10 @@ private fun AccountBody(repo: ChannelsRepository, snap: ChannelsSnapshot, a: Cha
         }
     }
     if (a.isOwnLinkedNumber()) NoteBox(localized(Str.ch_warn_own_title), localized(Str.ch_warn_own_text), warn = true, modifier = Modifier.testTag("channels_warn_own"))
-    if (a.serviceKind == ChannelService.WhatsAppBusiness) NoteBox(localized(Str.ch_info_business_title), localized(Str.ch_info_business_text), warn = false)
+    if (a.serviceKind == ChannelService.WhatsAppBusiness) {
+        NoteBox(localized(Str.ch_info_business_title), localized(Str.ch_info_business_text), warn = false)
+        SetupPanel(repo, a.id)
+    }
 
     KitSectionHead(localized(Str.ch_rooms))
     BoxedList(Modifier.padding(top = 2.dp)) {

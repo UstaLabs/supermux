@@ -57,6 +57,12 @@
     <string name="ch_logged_out_default">It was logged out by the service.</string>
 
     <!-- One account -->
+    <string name="ch_detail_client_outdated">WhatsApp says this supermux is too old to stay linked. Update supermux, then link again.</string>
+    <string name="ch_detail_temporary_ban">WhatsApp has blocked this number for a while. Wait before linking again, and use a spare number.</string>
+    <string name="ch_detail_stream_replaced">This number was linked again somewhere else, which took over.</string>
+    <string name="ch_detail_offline_long">It was offline too long, so WhatsApp logged it out.</string>
+    <string name="ch_detail_engine_unavailable">The WhatsApp engine is not running on this computer.</string>
+
     <string name="ch_back_channels">Channels</string>
     <string name="ch_rooms">Rooms</string>
     <string name="ch_add_room">Add a room</string>
@@ -203,6 +209,11 @@
     <string name="ch_biz_safe_text">It is WhatsApp’s official API. Meta reviews the business, not the bot, and only allows answering people who wrote to you, not general chat.</string>
 
     <!-- Connect: Telegram bot -->
+    <string name="ch_hook_title">Connect Meta’s webhook</string>
+    <string name="ch_hook_text">In Meta’s App Dashboard ▸ WhatsApp ▸ Configuration ▸ Webhook, paste these two, then subscribe to: %1$s.</string>
+    <string name="ch_hook_url">Callback URL</string>
+    <string name="ch_hook_token">Verify token</string>
+
     <string name="ch_bot_token">Bot token from @BotFather</string>
     <string name="ch_bot_hint">1. Open @BotFather in Telegram ▸ /newbot. 2. Paste the token here. 3. Add the bot to the groups you want.</string>
 

@@ -356,7 +356,7 @@ private fun ConnectStep(repo: ChannelsRepository, st: AddState, onBack: (() -> U
                 st.connectedAs = a.address_masked
                 st.error = null
             }
-            AccountStatus.Error, AccountStatus.LoggedOut -> if (st.attempt?.stepOf == ConnectStepKind.Working) failed(a.status_detail ?: a.statusWord())
+            AccountStatus.Error, AccountStatus.LoggedOut -> if (st.attempt?.stepOf == ConnectStepKind.Working) failed(a.detailText())
             else -> Unit
         }
     }
@@ -419,7 +419,12 @@ private fun ConnectStep(repo: ChannelsRepository, st: AddState, onBack: (() -> U
                 st.error = null
             })
         }
-        else -> SecretsStep(way, st)
+        else -> {
+            SecretsStep(way, st)
+            // Business: once connected, what to paste into Meta so its messages reach this account.
+            val id = st.accountId
+            if (st.done && id != null) SetupPanel(repo, id)
+        }
     }
 
     StepNav(onBack) {

@@ -6,6 +6,7 @@ package dev.supermux.ui.settings.channels
 
 import dev.supermux.proto.AccountPatch
 import dev.supermux.proto.ChannelAccount
+import dev.supermux.proto.ChannelAccountSetup
 import dev.supermux.proto.ChannelCaps
 import dev.supermux.proto.ChannelChatInfo
 import dev.supermux.proto.ChannelRequest
@@ -69,6 +70,14 @@ class FakeChannelsRepository(
     }
 
     override suspend fun refresh() {}
+
+    override suspend fun setup(accountId: String): ChannelsResult<ChannelAccountSetup?> {
+        val a = snapshot.accounts.firstOrNull { it.id == accountId } ?: return ChannelsResult.Failed("no such account", 404)
+        return ChannelsResult.Ok(
+            if (a.service != "whatsapp_business") null
+            else ChannelAccountSetup("https://h-studio.relay.supermux.dev/channels/hooks/whatsapp_business/${a.id}", "vt_7f3c9a1e", listOf("messages")),
+        )
+    }
 
     override suspend fun patchAccount(id: String, patch: AccountPatch) = also { patch.secrets?.let { secretsOf[id] = secretsOf[id].orEmpty() + it } }.write("patchAccount $id${patch.own_identity?.let { " own=$it" } ?: ""}${patch.sign_replies?.let { " sign=$it" } ?: ""}") { s ->
         s.copy(accounts = s.accounts.map { a ->

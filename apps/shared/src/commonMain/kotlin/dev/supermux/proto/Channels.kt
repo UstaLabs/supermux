@@ -438,3 +438,14 @@ data class ConnectAttempt(
 ) {
     val stepOf: ConnectStepKind? get() = ConnectStepKind.of(step)
 }
+
+/**
+ * GET /channels/accounts/<id>/setup: what the owner pastes into the service after connecting (WhatsApp Business:
+ * Meta's webhook Callback URL and Verify token, then subscribe to [fields]).
+ */
+@Serializable
+data class ChannelAccountSetup(
+    val callback_url: String? = null,
+    val verify_token: String? = null,
+    val fields: List<String> = emptyList(),
+)

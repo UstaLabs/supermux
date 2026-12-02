@@ -11,6 +11,7 @@ import dev.supermux.net.BrokerApi
 import dev.supermux.net.ChannelsApiException
 import dev.supermux.proto.AccountPatch
 import dev.supermux.proto.ChannelAccount
+import dev.supermux.proto.ChannelAccountSetup
 import dev.supermux.proto.ChannelChatInfo
 import dev.supermux.proto.ChannelsSnapshot
 import dev.supermux.proto.CreateAccountBody
@@ -68,6 +69,8 @@ interface ChannelsRepository {
     fun onThisMachine(sessionId: String): Boolean = true
 
     suspend fun refresh()
+    /** What the owner pastes into the service after connecting (Business: Meta's webhook), or null. */
+    suspend fun setup(accountId: String): ChannelsResult<ChannelAccountSetup?> = ChannelsResult.Ok(null)
     suspend fun patchAccount(id: String, patch: AccountPatch): ChannelsResult<Unit>
     suspend fun disconnect(id: String): ChannelsResult<Unit>
     suspend fun chats(accountId: String): ChannelsResult<List<ChannelChatInfo>>
@@ -182,6 +185,7 @@ class BrokerChannelsRepository(
         return r
     }
     override suspend fun login(accountId: String, body: LoginBody) = call { it.loginChannelAccount(accountId, body) }
+    override suspend fun setup(accountId: String) = call { it.channelAccountSetup(accountId) }
 }
 
 /** Channels against one paired host: desktop's wiring. */
