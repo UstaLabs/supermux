@@ -212,6 +212,9 @@ try {
   const anyMsgs: any[] = (await api("GET", `/channels/rooms/${anyId}/messages`)).json?.messages ?? []
   const bobMsg = anyMsgs.find((m) => m.text === "Thanks!")
   step("Bob's next message lands in the anyone room", Boolean(bobMsg), anyMsgs.map((m) => m.text))
+  const anyRead = (await api("GET", `/channels/rooms/${anyId}/messages`)).json
+  const bobWin = anyRead?.windows?.[bobMsg?.id]
+  step("the anyone room gives each customer's own window", typeof bobWin?.open_until === "string" && Date.parse(bobWin.open_until) > Date.now() + 23 * 3600e3, anyRead?.windows)
   const noReply = await api("POST", `/channels/rooms/${anyId}/send`, { text: "Hi all" })
   step("a send in the anyone room without a reply is refused (which conversation?)", noReply.status >= 400, noReply)
   const toBob = await api("POST", `/channels/rooms/${anyId}/send`, { text: "Yes, 10 to 6.", reply_to: bobMsg?.id })
