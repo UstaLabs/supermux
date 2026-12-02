@@ -179,6 +179,7 @@ internal fun RequestCard(q: ChannelRequest, state: AgentChannels, repo: Channels
     val scope = rememberCoroutineScope()
     val acct = state.account(q.account_id)
     val landsAgent = state.landsAgent(q)
+    val channelsUi = LocalChannelsUi.current
     val landsName = landsAgent?.let(agentNameOf)
     val landsRoom = q.lands?.room_id?.let { state.room(it) }
     val shape = RoundedCornerShape(10.dp)
@@ -238,7 +239,14 @@ internal fun RequestCard(q: ChannelRequest, state: AgentChannels, repo: Channels
         Row(indent.padding(top = 9.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             ChButton(
                 if (landsName != null) localized(Str.chagent_req_let_in_to, landsName) else localized(Str.chagent_req_let_in),
-                { scope.launch { (repo.approveRequest(q.id) as? ChannelsResult.Refused)?.let { onError(it.message) } } },
+                {
+                    // No Agent yet: the owner picks one where requests are let in (Settings ▸ Channels' picker).
+                    if (landsAgent == null) {
+                        val openAt = channelsUi?.openRequest
+                        if (openAt != null) openAt(q.id) else channelsUi?.openSettings?.invoke()
+                    }
+                    else scope.launch { (repo.approveRequest(q.id) as? ChannelsResult.Refused)?.let { onError(it.message) } }
+                },
                 accent = true, glyph = ChannelGlyphs.Check, tag = "request_let_in",
             )
             ChButton(

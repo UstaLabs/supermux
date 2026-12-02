@@ -236,6 +236,26 @@ class ChannelsAgentSideTest {
         assertEquals("[order_update] #4417 · shipped", repo.page("r3").value.messages.last { it.from.owner }.text)
     }
 
+    @Test fun aRequestWithNoAgent_reachesNoAgent_andLetThemInOpensThePicker() = runComposeUiTest {
+        // Decision A (2 Dec): with no "anyone who writes in" room a request belongs to no Agent; the broker sends an
+        // empty agent and the owner picks one in Settings ▸ Channels.
+        val repo = FakeChannelsAgentRepo()
+        val q = repo.state.value.requests.single().copy(lands = dev.supermux.proto.ChannelRequestLands(agent = "", new_direct = true))
+        val state = repo.state.value.copy(requests = listOf(q))
+        assertEquals(null, state.landsAgent(q))
+        assertTrue(FakeAgents.names.keys.all { state.requestsFor(it).isEmpty() }, "no Agent's chat or details lists it")
+        val opened = mutableListOf<String>()
+        val u = ChannelsUi(openSettings = { opened += "settings" }, openRequest = { opened += "request:$it" })
+        setPlatformContent {
+            Providers(repo, u) { RequestCard(q, state, repo, agentNameOf = { it }, compact = false, onError = {}) }
+        }
+        onNodeWithText("Let them in").assertExists()
+        onNodeWithTag("request_let_in").performClick()
+        waitForIdle()
+        assertEquals(listOf("request:${q.id}"), opened, "Settings ▸ Channels with that request's Agent picker up")
+        assertEquals("waiting", repo.state.value.requests.single().state, "not approved without an Agent")
+    }
+
     @Test fun panels_backFromARoomOpenedInTheDetails_returnsToThem() {
         val u = ChannelsUi()
         u.openDetails("a")
