@@ -39,6 +39,8 @@ sealed interface ChannelsPanel {
 class ChannelsUi(
     /** Settings ▸ Channels (where accounts and rooms are connected). Null where Settings can't be opened. */
     val openSettings: (() -> Unit)? = null,
+    /** Settings ▸ Channels with [requestId]'s Agent picker up (a request that belongs to no Agent yet). */
+    val openRequest: ((requestId: String) -> Unit)? = null,
     /** Bring [sessionId]'s chat on screen at [entryId], tinted a moment. False when it can't. */
     val revealInChat: (sessionId: String, entryId: String) -> Boolean = { _, _ -> false },
 ) {

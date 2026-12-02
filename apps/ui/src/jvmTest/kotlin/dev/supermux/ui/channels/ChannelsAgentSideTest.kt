@@ -245,14 +245,14 @@ class ChannelsAgentSideTest {
         assertEquals(null, state.landsAgent(q))
         assertTrue(FakeAgents.names.keys.all { state.requestsFor(it).isEmpty() }, "no Agent's chat or details lists it")
         val opened = mutableListOf<String>()
-        val u = ui(opened)
+        val u = ChannelsUi(openSettings = { opened += "settings" }, openRequest = { opened += "request:$it" })
         setPlatformContent {
             Providers(repo, u) { RequestCard(q, state, repo, agentNameOf = { it }, compact = false, onError = {}) }
         }
         onNodeWithText("Let them in").assertExists()
         onNodeWithTag("request_let_in").performClick()
         waitForIdle()
-        assertEquals(listOf("settings"), opened)
+        assertEquals(listOf("request:${q.id}"), opened, "Settings ▸ Channels with that request's Agent picker up")
         assertEquals("waiting", repo.state.value.requests.single().state, "not approved without an Agent")
     }
 

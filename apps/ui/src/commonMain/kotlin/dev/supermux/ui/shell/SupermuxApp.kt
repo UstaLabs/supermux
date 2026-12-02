@@ -935,6 +935,10 @@ fun SupermuxApp(
             openSettings = {
                 ui.openSettings(dev.supermux.ui.nav.SettingsSection.entries.firstOrNull { it.name == "Channels" })
             },
+            // A request with no Agent yet: Settings ▸ Channels with its Agent picker up.
+            openRequest = { id ->
+                ui.openSettings(dev.supermux.ui.nav.SettingsSection.entries.firstOrNull { it.name == "Channels" }, sub = "request:$id")
+            },
             revealInChat = { sid, entry -> chatSearch.reveal(sid, entry) },
         )
     }
