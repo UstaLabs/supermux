@@ -203,7 +203,7 @@ run("email through the Channels core", () => {
     expect(got.subject).toBe("Re: Lunch on Thursday?")
     expect(got.text).toContain("Thursday works. 12:30?")
     // Until Core passes from_alias (asked), the Agent's mail goes From the account address.
-    expect([alias, agentAddr]).toContain(got.from?.value[0]?.address)
+    expect([alias, agentAddr]).toContain(got.from?.value[0]?.address ?? "")
   }, 30_000)
 
   test("Alice's answer to Muxie's mail wakes it as a reply, with no alias", async () => {
