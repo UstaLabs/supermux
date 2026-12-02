@@ -187,6 +187,7 @@ class ChannelsPagesTest {
         onNodeWithTag("channels_account_page").assertIsDisplayed()
         onNodeWithTag("channels_warn_own").assertDoesNotExist()
         onNodeWithText("People who message +90 541 ··· 77 ask first; you let them in.").assertExists()
+        onNodeWithTag("channels_chat_list_kept").assertExists()
     }
 
     @Test fun the_own_number_account_page_warns_and_disconnects_after_asking() = runComposeUiTest {

@@ -65,6 +65,7 @@
 
     <string name="ch_back_channels">Channels</string>
     <string name="ch_spare_requests">People who message %1$s ask first; you let them in.</string>
+    <string name="ch_chat_list_kept">supermux keeps your chat list (names and times, no messages) to let you pick rooms.</string>
     <string name="ch_rooms">Rooms</string>
     <string name="ch_add_room">Add a room</string>
     <string name="ch_account">Account</string>

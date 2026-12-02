@@ -577,6 +577,8 @@ private fun AccountBody(repo: ChannelsRepository, snap: ChannelsSnapshot, a: Cha
     if (a.howKind == AccountHow.LinkedNumber && !a.own_identity) {
         Hint(localized(Str.ch_spare_requests, a.address_masked.ifBlank { a.label }), Modifier.testTag("channels_spare_requests"))
     }
+    // A linked number keeps its chat list (names and times, never messages) for the room picker.
+    if (a.howKind == AccountHow.LinkedNumber) Hint(localized(Str.ch_chat_list_kept), Modifier.testTag("channels_chat_list_kept"))
     KitSectionHead(localized(Str.ch_rooms))
     BoxedList(Modifier.padding(top = 2.dp)) {
         if (rooms.isEmpty()) {

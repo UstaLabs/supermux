@@ -686,6 +686,7 @@ private fun RoomsStep(
         }
     }
     Hint(localized(Str.ch_pick_hint))
+    if (account?.howKind == dev.supermux.proto.AccountHow.LinkedNumber) Hint(localized(Str.ch_chat_list_kept))
     val n = st.picked.size
     StepNav(onBack) {
         AccentButton(
