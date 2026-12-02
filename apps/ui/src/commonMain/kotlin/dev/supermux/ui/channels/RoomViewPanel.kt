@@ -384,7 +384,7 @@ private fun RoomBody(
                 }
             }
             if (room.mayOf == RoomMay.Never) item("ro_note") { Note(ChannelGlyphs.Lock, localized(Str.chagent_readonly, agentName)) }
-            page.window?.let { w ->
+            (messages.lastOrNull { !it.from.owner && !it.from.agent }?.id?.let { page.windows[it] } ?: page.window)?.let { w ->
                 item("window_note") {
                     val d = localDayOf(w.open_until)
                     Note(ChannelGlyphs.Clock, localized(Str.chagent_window_open, (if (d != null) dayText(d, today).lowercaseFirstIfDay(d, today) + " " else "") + clockOf(w.open_until)))

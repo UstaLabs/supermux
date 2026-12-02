@@ -199,6 +199,8 @@ data class RoomMessagesPage(
     /** joined_at or the retention edge: nothing older. */
     val floor: String = "",
     val window: RoomWindow? = null,
+    /** "Anyone who writes in" rooms: per message id, the window of the conversation a reply to it goes into. */
+    val windows: Map<String, RoomWindow> = emptyMap(),
 )
 
 /** POST /channels/rooms/<id>/send — the owner's composer. Exactly one of text (with reply_to/files), react, edit, delete. */

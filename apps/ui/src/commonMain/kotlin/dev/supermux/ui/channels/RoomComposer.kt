@@ -186,8 +186,12 @@ internal fun RoomComposer(
             }
         }
         // WhatsApp Business: past the customer's 24-hour window only an approved template can go out.
-        val windowClosed = account?.how == "business_api" && page.window != null &&
-            (dev.supermux.chat.parseChatTs(page.window.open_until) ?: Long.MAX_VALUE) < kotlin.time.Clock.System.now().toEpochMilliseconds()
+        // In an "anyone" room the window is the conversation's the reply goes into (the quoted message's, else the
+        // newest customer message's); elsewhere the room's.
+        val target = vs.replyTo ?: page.messages.lastOrNull { !it.from.owner && !it.from.agent }?.id
+        val window = target?.let { page.windows[it] } ?: page.window
+        val windowClosed = account?.how == "business_api" && window != null &&
+            (dev.supermux.chat.parseChatTs(window.open_until) ?: Long.MAX_VALUE) < kotlin.time.Clock.System.now().toEpochMilliseconds()
         if (windowClosed) {
             TemplateComposer(room, account, page, vs, repo, palette)
         } else Row(verticalAlignment = Alignment.CenterVertically) {

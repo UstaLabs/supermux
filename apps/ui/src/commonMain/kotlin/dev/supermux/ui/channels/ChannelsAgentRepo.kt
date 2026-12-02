@@ -71,6 +71,8 @@ data class RoomPage(
     val older: String? = null,
     val floor: String = "",
     val window: RoomWindow? = null,
+    /** Per message id: the reply window of that message's conversation ("anyone" rooms). */
+    val windows: Map<String, RoomWindow> = emptyMap(),
     val loading: Boolean = false,
     val error: String? = null,
     val loaded: Boolean = false,
@@ -211,7 +213,7 @@ class LiveChannelsAgentRepo(
         f.update { it.copy(loading = true, error = null) }
         try {
             val p = a.roomMessages(roomId)
-            f.value = RoomPage(roomId, p.messages, p.drafts, p.older, p.floor, p.window, loading = false, loaded = true)
+            f.value = RoomPage(roomId, p.messages, p.drafts, p.older, p.floor, p.window, p.windows, loading = false, loaded = true)
         } catch (e: ChannelsApiException) {
             f.update { it.copy(loading = false, error = e.message) }
         }
