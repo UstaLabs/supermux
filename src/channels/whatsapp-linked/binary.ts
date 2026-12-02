@@ -9,7 +9,7 @@
 // Every path is verified before it is used: the manifest must name protocol 1 and the binary's sha256 must match.
 // A placeholder slot (a build made with SUPERMUX_SKIP_WA_SIDECAR=1) is reported as "not included", never exec'd.
 import { createHash } from "crypto"
-import { existsSync, readFileSync } from "fs"
+import { existsSync, readdirSync, readFileSync } from "fs"
 import { join, resolve as resolvePath } from "path"
 import { IS_COMPILED } from "../../shared/build-info"
 import { materializeAsset } from "../../core/runtime-assets"
@@ -30,11 +30,14 @@ export interface SidecarManifest {
   go?: string
   binary?: string
   sha256?: string
+  /** What it was built from (see sidecarSourceHash); source checkouts rebuild when it differs. */
+  source_sha256?: string
 }
 
 export type SidecarBinary =
   | { ok: true; path: string; manifest: SidecarManifest | null }
-  | { ok: false; reason: string }
+  /** buildable: a source checkout that can build it (scripts/build-wa-sidecar.sh); the connector does so on first use */
+  | { ok: false; reason: string; buildable?: boolean }
 
 const EXE = host.windows() ? ".exe" : ""
 const REPO_ROOT = resolvePath(import.meta.dirname, "..", "..", "..")
@@ -79,12 +82,48 @@ export function resolveSidecarBinary(stateDir: string, env: Record<string, strin
     const why = verifySidecar(bin, manifest)
     return why ? { ok: false, reason: why } : { ok: true, path: bin, manifest }
   }
-  const dir = join(REPO_ROOT, "build", "wa-sidecar", "out-native")
+  const dir = sourceBuildDir()
   const bin = join(dir, "bin", `supermux-wa${EXE}`)
   const manifest = readManifest(join(dir, "manifest.json"))
-  if (!manifest || !existsSync(bin)) return { ok: false, reason: "the WhatsApp sidecar is not built here; run scripts/build-wa-sidecar.sh" }
+  if (!manifest || !existsSync(bin)) return { ok: false, reason: "the WhatsApp engine is not built in this checkout yet", buildable: true }
+  // a checkout whose sidecar sources changed since the last build (a git pull) must not run the old binary
+  const src = sidecarSourceHash()
+  if (src && manifest.source_sha256 !== src) return { ok: false, reason: "the WhatsApp engine's sources changed since it was built", buildable: true }
   const why = verifySidecar(bin, manifest)
-  return why ? { ok: false, reason: why } : { ok: true, path: bin, manifest }
+  return why ? { ok: false, reason: why, buildable: true } : { ok: true, path: bin, manifest }
+}
+
+/** Where a source checkout keeps its own sidecar build (gitignored). */
+export function sourceBuildDir(): string {
+  return join(REPO_ROOT, "build", "wa-sidecar", "out-native")
+}
+
+export const SIDECAR_SOURCES = join(REPO_ROOT, "sidecars", "whatsapp")
+export const SIDECAR_BUILD_SCRIPT = join(REPO_ROOT, "scripts", "build-wa-sidecar.sh")
+
+/**
+ * The hash scripts/build-wa-sidecar.sh records as source_sha256: every non-test .go file plus go.mod and go.sum under
+ * sidecars/whatsapp, as "<relative path>\n<sha256 hex>\n" in byte order of path, hashed with sha256. Null when the
+ * sources are not there (a compiled broker, or a trimmed tree).
+ */
+export function sidecarSourceHash(root: string = SIDECAR_SOURCES): string | null {
+  if (!existsSync(join(root, "go.mod"))) return null
+  // the hashed name is the path with "/" whatever the OS (it must equal what the bash script hashes); the file is read
+  // through its own segments
+  const files: Array<{ name: string; abs: string }> = []
+  const walk = (dir: string, rel: string) => {
+    for (const e of readdirSync(dir, { withFileTypes: true })) {
+      const name = rel ? `${rel}/${e.name}` : e.name
+      const abs = join(dir, e.name)
+      if (e.isDirectory()) walk(abs, name)
+      else if (e.isFile() && ((e.name.endsWith(".go") && !e.name.endsWith("_test.go")) || e.name === "go.mod" || e.name === "go.sum")) files.push({ name, abs })
+    }
+  }
+  walk(root, "")
+  files.sort((a, b) => Buffer.compare(Buffer.from(a.name), Buffer.from(b.name)))
+  const h = createHash("sha256")
+  for (const f of files) h.update(`${f.name}\n${sha256File(f.abs)}\n`)
+  return h.digest("hex")
 }
 
 /** For logs and Settings: which sidecar this broker would run. */
