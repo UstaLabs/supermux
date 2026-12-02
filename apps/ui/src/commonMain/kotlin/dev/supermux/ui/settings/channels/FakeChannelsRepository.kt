@@ -139,6 +139,7 @@ class FakeChannelsRepository(
                 who = rules.third.wire,
                 summary_at = if (rules.first == RoomLooks.Schedule) listOf("18:00") else emptyList(),
                 people_count = n.people_count ?: chat?.people_count,
+                self_chat = n.is_self == true,
             )
         })
     }
@@ -151,6 +152,7 @@ class FakeChannelsRepository(
                 summary_at = patch.summary_at ?: r.summary_at,
                 may = patch.may ?: r.may,
                 who = patch.who ?: r.who,
+                self_chat = patch.self_chat ?: r.self_chat,
                 trigger_word = when (patch.trigger_word) {
                     null -> r.trigger_word
                     "" -> null
@@ -302,6 +304,7 @@ class FakeChannelsRepository(
         private fun patchText(p: RoomPatch) = listOfNotNull(
             p.agent?.let { "agent=$it" }, p.looks?.let { "looks=$it" }, p.summary_at?.let { "at=${it.joinToString(",")}" },
             p.may?.let { "may=$it" }, p.who?.let { "who=$it" }, p.trigger_word?.let { "word=$it" },
+            p.self_chat?.let { "self=$it" },
         ).joinToString(" ")
     }
 }

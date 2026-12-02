@@ -692,7 +692,7 @@ private fun RoomsStep(
             if (n > 0) localizedPlural(Plurals.ch_pick_add, n, n) else localized(Str.ch_pick_finish_none),
             {
                 val byRef = chats.associateBy { it.chat_ref }
-                onFinish(st.picked.map { (ref, agent) -> NewRoom(ref, agent, byRef[ref]?.name?.let(::roomNameFor), byRef[ref]?.kind, byRef[ref]?.people_count) })
+                onFinish(st.picked.map { (ref, agent) -> NewRoom(ref, agent, byRef[ref]?.name?.let(::roomNameFor), byRef[ref]?.kind, byRef[ref]?.people_count, is_self = byRef[ref]?.isSelfChat()?.takeIf { it }) })
             },
             Modifier.testTag("channels_add_done"),
             enabled = !st.busy,

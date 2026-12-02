@@ -239,6 +239,8 @@ data class ChannelRoom(
     val agent_name: String? = null,
     /** The connector's chat id: the broker's own; the app never shows it. */
     val chat_ref: String? = null,
+    /** The account's own chat with itself ("Message yourself"): what the owner writes there goes to the Agent. */
+    val self_chat: Boolean = false,
 ) {
     val kindOf: RoomKind? get() = RoomKind.of(kind)
     val looksOf: RoomLooks? get() = RoomLooks.of(looks)
@@ -355,6 +357,8 @@ data class NewRoom(
     val kind: String? = null,
     val people_count: Int? = null,
     val account_id: String? = null,
+    /** The picked chat is the account's own ("Message yourself"). */
+    val is_self: Boolean? = null,
 )
 
 /** PATCH /channels/rooms/<id>: only what changes (a null field is left out; trigger_word "" = back to the default). */
@@ -368,6 +372,8 @@ data class RoomPatch(
     val who: String? = null,
     val people: List<String>? = null,
     val trigger_word: String? = null,
+    /** Mark (or unmark) the room as the account's own chat. */
+    val self_chat: Boolean? = null,
 )
 
 /** PATCH /channels/accounts/<id>: only what changes. */

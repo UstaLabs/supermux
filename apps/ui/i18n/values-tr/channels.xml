@@ -99,6 +99,10 @@
     <string name="ch_mention_telegram">%1$s anıldığında, bota yanıt verildiğinde ya da bir /komut@bot ile uyanır.</string>
     <string name="ch_mention_email">Kendi adresine (siz+%1$s@…) Kime ya da Bilgi alanında gelen postayla ya da yazdığı bir yazışmaya gelen yanıtla uyanır.</string>
     <string name="ch_mention_other">Anıldığında ya da yanıt aldığında uyanır.</string>
+    <string name="ch_self_every_desc">Buraya yazdığınız her mesaj %1$s adlı Ajana gider.</string>
+    <string name="ch_self_mention">Kendi mesajına verilen bir yanıtla ya da mesajın başındaki tetik kelimesiyle (“%1$s”) uyanır.</string>
+    <string name="ch_self_mark_text">Bu, numaranın kendi sohbeti (Kendine mesaj). Buraya yazdıklarınız %1$s adlı Ajana ulaşsın diye işaretleyin.</string>
+    <string name="ch_self_mark">İşaretle</string>
     <string name="ch_trigger">Tetik kelimesi</string>
     <string name="ch_trigger_where">mesajın başında, büyük küçük harf fark etmez</string>
     <string name="ch_trigger_edit">Değiştir</string>

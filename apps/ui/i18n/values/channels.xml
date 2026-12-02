@@ -105,6 +105,10 @@
     <string name="ch_mention_telegram">Wakes on %1$s, a reply to the bot, or a /command@bot.</string>
     <string name="ch_mention_email">Wakes on mail to its own address (you+%1$s@…) in To or Cc, or a reply in a thread it wrote in.</string>
     <string name="ch_mention_other">Wakes on a mention or a reply.</string>
+    <string name="ch_self_every_desc">Every message you write here goes to %1$s.</string>
+    <string name="ch_self_mention">Wakes on a reply to its message or its trigger word (“%1$s”) at the start of a message.</string>
+    <string name="ch_self_mark_text">This is the number’s own chat (Message yourself). Mark it so what you write here reaches %1$s.</string>
+    <string name="ch_self_mark">Mark it</string>
     <string name="ch_trigger">Trigger word</string>
     <string name="ch_trigger_where">at the start of a message, any case</string>
     <string name="ch_trigger_edit">Change</string>
