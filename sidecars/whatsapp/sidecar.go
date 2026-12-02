@@ -80,6 +80,8 @@ type account struct {
 	recent        map[string]seen    // others' recent messages: quote / react / receipt targets
 	order         []string
 	groupNames    map[types.JID]string
+	ownIdentity   bool                 // the owner's own number: no chat list on disk (see recentchats.go)
+	memRecent     map[string]recentRow // the chat list for an own-identity account, this run only
 	groupsAt      time.Time         // when groups was fetched; the picker polls, WhatsApp is asked at most once a minute
 	groups        []*types.GroupInfo
 }
@@ -152,9 +154,11 @@ func (s *sidecar) open(ctx context.Context, p *Params) (any, error) {
 	}
 	s.openMu.Lock()
 	defer s.openMu.Unlock()
+	own := p.OwnIdentity == nil || *p.OwnIdentity
 	s.mu.Lock()
 	if a, ok := s.accounts[p.Account]; ok {
 		s.mu.Unlock()
+		a.setOwnIdentity(own) // the owner may have changed "Mine / A spare" since
 		res := map[string]any{"linked": a.linked()}
 		if a.linked() {
 			res["device_jid"] = a.dev.ID.String()
@@ -174,7 +178,7 @@ func (s *sidecar) open(ctx context.Context, p *Params) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	a := &account{s: s, id: p.Account, store: filepath.Clean(p.Store), st: st, status: "connecting"}
+	a := &account{s: s, id: p.Account, store: filepath.Clean(p.Store), st: st, status: "connecting", ownIdentity: own}
 	a.reset()
 	a.attach(dev)
 	s.mu.Lock()
@@ -182,6 +186,9 @@ func (s *sidecar) open(ctx context.Context, p *Params) (any, error) {
 	s.mu.Unlock()
 	if !a.linked() {
 		return map[string]any{"linked": false}, nil
+	}
+	if own {
+		a.st.recent.forget(dev.ID.String()) // a list kept while it was "A spare" does not outlive becoming "Mine"
 	}
 	a.mu.Lock()
 	a.wanted = true
@@ -281,6 +288,7 @@ func (s *sidecar) close(ctx context.Context, p *Params) (any, error) {
 // ---- the account ----------------------------------------------------------------------------------------------
 
 func (a *account) reset() {
+	a.memRecent = map[string]recentRow{}
 	a.sent = map[string]sentMsg{}
 	a.recent = map[string]seen{}
 	a.order = nil
@@ -420,7 +428,7 @@ func (a *account) onEvent(evt any) {
 			return
 		}
 		if hn := v.Message.GetProtocolMessage().GetHistorySyncNotification(); hn != nil {
-			if v.Info.IsFromMe && wantedHistory(hn.GetSyncType()) {
+			if v.Info.IsFromMe && wantedHistory(hn.GetSyncType()) && !a.isOwn() {
 				go a.takeHistory(hn)
 			}
 			return
@@ -839,7 +847,7 @@ func (s *sidecar) chats(ctx context.Context, p *Params) (any, error) {
 	}
 	_, dev := a.client()
 	device := dev.ID.String()
-	recent, err := a.st.recent.list(device)
+	recent, err := a.recentList(device)
 	if err != nil {
 		return nil, fail(ErrService, "could not read the chat list: "+err.Error())
 	}
@@ -1294,7 +1302,62 @@ func (a *account) touchChat(m *EvMessage) {
 	case !m.Message.Sender.IsSelf:
 		name = m.Message.Sender.Name
 	}
+	if a.isOwn() {
+		a.mu.Lock()
+		r := a.memRecent[m.Chat.Ref]
+		r.chat = m.Chat.Ref
+		if name != "" {
+			r.name = name
+		}
+		if at.Unix() > r.at {
+			r.at = at.Unix()
+		}
+		a.memRecent[m.Chat.Ref] = r
+		if len(a.memRecent) > recentChatsListed*2 {
+			oldest := ""
+			for k, v := range a.memRecent {
+				if oldest == "" || v.at < a.memRecent[oldest].at {
+					oldest = k
+				}
+			}
+			delete(a.memRecent, oldest)
+		}
+		a.mu.Unlock()
+		return
+	}
 	a.st.recent.touch(a.deviceKey(), m.Chat.Ref, name, at)
+}
+
+func (a *account) isOwn() bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.ownIdentity
+}
+
+// setOwnIdentity follows the owner's "Mine / A spare" choice. Becoming "Mine" removes the chat list from disk.
+func (a *account) setOwnIdentity(own bool) {
+	a.mu.Lock()
+	was := a.ownIdentity
+	a.ownIdentity = own
+	a.mu.Unlock()
+	if own && !was {
+		a.st.recent.forget(a.deviceKey())
+	}
+}
+
+// recentList is the picker's chat list: on disk for a spare number, this run's memory for the owner's own.
+func (a *account) recentList(device string) ([]recentRow, error) {
+	if !a.isOwn() {
+		return a.st.recent.list(device)
+	}
+	a.mu.Lock()
+	out := make([]recentRow, 0, len(a.memRecent))
+	for _, r := range a.memRecent {
+		out = append(out, r)
+	}
+	a.mu.Unlock()
+	sort.Slice(out, func(i, k int) bool { return out[i].at > out[k].at })
+	return out, nil
 }
 
 // takeHistory downloads a chat-list history blob and keeps only the chat list from it (chatsFromHistory).

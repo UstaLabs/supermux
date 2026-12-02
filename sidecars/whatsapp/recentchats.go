@@ -8,6 +8,10 @@ package main
 // active, and for a one-to-one chat the push name that person chose for themselves. Message content, contact-book
 // names and everything else in the blob are dropped unread. After that, every message seen keeps the list current
 // (id, push name, time; never its content). The list lives in this account's own session store, next to the keys.
+//
+// That is for a SPARE number, which is the Agent's own identity. On the owner's OWN number ("Mine") a list of who
+// writes to him, kept with no room picked, would break "nothing outside a room is read": there the link-time history
+// is not downloaded at all and the list is this run's memory only (sidecar.go, account.recentList).
 
 import (
 	"context"

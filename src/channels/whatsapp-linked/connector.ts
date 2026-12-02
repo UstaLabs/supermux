@@ -221,7 +221,7 @@ export class WhatsAppConnector implements Connector {
       if (a && !this.available) this.emit({ type: "status", account, status: "error", detail: `engine_unavailable: ${this.unavailableReason}` })
       return
     }
-    const r = await this.proc.request("open", { account, store: a.store, device_jid: a.deviceJid })
+    const r = await this.proc.request("open", { account, store: a.store, device_jid: a.deviceJid, own_identity: ownIdentity(a.acc) } as any)
     if (!r.ok) {
       const status = r.error.code === "logged_out" ? "logged_out" : "error"
       this.emit({ type: "status", account, status, detail: r.error.message })
@@ -274,6 +274,13 @@ export class WhatsAppConnector implements Connector {
     if (r.ok) return { ok: true, value: r.result }
     return { ok: false, code: r.error.code, message: r.error.message, ...(r.error.retry_after_sec ? { retry_after_sec: r.error.retry_after_sec } : {}) }
   }
+}
+
+/** "Mine" or "A spare": the owner's own number keeps no chat list on disk (sidecar recentchats.go). Core passes the
+ * account's own_identity on ConnectorAccount (or in config); unknown counts as the owner's own, the private side. */
+export function ownIdentity(acc: ConnectorAccount): boolean {
+  const v = (acc as { own_identity?: unknown }).own_identity ?? acc.config.own_identity
+  return v !== false
 }
 
 /** The sidecar gets a minimal environment: what Go needs to find certificates, temp space and a proxy. */

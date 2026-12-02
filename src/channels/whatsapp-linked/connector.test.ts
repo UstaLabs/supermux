@@ -106,6 +106,16 @@ describe.skipIf(process.platform === "win32")("WhatsAppConnector over a fake sid
   })
 })
 
+describe("Mine or a spare", () => {
+  test("unknown counts as the owner's own number; a spare must be said", () => {
+    const { ownIdentity } = require("./connector") as typeof import("./connector")
+    const base = { id: "a", how: "linked_number" as const, secrets: {}, data_dir: "/x" }
+    expect(ownIdentity({ ...base, config: {} })).toBe(true)
+    expect(ownIdentity({ ...base, config: { own_identity: false } })).toBe(false)
+    expect(ownIdentity({ ...base, own_identity: false, config: {} } as any)).toBe(false)
+  })
+})
+
 describe("WhatsAppConnector without a sidecar", () => {
   test("reports itself unavailable and fails calls honestly", async () => {
     const c = new WhatsAppConnector({ stateDir: tmpdir(), binary: { ok: false, reason: "not in this build" } })

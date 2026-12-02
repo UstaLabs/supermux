@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"path/filepath"
@@ -10,6 +11,8 @@ import (
 	"go.mau.fi/whatsmeow/proto/waE2E"
 	"go.mau.fi/whatsmeow/proto/waHistorySync"
 	"go.mau.fi/whatsmeow/proto/waWeb"
+	"go.mau.fi/whatsmeow/types"
+	waLog "go.mau.fi/whatsmeow/util/log"
 )
 
 func testRecent(t *testing.T) *recentChats {
@@ -100,5 +103,41 @@ func TestOnlyChatListSyncTypesAreDownloaded(t *testing.T) {
 	}
 	if !wantedHistory(waE2E.HistorySyncType_RECENT_CONVERSATIONS_ON_DEMAND) || !wantedHistory(waE2E.HistorySyncType_INITIAL_BOOTSTRAP) {
 		t.Fatal("the chat list must be")
+	}
+}
+
+// The privacy rule (Core, 2 Dec): on the owner's OWN number nothing about who writes to him is kept on disk.
+func TestOwnNumberKeepsNoChatListOnDisk(t *testing.T) {
+	ctx := context.Background()
+	st, err := newSidecar(ctx, newWire(&bytes.Buffer{}), waLog.Noop).openStore(ctx, filepath.Join(t.TempDir(), "s.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := newSidecar(ctx, newWire(&bytes.Buffer{}), waLog.Noop)
+	dev := st.c.NewDevice()
+	jid := types.NewADJID(ownPN.User, 0, 7)
+	dev.ID = &jid
+	a := &account{s: s, id: "a_1", st: st, ownIdentity: true}
+	a.reset()
+	a.attach(dev)
+	msg := func(at int64) *EvMessage {
+		return &EvMessage{Chat: EvChat{Ref: otherPN.String(), Kind: "direct"}, Message: EvMessageBody{At: time.Unix(at, 0).UTC().Format(time.RFC3339Nano), Sender: EvSender{Name: "Ayşe"}}}
+	}
+	a.touchChat(msg(100))
+	if rows, _ := st.recent.list(jid.String()); len(rows) != 0 {
+		t.Fatalf("own number: %d rows on disk", len(rows))
+	}
+	if rows, _ := a.recentList(jid.String()); len(rows) != 1 || rows[0].name != "Ayşe" {
+		t.Fatalf("own number: the picker still lists this run's chats, got %+v", rows)
+	}
+	// a spare keeps it on disk; turning it into "Mine" removes it
+	a.setOwnIdentity(false)
+	a.touchChat(msg(200))
+	if rows, _ := st.recent.list(jid.String()); len(rows) != 1 {
+		t.Fatal("spare number: the chat list is kept")
+	}
+	a.setOwnIdentity(true)
+	if rows, _ := st.recent.list(jid.String()); len(rows) != 0 {
+		t.Fatal("becoming 'Mine' must remove the stored list")
 	}
 }

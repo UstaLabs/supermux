@@ -31,10 +31,16 @@ not json
 {"id":"7","op":"open","params":{"account":"a_adopt","store":"` + store + `","device_jid":"auto"}}
 `)
 	s.serve(ctx, in)
-	time.Sleep(300 * time.Millisecond) // handlers run on goroutines
-	w.mu.Lock()
-	lines := strings.Split(strings.TrimSpace(out.String()), "\n")
-	w.mu.Unlock()
+	// handlers run on goroutines and opening a store takes a while (much longer under -race): wait for all 7
+	var lines []string
+	for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
+		w.mu.Lock()
+		lines = strings.Split(strings.TrimSpace(out.String()), "\n")
+		w.mu.Unlock()
+		if len(lines) >= 7 {
+			break
+		}
+	}
 	got := map[string]Reply{}
 	for _, l := range lines {
 		var r Reply
