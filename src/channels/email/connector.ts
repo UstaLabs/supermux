@@ -23,7 +23,8 @@
  * It cannot edit, delete or react: those return `unsupported`.
  */
 
-import { mkdirSync, rmSync, writeFileSync } from "node:fs"
+import { rmSync } from "node:fs"
+import { files } from "@supermux/platform"
 import { createHash } from "node:crypto"
 import { join } from "node:path"
 import type {
@@ -117,7 +118,7 @@ export class EmailConnector implements Connector {
     }
     if (cur) await this.closeAccount(acc.id)
 
-    mkdirSync(acc.data_dir, { recursive: true, mode: 0o700 })
+    files.mkdirPrivate(acc.data_dir)
     const store = new EmailStore(join(acc.data_dir, "email.db"))
     store.prune()
     const entry: Open = {
@@ -296,11 +297,11 @@ export class EmailConnector implements Connector {
       })
       if (!got) return fail("not_found", "That mail or attachment is no longer in the mailbox.")
       const dir = join(entry.acc.data_dir, "files")
-      mkdirSync(dir, { recursive: true, mode: 0o700 })
+      files.mkdirPrivate(dir)
       const hash = createHash("sha256").update(ref).digest("hex").slice(0, 16)
       const safe = (got.name ?? "attachment").replace(/[^\w.\- ]+/g, "_").slice(0, 80) || "attachment"
       const path = join(dir, `${hash}-${safe}`)
-      writeFileSync(path, got.bytes, { mode: 0o600 })
+      files.writePrivate(path, got.bytes)
       return { ok: true, value: { path, mime: got.mime, ...(got.name ? { name: got.name } : {}) } }
     } catch (err) {
       return failFromImap(err)
