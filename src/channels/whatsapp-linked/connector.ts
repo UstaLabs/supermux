@@ -88,13 +88,16 @@ export class WhatsAppConnector implements Connector {
   private bin: SidecarBinary
   private downReason: string | null = null
   private building: Promise<void> | null = null
+  /** A source checkout's engine build, started by the first account that needs it — never by boot alone: a broker
+   * with no WhatsApp account (every throwaway test broker) must not spend minutes of CPU building it. */
+  private pendingBuild: SidecarBuild | null = null
 
   constructor(private opts: WhatsAppConnectorOpts) {
     this.bin = opts.binary ?? resolveSidecarBinary(opts.stateDir)
   }
 
   /** false when this broker cannot run WhatsApp (no sidecar in this build, or it will not start). */
-  get available(): boolean { return this.bin.ok && this.downReason === null }
+  get available(): boolean { return (this.bin.ok || this.pendingBuild !== null) && this.downReason === null }
   get unavailableReason(): string | null {
     if (this.building) return "WhatsApp is getting ready (building its engine on first use, a few minutes)"
     return this.downReason ?? (this.bin.ok ? null : this.bin.reason)
@@ -113,14 +116,23 @@ export class WhatsAppConnector implements Connector {
   async start(): Promise<void> {
     if (!this.bin.ok) {
       if (this.bin.buildable && this.opts.build) {
-        // a source checkout: build the engine in the background (minutes on first use); accounts wait as "connecting"
-        this.building = this.buildThenStart(this.opts.build)
+        // a source checkout: the engine is built in the background when the first account opens (minutes); accounts
+        // wait as "connecting" meanwhile. Nothing is built for a broker that has no WhatsApp account.
+        this.pendingBuild = this.opts.build
+        if (this.accounts.size) this.startPendingBuild() // accounts opened before start: build now
         return
       }
       log.warn(`WhatsApp (linked number) unavailable: ${this.bin.reason}`)
       return
     }
     await this.startSidecar()
+  }
+
+  private startPendingBuild(): void {
+    if (!this.pendingBuild || this.building) return
+    const build = this.pendingBuild
+    this.pendingBuild = null
+    this.building = this.buildThenStart(build)
   }
 
   /** Resolves when a background engine build (source checkouts) has finished and the sidecar started, or failed. */
@@ -186,6 +198,7 @@ export class WhatsAppConnector implements Connector {
     const store = cfgStore || join(acc.data_dir, "session.db")
     const deviceJid = typeof acc.config.device_jid === "string" && acc.config.device_jid ? acc.config.device_jid : "auto"
     this.accounts.set(acc.id, { acc, store, deviceJid })
+    this.startPendingBuild()
     await this.openInSidecar(acc.id)
   }
 

@@ -115,9 +115,10 @@ describe.skipIf(process.platform === "win32")("a source checkout builds the engi
     const state = mkdtempSync(join(tmpdir(), "wa-build-"))
     let finish!: () => void
     const built = new Promise<void>((r) => { finish = r })
+    let builds = 0
     const c = new WhatsAppConnector({
       stateDir: state, binary: { ok: false, reason: "not built yet", buildable: true },
-      build: async () => { await built; return { ok: true } },
+      build: async () => { builds++; await built; return { ok: true } },
       resolve: () => ({ ok: true, path: fakeBinary(), manifest: null }),
       backoff: [50],
     })
@@ -125,9 +126,14 @@ describe.skipIf(process.platform === "win32")("a source checkout builds the engi
     const events: ConnectorEvent[] = []
     c.on("event", (e) => events.push(e))
     await c.start()
+    // Boot alone builds nothing (a broker with no WhatsApp account, e.g. every test broker, must not spend minutes of
+    // CPU on it); WhatsApp still offers itself, and the first account starts the build.
+    expect(builds).toBe(0)
+    expect(c.available).toBe(true)
+    await c.openAccount(acc("a_linked", state, { store: join(state, "linked.db") }))
+    expect(builds).toBe(1)
     expect(c.available).toBe(false)
     expect(c.unavailableReason).toMatch(/getting ready/)
-    await c.openAccount(acc("a_linked", state, { store: join(state, "linked.db") }))
     expect(events.at(-1)).toMatchObject({ type: "status", account: "a_linked", status: "connecting" })
     expect(await c.send({ account: "a_linked", chat: "x", text: "hi" })).toMatchObject({ ok: false, code: "service_error", message: expect.stringMatching(/getting ready/) })
     finish()
