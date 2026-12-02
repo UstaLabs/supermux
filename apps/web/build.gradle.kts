@@ -340,7 +340,12 @@ val distDir = layout.buildDirectory.dir("dist/wasmJs/productionExecutable")
 // journeys pass): Settings › Providers › Import sessions (the page, its agent switch, folder groups and checkboxes), the
 // importable/import DTOs and their serializers, the wizard's and the launcher's entry links, ~25 strings × 2. Waste check:
 // all of it is UI the web shows; nothing native-only.
-val maxGzipBytes = 9274L * 1024
+// 2026-12-02 (#182 + #183 Channels, Channels App Agent Side): +92 KiB, measured 9365 KiB on CI-only run 46780024744
+// (mux/channels-app-agent-side, which carries #182's Settings ▸ Channels too): Settings ▸ Channels (accounts, rooms,
+// the add flow, requests) and the Agent side (room cards in an Agent's chat, Agent details, the room view in four
+// service skins, the owner's composer), their DTOs and broker calls, ~380 strings × 2. Waste check: the fake
+// repositories and the prototype's seed data are test/preview-only and dropped; everything else is UI the web shows.
+val maxGzipBytes = 9366L * 1024
 
 // THE NATIVE EDITOR'S SYNTAX MODULE IS OUTSIDE THAT CEILING, with a ceiling of its own (M5).
 // `supermux-syntax.wasm` is 7.45 MB raw / 2.69 MB gzipped (editor-syntax/native/README.md): counted
