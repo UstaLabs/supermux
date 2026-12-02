@@ -297,6 +297,15 @@ fun main() {
                     }
                 }
 
+                // #79: a tapped notification about a place (a stranger's request no Agent has yet) opens that place in
+                // this tab; a cold tab gets there through its URL instead.
+                val pendingOpen by WebAppState.pendingPushOpen.collectAsState()
+                LaunchedEffect(pendingOpen) {
+                    val open = pendingOpen ?: return@LaunchedEffect
+                    WebAppState.consumePendingPushOpen()
+                    dev.supermux.ui.push.pushOpenPlace(open)?.let { ui.openSettings(it.section, it.sub) }
+                }
+
                 // A tapped notification carries the chat id (`sw.js` posts `{type:"navigate",
                 // to:"/s/<id>"}`, which [WebAppState] turns into this flow). Resolve the owning
                 // workspace and activate that chat view without PATCHing the layout; an old broker

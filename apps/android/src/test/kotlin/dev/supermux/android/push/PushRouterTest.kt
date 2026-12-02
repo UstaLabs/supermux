@@ -116,4 +116,13 @@ class PushRouterTest {
         )!!
         assertNull(question.prompt)
     }
+
+    @Test
+    fun parseNotification_readsTheRouteATapOpens() {
+        val n = PushRouter.parseNotification(
+            "{\"session\":\"Channels\",\"text\":\"Ahmet wants to talk on WhatsApp · Spare\",\"ts\":\"x\",\"open\":\"/settings/channels/request:q_1\"}",
+        )
+        assertEquals("/settings/channels/request:q_1", n?.open)
+        assertNull(n?.sessionId)
+    }
 }

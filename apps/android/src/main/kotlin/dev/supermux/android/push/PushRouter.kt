@@ -67,6 +67,8 @@ object PushRouter {
         val prompt: Prompt? = null,
         /** #117: the applet that sent it (supermux.notify); its widgets are refreshed. */
         val applet: String? = null,
+        /** #79: an app route the tap opens (a stranger's request no Agent has yet), for a notification not about a chat. */
+        val open: String? = null,
     )
 
     /** One answer a notification action sends. */
@@ -105,6 +107,7 @@ object PushRouter {
             hostId = obj["hostId"]?.jsonPrimitive?.contentOrNull,
             prompt = parsePrompt(obj["request"] as? JsonObject),
             applet = obj["applet"]?.jsonPrimitive?.contentOrNull,
+            open = obj["open"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() },
         )
     }
 

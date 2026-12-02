@@ -124,6 +124,7 @@ fun ChannelsSettings(
     val go: (ChannelsPlace) -> Unit = { onOpen(it.sub()) }
     when (val place = ChannelsPlace.of(sub) ?: ChannelsPlace.Home) {
         ChannelsPlace.Home -> ChannelsListPage(repo, go, modifier, anchor, onAnchorShown, onOpenAgent)
+        is ChannelsPlace.Request -> ChannelsListPage(repo, go, modifier, anchor, onAnchorShown, onOpenAgent, openRequest = place.requestId)
         is ChannelsPlace.Account -> AccountPage(repo, place.accountId, go, onBack, modifier)
         is ChannelsPlace.Room -> RoomPage(repo, place.accountId, place.roomId, go, onBack, modifier)
         ChannelsPlace.Add -> AddFlowPage(repo, AddStart.New, go, onBack, modifier)
@@ -337,6 +338,8 @@ private fun ChannelsListPage(
     anchor: String?,
     onAnchorShown: () -> Unit,
     onOpenAgent: ((String) -> Unit)?,
+    /** A request to open at its Agent picker (a notification's "Let them in"). */
+    openRequest: String? = null,
 ) {
     KitPage(
         localizedSettingsTitle(SettingsPlace(SettingsSection.Channels)),
@@ -347,17 +350,30 @@ private fun ChannelsListPage(
         onAnchorShown = onAnchorShown,
         tag = "channels_settings_screen",
     ) {
-        WithSnapshot(repo) { snap -> ChannelsList(repo, snap, go, onOpenAgent) }
+        WithSnapshot(repo) { snap -> ChannelsList(repo, snap, go, onOpenAgent, openRequest) }
     }
 }
 
 @Composable
-private fun ChannelsList(repo: ChannelsRepository, snap: ChannelsSnapshot, go: (ChannelsPlace) -> Unit, onOpenAgent: ((String) -> Unit)?) {
+private fun ChannelsList(
+    repo: ChannelsRepository,
+    snap: ChannelsSnapshot,
+    go: (ChannelsPlace) -> Unit,
+    onOpenAgent: ((String) -> Unit)?,
+    openRequest: String? = null,
+) {
     val c = kitColors()
     val dir = rememberAgentDirectory(repo)
     val w = rememberWriter()
     // What the owner decided while the page was open: the request turns into one quiet line (the prototype's rq-done).
     val decided = remember { mutableStateOf(listOf<DecidedRequest>()) }
+    // The request whose Agent picker is open: one that names no Agent belongs to none until the owner picks.
+    var picking by remember(openRequest) { mutableStateOf(openRequest?.takeIf { id -> snap.waitingRequests().any { it.id == id } }) }
+    fun letIn(q: dev.supermux.proto.ChannelRequest, agent: String?, landing: RequestLanding) {
+        w.run({ repo.approve(q.id, agent) }) {
+            decided.value = decided.value + DecidedRequest(q.id, q.sender.name, true, landing)
+        }
+    }
 
     Spacer(Modifier.height(0.dp))
     if (snap.accounts.isEmpty()) {
@@ -368,9 +384,7 @@ private fun ChannelsList(repo: ChannelsRepository, snap: ChannelsSnapshot, go: (
         RequestCard(
             snap, q, dir, compact = false,
             onLetIn = { landing ->
-                w.run({ repo.approve(q.id) }) {
-                    decided.value = decided.value + DecidedRequest(q.id, q.sender.name, true, landing)
-                }
+                if (landing == RequestLanding.Nowhere) picking = q.id else letIn(q, null, landing)
             },
             onIgnore = {
                 w.run({ repo.ignore(q.id) }) { decided.value = decided.value + DecidedRequest(q.id, q.sender.name, false, null) }
@@ -380,6 +394,12 @@ private fun ChannelsList(repo: ChannelsRepository, snap: ChannelsSnapshot, go: (
     }
     for (d in decided.value) {
         DecidedLine(d, dir, onOpenAgent, Modifier.padding(bottom = 12.dp))
+    }
+    snap.waitingRequests().firstOrNull { it.id == picking }?.let { q ->
+        AgentPickSheet(q.sender.name, dir, onDismiss = { picking = null }) { agent ->
+            picking = null
+            letIn(q, agent, RequestLanding.NewDirect(agent))
+        }
     }
     for (a in snap.accounts) {
         AccountCard(a, snap.roomsOf(a.id), dir, onOpen = { go(ChannelsPlace.Account(a.id)) }, onRoom = { go(ChannelsPlace.Room(a.id, it.id)) })
@@ -995,4 +1015,39 @@ internal fun Modifier.dashedBorder(color: Color, corner: Dp): Modifier = drawBeh
         cornerRadius = CornerRadius(corner.toPx()),
         style = Stroke(width = 1.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 3.dp.toPx()))),
     )
+}
+
+/** "Let them in" on a request that names no Agent: the owner picks who answers them, then they are let in. */
+@Composable
+private fun AgentPickSheet(who: String, dir: AgentDirectory, onDismiss: () -> Unit, onPick: (String) -> Unit) {
+    val c = kitColors()
+    KitSheet(
+        localized(Str.ch_req_pick_title, who),
+        onDismiss = onDismiss,
+        description = localized(Str.ch_req_pick_text),
+        tag = "channels_request_pick_sheet",
+        buttons = { KitGhostButton(localized(Str.ch_cancel), onDismiss) },
+    ) {
+        if (dir.agents.isEmpty()) {
+            KitNote(localized(Str.ch_no_agents))
+            return@KitSheet
+        }
+        BoxedList(Modifier.padding(top = 12.dp)) {
+            dir.agents.forEachIndexed { i, s ->
+                if (i > 0) Hairline()
+                Row(
+                    Modifier.fillMaxWidth().rowClick({ onPick(s.id) }).padding(horizontal = 12.dp, vertical = 9.dp)
+                        .testTag("channels_request_pick_${s.id}"),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    AgentFace(dir, s.id, 24)
+                    Column(Modifier.weight(1f)) {
+                        Text(s.name, fontSize = 13.5.sp, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        s.userStatus?.takeIf { it.isNotBlank() }?.let { Text(it, fontSize = 11.5.sp, color = c.dim, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                    }
+                }
+            }
+        }
+    }
 }

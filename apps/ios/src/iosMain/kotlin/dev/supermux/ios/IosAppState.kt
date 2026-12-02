@@ -85,6 +85,23 @@ object IosAppState {
         _pendingPushSessionId.value = null
     }
 
+    private val _pendingPushOpen = MutableStateFlow<String?>(null)
+
+    /**
+     * #79: the app route a tapped notification opens when it is about a place, not a chat (a stranger's request no
+     * Agent has yet: Settings ▸ Channels at that request's Agent picker). State, like [pendingPushSessionId], because
+     * the tap can be what launches the app.
+     */
+    val pendingPushOpen: StateFlow<String?> = _pendingPushOpen.asStateFlow()
+
+    fun setPendingPushOpen(route: String?) {
+        _pendingPushOpen.value = route
+    }
+
+    fun consumePendingPushOpen() {
+        _pendingPushOpen.value = null
+    }
+
     private val _pendingPairLink = MutableStateFlow<String?>(null)
 
     /**

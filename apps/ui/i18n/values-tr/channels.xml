@@ -250,6 +250,10 @@
     <string name="ch_req_lands_room">%1$s odasına katılır, Ajan: %2$s · %3$s</string>
     <string name="ch_req_lands_new">Ajan %1$s ile yeni bir birebir oda alır · her mesajda · önce sorar</string>
     <string name="ch_req_lands_none">Bu hesapta henüz hiçbir Ajanın odası yok; içeri almak, bir Ajana verebileceğiniz bir oda oluşturur.</string>
+    <string name="ch_req_lands_pick">Henüz hiçbir Ajanın değil: içeri alırken kimin yanıt vereceğini siz seçersiniz.</string>
+    <string name="ch_req_note_unpicked">Bunu yalnızca siz görürsünüz. Hiçbir Ajan mesajlarını okumadı.</string>
+    <string name="ch_req_pick_title">%1$s kişisine kim yanıt versin?</string>
+    <string name="ch_req_pick_text">Seçtiğiniz Ajanla birebir bir oda alırlar · her mesajda · önce sorar.</string>
     <string name="ch_req_let_in">İçeri al</string>
     <string name="ch_req_let_in_to">İçeri al → %1$s</string>
     <string name="ch_req_ignore">Yok say</string>

@@ -112,7 +112,7 @@ internal fun RequestCard(
                 when (landing) {
                     is RequestLanding.InRoom -> localized(Str.ch_req_lands_room, landing.room.name, dir.name(landing.room.agent), landing.room.summaryLine())
                     is RequestLanding.NewDirect -> localized(Str.ch_req_lands_new, dir.name(landing.agent))
-                    RequestLanding.Nowhere -> localized(Str.ch_req_lands_none)
+                    RequestLanding.Nowhere -> localized(Str.ch_req_lands_pick)
                 },
                 fontSize = 12.sp, color = c.text,
             )
@@ -134,7 +134,7 @@ internal fun RequestCard(
         if (!compact) {
             Row(inset.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                 Icon(KitGlyphs.Lock, contentDescription = null, tint = c.dim, modifier = Modifier.size(11.dp))
-                Text(localized(Str.ch_req_note, agentName ?: localized(Str.ch_req_note_none)), fontSize = 11.sp, color = c.dim)
+                Text(if (agentName != null) localized(Str.ch_req_note, agentName) else localized(Str.ch_req_note_unpicked), fontSize = 11.sp, color = c.dim)
             }
         }
     }

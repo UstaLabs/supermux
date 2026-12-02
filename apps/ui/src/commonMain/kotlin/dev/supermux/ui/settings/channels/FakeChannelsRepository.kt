@@ -164,10 +164,17 @@ class FakeChannelsRepository(
 
     override suspend fun removeRoom(id: String) = write("removeRoom $id") { s -> s.copy(rooms = s.rooms.filter { it.id != id }) }
 
-    override suspend fun approve(requestId: String) = write("approve $requestId") { s ->
-        val q = s.requests.first { it.id == requestId }
+    override suspend fun approve(requestId: String, agent: String?): ChannelsResult<Unit> {
+        val q = snapshot.requests.firstOrNull { it.id == requestId } ?: return ChannelsResult.Failed("no such request", 404)
+        // As the broker: a request that names no Agent needs one picked.
+        if (q.lands?.room_id == null && q.lands?.agent.isNullOrBlank() && agent == null) return ChannelsResult.Failed("Pick the Agent who answers them.", 400)
+        return approveWith(q, agent)
+    }
+
+    private fun approveWith(q: ChannelRequest, agent: String?) = write("approve ${q.id}${agent?.let { " agent=$it" } ?: ""}") { s ->
+        val requestId = q.id
         var rooms = s.rooms
-        val newWith = q.lands?.takeIf { it.room_id == null }?.agent
+        val newWith = agent ?: q.lands?.takeIf { it.room_id == null }?.agent?.takeIf { it.isNotBlank() }
         if (newWith != null) {
             rooms = rooms + ChannelRoom(
                 id = "r_${seq++}", account_id = q.account_id, name = q.sender.name, kind = "direct", agent = newWith,

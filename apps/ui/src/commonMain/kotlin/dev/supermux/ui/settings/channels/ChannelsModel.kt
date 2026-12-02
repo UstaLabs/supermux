@@ -26,6 +26,8 @@ sealed interface ChannelsPlace {
     data object Add : ChannelsPlace
     data class Account(val accountId: String) : ChannelsPlace
     data class Room(val accountId: String, val roomId: String) : ChannelsPlace
+    /** The list with a stranger's request open at its Agent picker (a notification's "Let them in"). */
+    data class Request(val requestId: String) : ChannelsPlace
     /** "Add a room" on an account: the add flow at its last step. */
     data class PickMore(val accountId: String) : ChannelsPlace
     /** "Link again" on an account that was logged out: the add flow at its connect step, for that account. */
@@ -39,6 +41,7 @@ sealed interface ChannelsPlace {
         is Room -> "room:$accountId:$roomId"
         is PickMore -> "add:$accountId"
         is Relink -> "relink:$accountId"
+        is Request -> "request:$requestId"
     }
 
     /** The place Back goes to: a room → its account, the picker → its account, an account or the add flow → the list. */
@@ -48,6 +51,7 @@ sealed interface ChannelsPlace {
         is Room -> Account(accountId)
         is PickMore -> Account(accountId)
         is Relink -> Account(accountId)
+        is Request -> Home
     }
 
     companion object {
@@ -63,6 +67,7 @@ sealed interface ChannelsPlace {
                 parts.size == 2 && parts[0] == "account" -> Account(parts[1])
                 parts.size == 2 && parts[0] == "add" -> PickMore(parts[1])
                 parts.size == 2 && parts[0] == "relink" -> Relink(parts[1])
+                parts.size == 2 && parts[0] == "request" -> Request(parts[1])
                 parts.size == 3 && parts[0] == "room" -> Room(parts[1], parts[2])
                 else -> null
             }
@@ -121,11 +126,10 @@ sealed interface RequestLanding {
 fun ChannelsSnapshot.landingOf(q: ChannelRequest): RequestLanding {
     val lands = q.lands
     lands?.room_id?.let { id -> rooms.firstOrNull { it.id == id }?.let { return RequestLanding.InRoom(it) } }
-    lands?.agent?.let { return RequestLanding.NewDirect(it) }
-    // An older broker that says nothing: the account's "anyone" room if it has one, else its first room's Agent.
-    val onAccount = roomsOf(q.account_id)
-    onAccount.firstOrNull { it.kindOf == RoomKind.Anyone }?.let { return RequestLanding.InRoom(it) }
-    onAccount.firstOrNull()?.let { return RequestLanding.NewDirect(it.agent) }
+    lands?.agent?.takeIf { it.isNotBlank() }?.let { return RequestLanding.NewDirect(it) }
+    // No Agent named: the request is no Agent's until the owner picks one as he lets them in (never a guess from the
+    // account's other rooms). Only an older broker that says nothing at all still lands in the "anyone" room.
+    if (lands == null) roomsOf(q.account_id).firstOrNull { it.kindOf == RoomKind.Anyone }?.let { return RequestLanding.InRoom(it) }
     return RequestLanding.Nowhere
 }
 

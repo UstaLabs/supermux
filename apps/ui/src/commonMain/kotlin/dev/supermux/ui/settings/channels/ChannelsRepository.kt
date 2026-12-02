@@ -77,7 +77,8 @@ interface ChannelsRepository {
     suspend fun addRooms(accountId: String, rooms: List<NewRoom>): ChannelsResult<Unit>
     suspend fun patchRoom(id: String, patch: RoomPatch): ChannelsResult<Unit>
     suspend fun removeRoom(id: String): ChannelsResult<Unit>
-    suspend fun approve(requestId: String): ChannelsResult<Unit>
+    /** Let a stranger in; [agent] is who answers them, required when the request names no Agent. */
+    suspend fun approve(requestId: String, agent: String? = null): ChannelsResult<Unit>
     suspend fun ignore(requestId: String): ChannelsResult<Unit>
     suspend fun createAccount(body: CreateAccountBody): ChannelsResult<ChannelAccount>
     /** Starts (or restarts) an account's login; its progress arrives on [frames] as [ServerFrame.ChannelsLogin]. */
@@ -177,7 +178,7 @@ class BrokerChannelsRepository(
     }
     override suspend fun patchRoom(id: String, patch: RoomPatch) = write { it.patchChannelRoom(id, patch) }
     override suspend fun removeRoom(id: String) = write { it.deleteChannelRoom(id) }
-    override suspend fun approve(requestId: String) = write { it.approveChannelRequest(requestId) }
+    override suspend fun approve(requestId: String, agent: String?) = write { it.approveChannelRequest(requestId, agent) }
     override suspend fun ignore(requestId: String) = write { it.ignoreChannelRequest(requestId) }
     override suspend fun createAccount(body: CreateAccountBody): ChannelsResult<ChannelAccount> {
         val r = call { it.createChannelAccount(body) }
