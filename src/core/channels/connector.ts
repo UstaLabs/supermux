@@ -156,6 +156,8 @@ export interface Connector {
   /** v2: the service calling back (GET verify + POST events) at /channels/hooks/<service>/<account>, before device
    * auth; the connector verifies the service's signature itself. */
   webhook?(account: string, req: Request): Promise<Response>
+  /** v2: what the owner pastes into the service's console (WhatsApp Business: callback URL, verify token, fields). */
+  setupInfo?(account: string): Promise<object | null | undefined> | object | null | undefined
   /** v2: approved templates the owner's composer can send outside the reply window. */
   templates?(account: string): Promise<ConnectorResult<Array<{ name: string; language: string; category?: string; params: number }>>>
 

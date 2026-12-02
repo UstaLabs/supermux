@@ -48,6 +48,7 @@ async function route(core: ChannelsCore | undefined, req: Request, path: string,
     }
     if (id && b === "chats" && method === "GET") return reply(await core.chats(id), (chats) => ({ chats }))
     if (id && b === "templates" && method === "GET") return reply(await core.templates(id))
+    if (id && b === "setup" && method === "GET") return reply(await core.setupInfo(id))
   }
 
   if (a === "rooms") {

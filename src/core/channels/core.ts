@@ -1013,6 +1013,12 @@ export class ChannelsCore {
     return r.ok ? { ok: true, value: { templates: r.value } } : { ok: false, code: r.code, error: r.message }
   }
 
+  async setupInfo(id: string): Promise<OpResult<{ setup: object | null }>> {
+    const a = this.store.account(id); if (!a) return fail("not_found", "no such account")
+    const c = this.connectors.get(a.service)
+    return { ok: true, value: { setup: c?.setupInfo ? (await c.setupInfo(id)) ?? null : null } }
+  }
+
   /** The public webhook of an account (no device auth; the connector verifies the service's signature). */
   async webhook(service: string, account: string, req: Request): Promise<Response> {
     const a = this.store.account(account)
