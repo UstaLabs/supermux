@@ -19,14 +19,17 @@
 set -euo pipefail
 
 GO_VERSION="go1.27.4"
-declare -A GO_SHA256=(
-  [linux-amd64]=7226736c2339719cda28fbf3a54d71aa63bcefe376e98cef00034268dab24840
-  [linux-arm64]=3392582988a273a87ab5043ee1b2c9c17a2c3c00580bf9326c47a2e0aaaeac92
-  [darwin-amd64]=2b799377704ef12db39bd254995d5c348c9cc8d86562ca817724390e56c38f43
-  [darwin-arm64]=91a44a2b8a716600ad94a4f143e156116620db8828086a6e3602291be9bd0bb4
-  [windows-amd64]=178ab98950ac69ab25069307dc6ade79f3816e414cce95b4da166a115cde1e7e
-  [windows-arm64]=9e7a72565792b8ab370b37ac9ac109799237abacb39ff2f541c438b963c0cc64
-)
+# (a case, not an associative array: macOS still ships bash 3.2)
+go_sha256() {
+  case "$1" in
+    linux-amd64) echo 7226736c2339719cda28fbf3a54d71aa63bcefe376e98cef00034268dab24840 ;;
+    linux-arm64) echo 3392582988a273a87ab5043ee1b2c9c17a2c3c00580bf9326c47a2e0aaaeac92 ;;
+    darwin-amd64) echo 2b799377704ef12db39bd254995d5c348c9cc8d86562ca817724390e56c38f43 ;;
+    darwin-arm64) echo 91a44a2b8a716600ad94a4f143e156116620db8828086a6e3602291be9bd0bb4 ;;
+    windows-amd64) echo 178ab98950ac69ab25069307dc6ade79f3816e414cce95b4da166a115cde1e7e ;;
+    windows-arm64) echo 9e7a72565792b8ab370b37ac9ac109799237abacb39ff2f541c438b963c0cc64 ;;
+  esac
+}
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 SRC="$ROOT/sidecars/whatsapp"
@@ -63,7 +66,7 @@ if [ -n "$GO" ]; then
   export GOTOOLCHAIN="$GO_VERSION"
 else
   key="$(host_os)-$(host_arch)"
-  sha="${GO_SHA256[$key]:-}"
+  sha="$(go_sha256 "$key")"
   [ -n "$sha" ] || { echo "build-wa-sidecar.sh: no Go on PATH and no pinned Go archive for $key" >&2; exit 1; }
   dest="$HOME/.local/supermux-go/$GO_VERSION"
   if [ ! -x "$dest/go/bin/go" ] && [ ! -x "$dest/go/bin/go.exe" ]; then
@@ -82,6 +85,8 @@ else
   export GOTOOLCHAIN=local
 fi
 
+# a relative --out is relative to where the script was called from, not to the sidecar's sources
+case "$OUT" in ""|/*) ;; *) OUT="$PWD/$OUT" ;; esac
 cd "$SRC"
 
 if [ "$CHECK_LATEST" = 1 ]; then
