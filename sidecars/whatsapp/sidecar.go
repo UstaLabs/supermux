@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -38,8 +39,9 @@ const (
 )
 
 type storeEntry struct {
-	c    *sqlstore.Container
-	priv *privateContainer
+	c      *sqlstore.Container
+	priv   *privateContainer
+	recent *recentChats
 }
 
 type sidecar struct {
@@ -118,7 +120,12 @@ func (s *sidecar) openStore(ctx context.Context, path string) (*storeEntry, erro
 	for _, f := range []string{path, path + "-wal", path + "-shm"} {
 		_ = os.Chmod(f, 0o600)
 	}
-	e := &storeEntry{c: c, priv: &privateContainer{inner: c}}
+	rc, err := newRecentChats(ctx, db)
+	if err != nil {
+		_ = db.Close()
+		return nil, fail(ErrService, "cannot prepare the chat list: "+err.Error())
+	}
+	e := &storeEntry{c: c, priv: &privateContainer{inner: c}, recent: rc}
 	s.stores[path] = e
 	return e, nil
 }
@@ -252,6 +259,7 @@ func (s *sidecar) close(ctx context.Context, p *Params) (any, error) {
 	cli, dev := a.cli, a.dev
 	a.mu.Unlock()
 	if p.Forget && dev.ID != nil {
+		a.st.recent.forget(dev.ID.String())
 		if cli.IsConnected() && cli.IsLoggedIn() {
 			if err := cli.Logout(ctx); err != nil {
 				s.log.Warnf("logout on forget failed, deleting the device locally: %v", err)
@@ -409,12 +417,21 @@ func (a *account) onEvent(evt any) {
 		if !a.linked() {
 			return
 		}
+		if hn := v.Message.GetProtocolMessage().GetHistorySyncNotification(); hn != nil {
+			if v.Info.IsFromMe && wantedHistory(hn.GetSyncType()) {
+				go a.takeHistory(hn)
+			}
+			return
+		}
 		ev, sn := convertMessage(a.ident(), v, a.groupName)
 		if ev == nil {
 			return
 		}
 		if sn != nil {
 			a.remember(v.Info.ID, nil, sn)
+		}
+		if m, ok := ev.data.(*EvMessage); ok {
+			a.touchChat(m)
 		}
 		a.s.w.event(ev.name, ev.data)
 	case *events.Connected:
@@ -434,6 +451,7 @@ func (a *account) onEvent(evt any) {
 		a.mu.Lock()
 		a.wanted = false
 		a.mu.Unlock()
+		a.st.recent.forget(a.deviceKey())
 		a.setStatus("logged_out", "WhatsApp logged this device out ("+v.Reason.String()+"); link the number again")
 	case *events.ClientOutdated:
 		// 405. The usual cause is a stale WhatsApp Web version, which we refresh and retry; if it persists the
@@ -808,21 +826,35 @@ type chatInfo struct {
 	LastActivity *string `json:"last_activity"`
 }
 
-// chats lists what the room picker may offer: the account's own "message yourself" chat and its groups.
-// One-to-one chats are not listed, because that would mean reading the address book; they become rooms when
-// someone writes in (the broker's request flow).
+// chats lists what the room picker may offer: the account's own "Message yourself" chat first, then its groups and
+// its recent one-to-one chats, most recently active first. One-to-one chats come from the chat list the phone shares
+// when the number is linked, and from every message since (see recentchats.go); never from the address book.
 func (s *sidecar) chats(ctx context.Context, p *Params) (any, error) {
 	a, err := s.connected(p.Account)
 	if err != nil {
 		return nil, err
 	}
 	cli, dev := a.client()
+	device := dev.ID.String()
+	recent, err := a.st.recent.list(device)
+	if err != nil {
+		return nil, fail(ErrService, "could not read the chat list: "+err.Error())
+	}
 	one := 1
-	out := []chatInfo{{ChatRef: dev.ID.ToNonAD().String(), Name: "Message yourself", Kind: "direct", PeopleCount: &one}}
+	self := chatInfo{ChatRef: dev.ID.ToNonAD().String(), Name: "Message yourself", Kind: "direct", PeopleCount: &one}
 	groups, err := cli.GetJoinedGroups(ctx)
 	if err != nil {
 		return nil, fail(ErrService, "could not list groups: "+err.Error())
 	}
+	activity := map[string]int64{}
+	for _, r := range recent {
+		activity[r.chat] = r.at
+	}
+	type ranked struct {
+		chatInfo
+		at int64
+	}
+	var rest []ranked
 	for _, g := range groups {
 		n := len(g.Participants)
 		c := chatInfo{ChatRef: g.JID.String(), Name: g.Name, Kind: "group"}
@@ -832,9 +864,48 @@ func (s *sidecar) chats(ctx context.Context, p *Params) (any, error) {
 		a.mu.Lock()
 		a.groupNames[g.JID] = g.Name
 		a.mu.Unlock()
-		out = append(out, c)
+		rest = append(rest, ranked{c, activity[c.ChatRef]})
+	}
+	direct := 0
+	for _, r := range recent {
+		j, err := types.ParseJID(r.chat)
+		if err != nil || j.Server == types.GroupServer || r.chat == self.ChatRef {
+			continue
+		}
+		if direct >= recentChatsListed {
+			break
+		}
+		direct++
+		two := 2
+		rest = append(rest, ranked{chatInfo{ChatRef: r.chat, Name: directName(j, r.name), Kind: "direct", PeopleCount: &two}, r.at})
+	}
+	sort.SliceStable(rest, func(i, k int) bool {
+		if rest[i].at != rest[k].at {
+			return rest[i].at > rest[k].at
+		}
+		return strings.ToLower(rest[i].Name) < strings.ToLower(rest[k].Name)
+	})
+	out := []chatInfo{self}
+	for _, r := range rest {
+		if r.at > 0 {
+			t := time.Unix(r.at, 0).UTC().Format(time.RFC3339)
+			r.LastActivity = &t
+		}
+		out = append(out, r.chatInfo)
 	}
 	return map[string]any{"chats": out}, nil
+}
+
+// directName: the person's own push name; else their number (a chat with a number is shown by it in WhatsApp too);
+// else a plain placeholder for a hidden (LID-only) id.
+func directName(j types.JID, push string) string {
+	if push != "" {
+		return push
+	}
+	if j.Server == types.DefaultUserServer {
+		return "+" + j.User
+	}
+	return "Someone on WhatsApp"
 }
 
 // ---- send / edit / revoke / react / read / media --------------------------------------------------------------
@@ -1195,4 +1266,50 @@ func (s *sidecar) media(ctx context.Context, p *Params) (any, error) {
 		}
 	}
 	return res, nil
+}
+
+// ---- the chat list (recentchats.go) ----------------------------------------------------------------------------
+
+func (a *account) deviceKey() string {
+	_, dev := a.client()
+	if dev == nil || dev.ID == nil {
+		return ""
+	}
+	return dev.ID.String()
+}
+
+// touchChat keeps the picker's chat list current from a message: its chat, the time and, for a one-to-one chat
+// with someone else, the push name they gave themselves. The message's content is not kept.
+func (a *account) touchChat(m *EvMessage) {
+	at, _ := time.Parse(time.RFC3339Nano, m.Message.At)
+	name := ""
+	switch {
+	case m.Chat.Kind == "group":
+		name = m.Chat.Name
+	case a.ident().pn.String() == m.Chat.Ref:
+		return // "Message yourself" is always listed
+	case !m.Message.Sender.IsSelf:
+		name = m.Message.Sender.Name
+	}
+	a.st.recent.touch(a.deviceKey(), m.Chat.Ref, name, at)
+}
+
+// takeHistory downloads a chat-list history blob and keeps only the chat list from it (chatsFromHistory).
+func (a *account) takeHistory(n *waE2E.HistorySyncNotification) {
+	cli, _ := a.client()
+	ctx, cancel := context.WithTimeout(a.s.ctx, 2*time.Minute)
+	defer cancel()
+	hs, err := cli.DownloadHistorySync(ctx, n, true)
+	if err != nil {
+		a.s.log.Warnf("could not fetch the chat list from the phone: %v", err)
+		return
+	}
+	device := a.deviceKey()
+	touches, names := chatsFromHistory(a.ident(), hs)
+	for _, t := range touches {
+		a.st.recent.touch(device, t.chat, t.name, time.Unix(t.at, 0))
+	}
+	a.st.recent.pushNames(device, names)
+	a.st.recent.prune(device)
+	a.s.log.Infof("chat list from the phone (%s): %d chats, %d push names", hs.GetSyncType(), len(touches), len(names))
 }
