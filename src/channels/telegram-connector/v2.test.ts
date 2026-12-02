@@ -219,3 +219,38 @@ describe("Connector v2: outbound", () => {
     expect(r.value.ext_id).toBe(r.value.ext_ids[0])
   })
 })
+
+describe("Connector v2: chat lifecycle events", () => {
+  beforeEach(async () => {
+    await conn.openAccount(account())
+    await until(() => of("status").some((s) => s.status === "connected"))
+  })
+
+  test("a group upgraded to a supergroup is chat_moved", async () => {
+    fake.push(TOKEN, { message: fx.migrate_old.message })
+    const ev = await until(() => of("chat_moved")[0])
+    expect(ev).toEqual({ type: "chat_moved", account: "a_1", from: "chat:-4000000001", to: "chat:-1003333333333" })
+  })
+
+  test("a send into a migrated group follows it and reports chat_moved", async () => {
+    fake.failNext.set("sendMessage", { error_code: 400, description: "Bad Request: group chat was upgraded to a supergroup chat", parameters: { migrate_to_chat_id: -1003333333333 } })
+    expect(await conn.send({ account: "a_1", chat: "chat:-4000000001", text: "hi" })).toMatchObject({ ok: true })
+    expect(of("chat_moved")).toEqual([{ type: "chat_moved", account: "a_1", from: "chat:-4000000001", to: "chat:-1003333333333" }])
+  })
+
+  test("the bot removed from a group is chat_left with who did it", async () => {
+    fake.push(TOKEN, { my_chat_member: fx.bot_kicked.my_chat_member })
+    const ev = await until(() => of("chat_left")[0])
+    expect(ev).toMatchObject({ account: "a_1", chat: "chat:-1004444444444" })
+    expect(ev.reason).toContain("Deniz")
+  })
+
+  test("Business disconnected: each of its chats is chat_left", async () => {
+    fake.push(TOKEN, { business_connection: fx.business_connection.business_connection })
+    fake.push(TOKEN, { business_message: fx.business_message.business_message })
+    await until(() => of("message").length)
+    fake.push(TOKEN, { business_connection: { ...fx.business_connection.business_connection, is_enabled: false } })
+    const ev = await until(() => of("chat_left")[0])
+    expect(ev.chat).toBe("biz:BCONN-abc_123/chat:5551234")
+  })
+})

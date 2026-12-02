@@ -255,10 +255,24 @@ export class TelegramConnector implements Connector {
         for (const emoji of ev.added) this.emit({ type: "reaction", account, chat: ev.roomKey, ext_id: ev.messageId, emoji, sender, at: ev.ts })
         return
       }
-      case "membership":
       case "migrated":
+        // A group became a supergroup: its id changed, so the room's chat_ref must follow.
+        this.emit({ type: "chat_moved", account, from: ev.fromRoomKey, to: ev.toRoomKey })
+        this.saveChats(account)
+        return
+      case "membership":
+        if (ev.status === "left" || ev.status === "kicked") {
+          this.emit({ type: "chat_left", account, chat: ev.roomKey, reason: ev.status === "kicked" ? `${ev.by.name || "Someone"} removed the bot from ${ev.chatTitle}.` : `The bot left ${ev.chatTitle}.` })
+        }
+        this.saveChats(account)
+        return
       case "business_connection":
-        // The room picker reads these through listChats; persist so a restart keeps them.
+        if (!ev.enabled) {
+          // The owner disconnected the bot in Telegram Business: every chat of that connection is gone.
+          for (const c of this.bots.knownChats(account)) {
+            if (c.room.businessConnectionId === ev.connectionId) this.emit({ type: "chat_left", account, chat: c.roomKey, reason: "Telegram Business was disconnected from this bot." })
+          }
+        }
         this.saveChats(account)
         return
     }
