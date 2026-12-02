@@ -85,6 +85,19 @@ describe.skipIf(process.platform === "win32")("WhatsAppConnector over a fake sid
     }
   })
 
+  test("the quoted and reacted-to senders the core knows reach the sidecar", async () => {
+    const { c, state } = await make()
+    await c.openAccount(acc("a_linked", state, { store: join(state, "linked.db") }))
+    const proc = (c as any).proc
+    const seen: any[] = []
+    const orig = proc.request.bind(proc)
+    proc.request = (op: string, params: any, t?: number) => { seen.push({ op, params }); return orig(op, params, t) }
+    await c.send({ account: "a_linked", chat: "g@g.us", text: "re", reply_to: "X1", reply_to_sender: "15550000002@s.whatsapp.net" })
+    await c.react("a_linked", "g@g.us", "X1", "👍", "15550000002@s.whatsapp.net")
+    expect(seen.find((s) => s.op === "send").params.reply_to_sender).toBe("15550000002@s.whatsapp.net")
+    expect(seen.find((s) => s.op === "react").params.sender).toBe("15550000002@s.whatsapp.net")
+  })
+
   test("login by token is not a WhatsApp thing", async () => {
     const { c, state } = await make()
     await c.openAccount(acc("a_new", state))

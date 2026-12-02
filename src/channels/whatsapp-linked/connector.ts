@@ -180,8 +180,9 @@ export class WhatsAppConnector implements Connector {
     return this.call("revoke", { account, chat, ext_id })
   }
 
-  async react(account: string, chat: string, ext_id: string, emoji: string): Promise<ConnectorResult<void>> {
-    const r = await this.call("react", { account, chat, ext_id, emoji })
+  async react(account: string, chat: string, ext_id: string, emoji: string, sender?: string): Promise<ConnectorResult<void>> {
+    // sender: the reacted-to message's author, which WhatsApp needs in a group (the sidecar remembers recent ones)
+    const r = await this.call("react", { account, chat, ext_id, emoji, ...(sender ? { sender } : {}) })
     return r.ok ? { ok: true, value: undefined } : r
   }
 
