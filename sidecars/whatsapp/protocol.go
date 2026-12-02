@@ -35,6 +35,9 @@ type Params struct {
 	Store     string `json:"store,omitempty"`
 	DeviceJID string `json:"device_jid,omitempty"` // "" = a new, unlinked device; "auto" = the store's one unclaimed device, else a new one
 	Forget    bool   `json:"forget,omitempty"`
+	// OwnIdentity: the account is the owner's own number ("Mine"), not a spare. The picker's chat list is then kept in
+	// memory only and the phone's link-time history is not downloaded. Absent counts as true (the private side).
+	OwnIdentity *bool `json:"own_identity,omitempty"`
 
 	// login
 	Method string `json:"method,omitempty"` // qr | phone
