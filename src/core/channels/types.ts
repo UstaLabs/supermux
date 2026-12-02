@@ -230,6 +230,8 @@ export interface ChatInfo {
   kind: RoomKind
   people_count: number | null
   last_activity: string | null
+  /** The account's own "Message yourself" chat (WhatsApp). Set by the connector; absent = no. */
+  is_self?: boolean
 }
 
 /** Room defaults for a newly picked room (proposal: "New rooms start safe"). */

@@ -431,3 +431,11 @@ test("a blank trigger word means the default, never no word", async () => {
   t.lb.inject(account, "g1", { text: "Miso, hi", sender: { ref: "m", name: "Mom", is_self: false } }); await t.core.idle()
   expect(t.wakes).toHaveLength(1)
 })
+
+test("the picker passes the connector's is_self (Message yourself) through", async () => {
+  const t = setup()
+  const { account } = await withRoom(t)
+  t.lb.addChat(account, { chat_ref: "me", name: "Me", kind: "direct", people_count: 1, last_activity: null, is_self: true })
+  const c = await t.core.chats(account)
+  expect(c.ok && c.value.find((x) => x.chat_ref === "me")?.is_self).toBe(true)
+})
