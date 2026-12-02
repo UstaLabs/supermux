@@ -449,3 +449,7 @@ data class ChannelAccountSetup(
     val verify_token: String? = null,
     val fields: List<String> = emptyList(),
 )
+
+/** GET /channels/accounts/<id>/setup's answer: null for a service that needs nothing pasted. */
+@Serializable
+data class ChannelAccountSetupResponse(val setup: ChannelAccountSetup? = null)

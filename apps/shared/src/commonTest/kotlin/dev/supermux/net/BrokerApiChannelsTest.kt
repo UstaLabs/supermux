@@ -91,6 +91,15 @@ class BrokerApiChannelsTest {
         assertEquals("""{"trigger_word":"Hey,"}""", sink.single().bodyText())
     }
 
+    @Test fun the_setup_route_reads_what_to_paste_or_nothing() = runTest {
+        val sink = mutableListOf<HttpRequestData>()
+        val s = api("""{"setup":{"callback_url":"https://h-x.relay.supermux.dev/channels/hooks/whatsapp_business/a_1","verify_token":"vt_1","fields":["messages"]}}""", sink = sink)
+            .channelAccountSetup("a_1")
+        assertEquals("/channels/accounts/a_1/setup", sink.single().url.encodedPath)
+        assertEquals("vt_1", s?.verify_token)
+        assertEquals(null, api("""{"setup":null}""", sink = sink).channelAccountSetup("a_2"))
+    }
+
     @Test fun a_picked_chat_becomes_a_room_with_its_agent() = runTest {
         val sink = mutableListOf<HttpRequestData>()
         api("""{"room":{}}""", sink = sink).addChannelRoom(NewRoom("123@g.us", "s1", "Ev 🏠", "group", 5, account_id = "a_1"))
