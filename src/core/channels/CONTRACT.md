@@ -100,6 +100,7 @@ notifications with Send/Drop (drafts) and Let in/Ignore (requests) actions.
   `window_closed` after it; the owner can still send a template. `MessagesResponse.window` carries it.
 - `status: error` raises a needs-you too (sidecar details like `client_outdated:` are shown as is).
 - `Connector.setupInfo?(account)` → `GET /channels/accounts/:id/setup` `{setup}` (Meta callback URL + verify token).
+- `ChatInfo.is_self?` — the account's own "Message yourself" chat, passed through `GET …/chats` as is.
 - `own_identity` exists only for linked numbers (and Loopback for tests); email/bot/business are always false.
 
 ## Agent chat entries (for the app)
