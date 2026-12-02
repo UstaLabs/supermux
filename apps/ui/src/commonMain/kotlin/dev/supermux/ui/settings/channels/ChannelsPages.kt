@@ -587,6 +587,24 @@ private fun AccountBody(repo: ChannelsRepository, snap: ChannelsSnapshot, a: Cha
 
     KitSectionHead(localized(Str.ch_account))
     NameRow(a) { name -> w.run({ repo.patchAccount(a.id, AccountPatch(label = name)) }) }
+    // A linked number: whose it is decides what wakes the Agent (the owner's own → its trigger word; the Agent's own →
+    // a mention of the number). Asked when linking; changeable here.
+    if (a.howKind == AccountHow.LinkedNumber) {
+        KitRow(
+            localized(Str.ch_whose),
+            Modifier.testTag("channels_whose_row"),
+            description = localized(if (a.own_identity) Str.ch_whose_mine_desc else Str.ch_whose_spare_desc),
+            stacked = kitMetrics().phone,
+        ) {
+            KitOptions(
+                listOf(true, false), a.own_identity,
+                onSelect = { mine -> w.run({ repo.patchAccount(a.id, AccountPatch(own_identity = mine)) }) },
+                label = { localized(if (it) Str.ch_whose_mine else Str.ch_whose_spare) },
+                fill = kitMetrics().phone,
+                tag = { if (it) "channels_whose_mine" else "channels_whose_spare" },
+            )
+        }
+    }
     val team = a.scopeKind == ChannelScope.Team
     KitRow(
         localized(Str.ch_shared),

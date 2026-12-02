@@ -184,9 +184,9 @@
     <string name="ch_phone_step3">Burada görünen kodu yazın</string>
     <string name="ch_whose">Bu numara kimin?</string>
     <string name="ch_whose_mine">Benim</string>
-    <string name="ch_whose_spare">Yedek</string>
-    <string name="ch_whose_mine_desc">Kendi numaranız: onu @anan sizi anmış olur, bu yüzden Ajanlar bir tetik kelimesiyle uyanır.</string>
-    <string name="ch_whose_spare_desc">Yalnızca Ajanlar için ikinci bir SIM ya da eSIM: onu @anmak Ajanı uyandırır.</string>
+    <string name="ch_whose_spare">Ajanın kendi numarası</string>
+    <string name="ch_whose_mine_desc">Ajan, tetik kelimesini söylediğinizde ya da mesajına yanıt verdiğinizde cevap verir.</string>
+    <string name="ch_whose_spare_desc">Ajan için yedek bir numara: bu numarayı anmak Ajanı uyandırır.</string>
     <string name="ch_warn_main_title">Ana numaranızı bağlamadan önce</string>
     <string name="ch_warn_main_text">Kişisel bir WhatsApp numarasını otomatikleştirmek WhatsApp’ın kurallarına aykırıdır ve numaralar gerçekten engelleniyor. supermux hiçbir sohbeti kendisi başlatmaz, toplu mesaj atmaz ve göndermeden önce onayınızı bekler. İkinci bir SIM ya da eSIM bu riski tamamen ortadan kaldırır.</string>
 

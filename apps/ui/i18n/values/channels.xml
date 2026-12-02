@@ -191,11 +191,11 @@
     <string name="ch_phone_code_title">Type this code on the phone</string>
     <string name="ch_phone_step2">Settings ▸ Linked devices ▸ Link a device ▸ Link with phone number instead</string>
     <string name="ch_phone_step3">Type the code shown here</string>
-    <string name="ch_whose">Whose number is it?</string>
+    <string name="ch_whose">Whose number is this?</string>
     <string name="ch_whose_mine">Mine</string>
-    <string name="ch_whose_spare">A spare</string>
-    <string name="ch_whose_mine_desc">Your own number: an @mention of it means you, so Agents wake on a trigger word.</string>
-    <string name="ch_whose_spare_desc">A second SIM or eSIM just for Agents: an @mention of it wakes the Agent.</string>
+    <string name="ch_whose_spare">The Agent’s own</string>
+    <string name="ch_whose_mine_desc">The Agent answers when you say its trigger word or reply to it.</string>
+    <string name="ch_whose_spare_desc">A spare number for the Agent: mentions of it wake the Agent.</string>
     <string name="ch_warn_main_title">Before you link your main number</string>
     <string name="ch_warn_main_text">Automating a personal WhatsApp number is against WhatsApp’s terms and numbers do get banned. supermux never starts chats, never bulk-messages, and waits for your OK before sending. A second SIM or an eSIM avoids the risk entirely.</string>
 

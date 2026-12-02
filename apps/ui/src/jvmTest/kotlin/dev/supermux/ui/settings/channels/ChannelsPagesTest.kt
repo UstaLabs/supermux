@@ -131,6 +131,17 @@ class ChannelsPagesTest {
         assertTrue(repo.log.last().endsWith("wa:self>miso"), repo.log.last())
     }
 
+    @Test fun whose_number_can_be_changed_on_the_account_page() = runComposeUiTest {
+        val repo = FakeChannelsRepository()
+        show(repo, "account:a_c6")
+        onNodeWithTag("channels_warn_own").assertDoesNotExist()
+        onNodeWithTag("channels_whose_mine").performScrollTo().performClick()
+        waitForIdle()
+        assertEquals("patchAccount a_c6 own=true", repo.log.last())
+        // Now it is the owner's own number: the ban warning shows.
+        onNodeWithTag("channels_warn_own").assertExists()
+    }
+
     @Test fun a_spare_number_has_no_ban_warning_on_its_account_page() = runComposeUiTest {
         show(FakeChannelsRepository(), "account:a_c6")
         onNodeWithTag("channels_account_page").assertIsDisplayed()
