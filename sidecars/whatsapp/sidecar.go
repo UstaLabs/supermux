@@ -72,6 +72,8 @@ type account struct {
 	offlineSince  time.Time
 	reportedLong  time.Time
 	login         context.CancelFunc
+	loginGen      int  // bumped by every login start; a superseded attempt says nothing
+	closed        bool // closed by the broker: nothing more is reported for it
 	sent          map[string]sentMsg // our own sends: retry receipts and the edit window
 	recent        map[string]seen    // others' recent messages: quote / react / receipt targets
 	order         []string
@@ -243,6 +245,7 @@ func (s *sidecar) close(ctx context.Context, p *Params) (any, error) {
 	}
 	a.mu.Lock()
 	a.wanted = false
+	a.closed = true
 	if a.login != nil {
 		a.login()
 	}
@@ -310,7 +313,7 @@ func (a *account) client() (*whatsmeow.Client, *store.Device) {
 // setStatus reports AccountStatus (connecting | connected | reconnecting | logged_out | error) on change.
 func (a *account) setStatus(status, detail string) {
 	a.mu.Lock()
-	changed := a.status != status || a.detail != detail
+	changed := (a.status != status || a.detail != detail) && !a.closed
 	a.status, a.detail = status, detail
 	now := time.Now()
 	if status == "connected" {
@@ -653,8 +656,10 @@ func (s *sidecar) loginStart(p *Params) (any, error) {
 		return nil, fail(ErrUnsupported, "method must be qr or phone")
 	}
 	a.mu.Lock()
+	a.loginGen++ // first: the attempt cancelled below must already know it was superseded
+	gen := a.loginGen
 	if a.login != nil {
-		a.login() // restart: the old attempt ends, a fresh one begins
+		a.login() // restart: the old attempt ends quietly, a fresh one begins
 	}
 	old := a.cli
 	a.wanted = false
@@ -668,11 +673,19 @@ func (s *sidecar) loginStart(p *Params) (any, error) {
 	a.login = cancel
 	a.mu.Unlock()
 	a.setStatus("connecting", "")
-	go a.runLogin(ctx, cancel, phone)
+	go a.runLogin(ctx, cancel, phone, gen)
 	return map[string]any{}, nil
 }
 
-func (a *account) runLogin(ctx context.Context, cancel context.CancelFunc, phone string) {
+// current is false once this login attempt was superseded by a newer one or the account was closed: such an
+// attempt ends quietly, so the broker never hears "logged out" for an account it just closed or re-linked.
+func (a *account) current(gen int) bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.loginGen == gen && !a.closed
+}
+
+func (a *account) runLogin(ctx context.Context, cancel context.CancelFunc, phone string, gen int) {
 	defer cancel()
 	cli, dev := a.client()
 	paired := make(chan struct{}, 1)
@@ -686,11 +699,17 @@ func (a *account) runLogin(ctx context.Context, cancel context.CancelFunc, phone
 		}
 	})
 	loginEvent := func(data map[string]any) {
+		if !a.current(gen) {
+			return
+		}
 		data["account"] = a.id
 		a.s.w.event("login", data)
 	}
 	failed := func(msg string) {
 		cli.Disconnect()
+		if !a.current(gen) {
+			return
+		}
 		loginEvent(map[string]any{"step": "failed", "error": msg})
 		a.setStatus("logged_out", msg)
 	}
