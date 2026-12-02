@@ -320,6 +320,8 @@ export function toInbound(ev: TgMessageEvent) {
       name: ev.senderChat ? ev.senderChat.title : ev.sender.name,
       is_self: !!ev.fromOwner,
       ...(ev.sender.isBot && !ev.senderChat ? { is_bot: true } : {}),
+      // The platform's human id, shown to the Agent next to the name; without a username the core shows the user id.
+      ...(!ev.senderChat && ev.sender.username ? { handle: `@${ev.sender.username}` } : {}),
     },
     text: ev.text,
     mentions: ev.mentions,

@@ -6,7 +6,7 @@ import { basename, join } from "node:path"
 import { statSync } from "node:fs"
 import type { ChannelsFrame, ChannelsSnapshot, CreateAccountBody, CreateRoomBody, AccountPatch, MessagesResponse, OwnerSendBody, RoomCard, RoomCounts, RoomPatch, ServiceInfo } from "./api"
 import type { Connector, ConnectorAccount, ConnectorCapabilities, ConnectorErrorCode, ConnectorEvent, InboundRoomMessage } from "./connector"
-import { draftResultText, LOOKS_TEXT, MAY_TEXT, roomLsHuman, roomReadHuman, SERVICE_NAME, summaryText, wakeText, type RoomLsRow, type WakeRoomInfo } from "./format"
+import { draftResultText, platformId, LOOKS_TEXT, MAY_TEXT, roomLsHuman, roomReadHuman, SERVICE_NAME, summaryText, wakeText, type RoomLsRow, type WakeRoomInfo } from "./format"
 import { checkChangeWindow, decideSend, decideWake, defaultTriggerWord, isValidTime, makeHandle, nextSummaryAt, SendRateLimiter } from "./rules"
 import { plusAlias } from "../../channels/email/address"
 import { ChannelsStore, newId, senderRef, type AccountRow, type MessageRow, type RequestRow, type RoomRow } from "./store"
@@ -345,7 +345,7 @@ export class ChannelsCore {
     for (const f of msg.files) files.push(await this.fetchInboundFile(a, f))
     const row = this.store.addMessage({
       id: newId("m"), room_id: room.id, ext_id: msg.ext_id, at: msg.at,
-      from: { ref: sref, name: fromOwner ? this.ports.ownerName() : msg.sender.name, me: msg.sender.is_self, owner: fromOwner, agent: false },
+      from: { ref: sref, id: fromOwner ? null : platformId(a.service, msg.sender.ref, msg.sender.handle), name: fromOwner ? this.ports.ownerName() : msg.sender.name, me: msg.sender.is_self, owner: fromOwner, agent: false },
       text: msg.text, reply_to: replyRow?.id ?? null, reply_to_ext: msg.reply_to?.ext_id ?? null, thread: msg.thread, chat_ref: convo, sender_ext: msg.sender.ref, subject: msg.subject ?? null, files,
       mentions: msg.mentions.map((m) => ({ name: m.name ?? "", you: m.is_self && !a.own_identity, owner: m.is_self && a.own_identity })),
       wakes: decision.via && decision.state === "woke" ? { via: decision.via } : null, state: decision.state,
@@ -390,7 +390,7 @@ export class ChannelsCore {
       body: agentName ? `On ${SERVICE_NAME[a.service]} · ${a.label}: "${msg.text.slice(0, 140)}"` : `"${msg.text.slice(0, 140)}"`,
       agent: agent || null, actions: [{ id: "approve", label: "Let them in" }, { id: "ignore", label: "Ignore" }],
     })
-    if (agent) this.ports.note(agent, `${msg.sender.name} wants to talk to you on ${SERVICE_NAME[a.service]} · ${a.label}. Only the owner can let them in.`, { kind: "request", request_id: q.id, account_id: a.id, lands_in: anyone?.name ?? "a new direct room" })
+    if (agent) this.ports.note(agent, `${msg.sender.name} (${platformId(a.service, msg.sender.ref, msg.sender.handle)}) wants to talk to you on ${SERVICE_NAME[a.service]} · ${a.label}. Only the owner can let them in.`, { kind: "request", request_id: q.id, account_id: a.id, lands_in: anyone?.name ?? "a new direct room" })
   }
 
   // ==== waking ======================================================================================================
@@ -485,6 +485,11 @@ export class ChannelsCore {
   /** A message as Agents and apps see it: no service ids, no chat refs. */
   publicMessage(m: MessageRow): RoomMessage {
     const { ext_id: _e, seq: _s, reply_to_ext: _r, summary_run: _sr, chat_ref: _c, sender_ext: _x, ...pub } = m
+    // Rows from before migration 062 have no sender id: derive it from the raw sender kept since 060.
+    if (!pub.from.id && !pub.from.owner && !pub.from.agent && m.sender_ext) {
+      const svc = this.store.account(this.store.room(m.room_id)?.account_id ?? "")?.service
+      if (svc) return { ...pub, from: { ...pub.from, id: platformId(svc, m.sender_ext) } }
+    }
     return pub
   }
 

@@ -107,7 +107,8 @@ describe("router", () => {
     const read = await t.core.agentOp("s-miso", "room_read", { room: "ev" })
     const msgs = (read.ok && (read.value.json as any).messages) as any[]
     expect(msgs.map((m) => m.state)).toEqual(["not_mentioned", "woke"])
-    expect(JSON.stringify(read)).not.toContain("ayse\"") // no raw sender ids
+    // Ahmet, 2 Dec: the Agent sees each sender's platform id (here Loopback's raw ref) next to the name.
+    expect(msgs[0].from.id).toBe("ayse")
     expect(room.id).toBeTruthy()
   })
 
@@ -548,4 +549,34 @@ describe("a request without an 'anyone' room belongs to no Agent (decision A, 2 
     expect(t.needs.at(-1)!.title).toBe("Cust wants to talk to Miso")
     expect(t.notes.some((n) => n.card.kind === "request")).toBe(true)
   })
+})
+
+test("every sender an Agent sees reads 'Name (<platform id>)', in the wake turn, its context, room read and --json", async () => {
+  const t = setup()
+  const { account } = await withRoom(t, { looks: "every" })
+  t.core.store.updateAccount(account, { service: "whatsapp" as any }, OWNER)
+  ;(t.core as any).connectors.set("whatsapp", t.lb)
+  t.lb.inject(account, "g1", { text: "first", sender: { ref: "905321234567@s.whatsapp.net", name: "Deniz", is_self: false } })
+  t.lb.inject(account, "g1", { text: "second", sender: { ref: "905559876543:12@s.whatsapp.net", name: "Deniz", is_self: false } })
+  t.lb.inject(account, "g1", { text: "mine", sender: { ref: "905000000000@s.whatsapp.net", name: "Ahmet", is_self: true } })
+  await t.core.idle()
+  const read = await t.core.agentOp("s-miso", "room_read", { room: "ev", peek: true })
+  if (!read.ok) throw new Error(read.error)
+  const msgs = (read.value.json as any).messages as any[]
+  expect(msgs.map((m) => m.from.id)).toEqual(["+905321234567", "+905559876543", null])
+  expect(read.value.human).toContain("Deniz (+905321234567)")
+  expect(read.value.human).toContain("Deniz (+905559876543)")
+  expect(read.value.human).toContain("You (the owner)")
+  const wakes = t.wakes.map((w) => w.text).join("\n")
+  expect(wakes).toContain("Deniz (+905321234567) · ")
+  expect(wakes).toContain("Before it: Deniz (+905321234567) · ")
+})
+
+test("platform ids per service: Telegram @username else the user id, email the address, Business the wa_id", async () => {
+  const { platformId } = await import("./format")
+  expect(platformId("telegram", "12345", "@deniz")).toBe("@deniz")
+  expect(platformId("telegram", "12345")).toBe("12345")
+  expect(platformId("email", "deniz@example.com")).toBe("deniz@example.com")
+  expect(platformId("whatsapp_business", "905321234567")).toBe("+905321234567")
+  expect(platformId("whatsapp", "123456789@lid")).toBe("123456789@lid")
 })

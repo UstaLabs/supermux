@@ -66,6 +66,7 @@ import m058 from "./058_channels.sql" with { type: "text" }
 import m059 from "./059_message_room_card.sql" with { type: "text" }
 import m060 from "./060_channel_message_sender.sql" with { type: "text" }
 import m061 from "./061_channel_room_self_chat.sql" with { type: "text" }
+import m062 from "./062_channel_message_sender_id.sql" with { type: "text" }
 
 export const MIGRATIONS: Migration[] = [
   { version: 1, name: "001_init", sql: m001 },
@@ -128,4 +129,5 @@ export const MIGRATIONS: Migration[] = [
   { version: 59, name: "059_message_room_card", sql: m059 },
   { version: 60, name: "060_channel_message_sender", sql: m060 },
   { version: 61, name: "061_channel_room_self_chat", sql: m061 },
+  { version: 62, name: "062_channel_message_sender_id", sql: m062 },
 ].sort((a, b) => a.version - b.version)

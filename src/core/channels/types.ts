@@ -125,6 +125,8 @@ export interface RoomFile {
 
 export interface Sender {
   ref: string                   // opaque per-account sender ref (hashed service id); used in Room.people
+  /** The sender's own id on the platform (+90 532…, @username, an email address); null for the owner and the Agent. */
+  id?: string | null
   name: string                  // display name only; a number is shown masked unless already in the room's history
   me: boolean                   // the account itself (an Agent's or the owner's send through it)
   owner: boolean                // the owner wrote it (composer, or his own phone on a linked number)

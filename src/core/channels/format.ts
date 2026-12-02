@@ -9,6 +9,27 @@ export const LOOKS_TEXT: Record<Looks, string> = { every: "every message", menti
 export const MAY_TEXT: Record<May, string> = { ask: "ask first", send: "send on its own", never: "read only" }
 const VIA_TEXT: Record<WakeVia, string> = { mention: "@mentioned you", reply: "replied to you", word: "used your trigger word", every: "", dm: "" }
 
+/** The sender's own id on the platform, from the connector's raw sender ref (Ahmet, 2 Dec: Agents tell people apart
+ * by it; names change and collide). WhatsApp JID → "+905321234567", WhatsApp Business wa_id → "+905321234567",
+ * Telegram → "@username" else the numeric user id, email → the address; anything else as the service gives it. */
+export function platformId(service: Service, ref: string, handle?: string): string {
+  if (handle) return handle
+  if (service === "whatsapp") {
+    const [user, server] = ref.split("@")
+    const num = (user ?? "").split(":")[0]!
+    return server === "s.whatsapp.net" && /^\d+$/.test(num) ? `+${num}` : ref
+  }
+  if (service === "whatsapp_business") return /^\d+$/.test(ref) ? `+${ref}` : ref
+  return ref
+}
+
+/** How an Agent sees a sender: the owner as "You (the owner)", itself as "you", anyone else as "Name (<platform id>)". */
+export function senderLabel(from: { name: string; id?: string | null; owner: boolean; agent: boolean }): string {
+  if (from.owner) return "You (the owner)"
+  if (from.agent) return "you"
+  return from.id ? `${from.name} (${from.id})` : from.name
+}
+
 export function hhmm(iso: string): string {
   const d = new Date(iso)
   return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`
@@ -28,9 +49,9 @@ export function wakeText(room: WakeRoomInfo, woke: RoomMessage[], before: RoomMe
     const via = m.wakes ? VIA_TEXT[m.wakes.via] : ""
     const files = m.files.length ? ` [${m.files.map((f) => `${f.kind} ${f.file_id}`).join(", ")}]` : ""
     const subj = m.subject ? `Subject: ${m.subject}\n` : ""
-    return `${m.from.owner ? "You (the owner)" : m.from.name} (${hhmm(m.at)}, ${m.id}${via ? `, ${via}` : ""}): ${subj}${m.text}${files}`
+    return `${senderLabel(m.from)} · ${hhmm(m.at)}, ${m.id}${via ? `, ${via}` : ""}: ${subj}${m.text}${files}`
   })
-  const ctx = before.length ? `Before it: ${before.slice(-5).map((m) => `${m.from.name} (${hhmm(m.at)}): ${oneLine(m.text, 80)}`).join(" · ")}` : ""
+  const ctx = before.length ? `Before it: ${before.slice(-5).map((m) => `${senderLabel(m.from)} · ${hhmm(m.at)}: ${oneLine(m.text, 80)}`).join(" · ")}` : ""
   const last = woke[woke.length - 1]!
   const reply = room.may === "never"
     ? `More: supermux room read ${room.handle} --before ${woke[0]!.id} · This room is read only for you: tell the owner in your chat.`
@@ -90,7 +111,7 @@ export function roomReadHuman(header: string, msgs: RoomMessage[], older: string
   for (const m of msgs) {
     const d = new Date(m.at).toDateString()
     if (d !== day) { day = d; out.push(`— ${d === new Date().toDateString() ? "Today" : d} —`) }
-    const who = m.from.agent ? "you" : m.from.owner ? (m.from.name === "the owner" ? "owner" : `${m.from.name} (owner)`) : m.from.name
+    const who = senderLabel(m.from)
     const text = m.deleted ? "This message was deleted" : m.subject ? `[${m.subject}] ${m.text}` : m.text
     const extra = [m.draft_id && m.state === "draft" ? m.draft_id : "", m.edited ? "edited" : "", m.reply_to ? `↩ ${m.reply_to}` : "",
       ...m.files.map((f) => `${f.kind} ${f.file_id}`)].filter(Boolean).join(" · ")

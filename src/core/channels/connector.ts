@@ -61,6 +61,8 @@ export interface InboundRoomMessage {
     /** The account itself sent it (from the owner's phone on a linked number, or an echo of our own send). */
     is_self: boolean
     is_bot?: boolean             // for the bot-loop hop limit
+    /** The platform's human id when `ref` isn't one (Telegram: "@username"). Shown to the Agent next to the name. */
+    handle?: string
   }
   text: string                   // plain text; formatting stripped or kept as the service's light markup
   /** NATIVE mentions only, as the service reports them. is_self = it mentions this account's own identity. */

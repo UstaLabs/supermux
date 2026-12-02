@@ -48,7 +48,7 @@ function toRoom(r: any): RoomRow {
 function toMessage(r: any): MessageRow {
   return {
     id: r.id, room_id: r.room_id, at: r.at,
-    from: { ref: r.sender_ref, name: r.sender_name, me: b(r.from_me), owner: b(r.from_owner), agent: b(r.from_agent) },
+    from: { ref: r.sender_ref, id: r.sender_id ?? null, name: r.sender_name, me: b(r.from_me), owner: b(r.from_owner), agent: b(r.from_agent) },
     text: r.text, reply_to: r.reply_to ?? null, thread: r.thread ?? null, files: pj<RoomFile[]>(r.files, []),
     mentions: pj(r.mentions, []), wakes: r.wakes_via ? { via: r.wakes_via } : null, state: r.state,
     edited: pj(r.edited, null), deleted: pj(r.deleted, null), reactions: pj(r.reactions, []),
@@ -144,10 +144,10 @@ export class ChannelsStore {
   // ---- messages
   private nextSeq(): number { return ((this.db.query("SELECT MAX(seq) AS s FROM channel_messages").get() as any)?.s ?? 0) + 1 }
   addMessage(m: Omit<MessageRow, "seq">): MessageRow {
-    this.db.run(`INSERT INTO channel_messages (id, room_id, ext_id, seq, at, sender_ref, sender_name, from_me, from_owner, from_agent, text, reply_to, reply_to_ext, thread, chat_ref, sender_ext, subject, files, mentions, wakes_via, state, edited, deleted, reactions, draft_id, event_id, summary_run, sent_by, error)
-      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+    this.db.run(`INSERT INTO channel_messages (id, room_id, ext_id, seq, at, sender_ref, sender_name, from_me, from_owner, from_agent, text, reply_to, reply_to_ext, thread, chat_ref, sender_ext, sender_id, subject, files, mentions, wakes_via, state, edited, deleted, reactions, draft_id, event_id, summary_run, sent_by, error)
+      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
       [m.id, m.room_id, m.ext_id, this.nextSeq(), m.at, m.from.ref, m.from.name, m.from.me ? 1 : 0, m.from.owner ? 1 : 0, m.from.agent ? 1 : 0,
-       m.text, m.reply_to, m.reply_to_ext, m.thread, m.chat_ref, m.sender_ext, m.subject, j(m.files), j(m.mentions), m.wakes?.via ?? null, m.state,
+       m.text, m.reply_to, m.reply_to_ext, m.thread, m.chat_ref, m.sender_ext, m.from.id ?? null, m.subject, j(m.files), j(m.mentions), m.wakes?.via ?? null, m.state,
        m.edited ? j(m.edited) : null, m.deleted ? j(m.deleted) : null, j(m.reactions), m.draft_id, m.event_id, m.summary_run, m.sent_by ? j(m.sent_by) : null, m.error])
     return this.message(m.id)!
   }
