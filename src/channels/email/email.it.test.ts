@@ -226,6 +226,7 @@ run("email connector against a real IMAP/SMTP server", () => {
     })
     first = await until(() => messages().find((m) => m.ext_id === `<q1.${tag}@example.test>`))
     expect(first.addressed_to).toEqual([alias])
+    expect(first.mentions).toEqual([{ ref: alias, is_self: true }])
     expect(first.reply_to).toBeNull()
     expect(first.text).toBe("Subject: Lunch on Thursday?\n\nCan we do lunch on Thursday?")
     expect(first.sender).toEqual({ ref: aliceAddr, name: "Alice", is_self: false })
@@ -290,6 +291,7 @@ run("email connector against a real IMAP/SMTP server", () => {
     const m = await until(() => messages().find((x) => x.ext_id === `<q2.${tag}@example.test>`))
     expect(m.reply_to).toEqual({ ext_id: sentId, sender_is_self: true })
     expect(m.addressed_to).toBeUndefined()
+    expect(m.mentions).toEqual([])
     expect(m.thread).toBe(first.thread)
     expect(m.text).toBe("Subject: Re: Lunch on Thursday?\n\n12:30 is perfect.")
 
@@ -337,7 +339,7 @@ run("email connector against a real IMAP/SMTP server", () => {
   }, 30_000)
 
   test("rooms change: a new folder is watched, a removed one is not", async () => {
-    await connector.setChats("a_it", ["Clients"])
+    await connector.setChats("a_it", ["Clients", "*"])
     await until(() => (lastStatus() === "connected" ? true : undefined))
     const c = new ImapFlow({ ...imap, secure: false, auth: { user: agentAddr, pass: "pw" }, logger: false })
     await c.connect()
@@ -345,6 +347,12 @@ run("email connector against a real IMAP/SMTP server", () => {
     await c.logout()
     const filed = await until(() => events.find((e) => e.type === "message" && e.chat.ref === "Clients"))
     expect(filed).toMatchObject({ chat: { ref: "Clients", kind: "label" } })
+    // Core's generic "*" anyone room reads the Inbox and reports under "*".
+    await aliceSmtp.sendMail({ from: aliceAddr, to: agentAddr, subject: "anyone", text: "via star" })
+    const star = await until(() => events.find((e) => e.type === "message" && e.message.text.includes("via star")))
+    expect(star).toMatchObject({ chat: { ref: "*", kind: "anyone" } })
+    await connector.setChats("a_it", ["Clients"])
+    await Bun.sleep(300)
     const before = messages().length
     await aliceSmtp.sendMail({ from: aliceAddr, to: agentAddr, subject: "inbox again", text: "not a room any more" })
     await Bun.sleep(1500)

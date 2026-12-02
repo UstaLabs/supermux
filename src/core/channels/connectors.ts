@@ -3,6 +3,7 @@
 // here (a missing sidecar binary…). The core asks each connector for its accounts' capabilities and wires its events.
 import type { Connector } from "./connector"
 import { LoopbackConnector } from "./loopback"
+import { createEmailConnector } from "../../channels/email"
 
 export interface ConnectorEnv {
   env: Record<string, string | undefined>
@@ -15,6 +16,7 @@ export function builtinConnectors(e: ConnectorEnv): Connector[] {
   const out: Array<Connector | null> = [
     // Loopback: tests, demos and throwaway brokers only.
     e.env.MUX_TEST_BROKER === "1" || e.env.MUX_CHANNELS_LOOPBACK === "1" ? new LoopbackConnector() : null,
+    createEmailConnector({ log: (msg) => e.log.info("channels_email", { msg }) }),
   ]
   return out.filter((c): c is Connector => c !== null)
 }

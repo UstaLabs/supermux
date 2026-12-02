@@ -164,7 +164,7 @@ describe("parseMail", () => {
     const ev = toInbound(m)
     expect(ev.addressed_to).toEqual(["ahmet.dok+muxie@gmail.com"])
     expect(ev.reply_to).toEqual({ ext_id: "<sm.1@gmail.com>", sender_is_self: true })
-    expect(ev.mentions).toEqual([])
+    expect(ev.mentions).toEqual([{ ref: "ahmet.dok+muxie@gmail.com", is_self: true }])
     expect(ev.text).toBe("Subject: Re: plan\n\nAgreed.")
     expect(decodeFileRef(ev.files[0]!.ref)).toEqual({ folder: "INBOX", uidValidity: "1", uid: 7, index: 0 })
     expect(m.from).toEqual({ address: "alice@a.com", name: "Alice" })
@@ -292,6 +292,8 @@ describe("connector", () => {
     expect(c.password).toBe("abcdefghijklmnop")
     expect(c.imap).toEqual({ host: "imap.gmail.com", port: 993, secure: true })
     expect(() => configFrom(acc({ address: "me@acme.io" }))).toThrow(/imap_host/)
+    expect(configFrom(acc({ address: "me@acme.io", imap_host: "i.acme.io", smtp_host: "s.acme.io" })).smtp).toEqual({ host: "s.acme.io", port: 465, secure: true })
+    expect(configFrom(acc({}, { password: "pw" })).password).toBe("pw") // Core's add-account form names it "password"
     const custom = configFrom(acc({ address: "me@acme.io", imap_host: "mail.acme.io", imap_port: "993", smtp_host: "mail.acme.io", smtp_port: 587 }))
     expect(custom.imap.secure).toBe(true)
     expect(custom.smtp.secure).toBe(false)
