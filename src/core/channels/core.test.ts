@@ -24,7 +24,7 @@ function setup(opts: { now?: () => Date } = {}) {
   ])
   const wakes: Array<{ agent: string; text: string; card: RoomCard }> = []
   const notes: Array<{ agent: string; text: string; card: RoomCard }> = []
-  const needs: Array<{ key: string; title: string }> = []
+  const needs: Array<{ key: string; title: string; open?: string }> = []
   const cleared: string[] = []
   const frames: Array<{ type: string }> = []
   const secrets = new Map<string, string>()
@@ -528,7 +528,7 @@ describe("a request without an 'anyone' room belongs to no Agent (decision A, 2 
     const q = t.core.snapshot().requests[0]!
     expect(q.lands).toEqual({ new_direct: true, agent: "" })
     expect(t.notes.filter((n) => n.card.kind === "request")).toHaveLength(0)
-    expect(t.needs.at(-1)).toMatchObject({ title: "Deniz wants to talk on Loopback · Bot", agent: null })
+    expect(t.needs.at(-1)).toMatchObject({ title: "Deniz wants to talk on Loopback · Bot", agent: null, open: `/settings/channels/request:${q.id}` })
     expect(await t.core.requestApprove(q.id, undefined, OWNER)).toMatchObject({ ok: false, code: "usage" })
     const ok = await t.core.requestApprove(q.id, "s-nova", OWNER)
     expect(ok.ok && ok.value.room.agent).toBe("s-nova")
@@ -547,6 +547,7 @@ describe("a request without an 'anyone' room belongs to no Agent (decision A, 2 
     const q = t.core.snapshot().requests[0]!
     expect(q.lands).toEqual({ room_id: any.value.id, agent: "s-miso" })
     expect(t.needs.at(-1)!.title).toBe("Cust wants to talk to Miso")
+    expect(t.needs.at(-1)!.open).toBeUndefined() // an Agent has it: the usual target
     expect(t.notes.some((n) => n.card.kind === "request")).toBe(true)
   })
 })

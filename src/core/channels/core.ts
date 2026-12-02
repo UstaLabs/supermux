@@ -43,7 +43,7 @@ export interface ChannelsPorts {
   note(agent: string, text: string, card: RoomCard): void
   broadcast(frame: ChannelsFrame): void
   /** A "needs you" notification: drafts (Send/Drop), requests (Let in/Ignore), logged-out accounts (Re-link). */
-  needsYou(n: { key: string; title: string; body: string; agent: string | null; actions: Array<{ id: string; label: string }> }): void
+  needsYou(n: { key: string; title: string; body: string; agent: string | null; actions: Array<{ id: string; label: string }>; open?: string }): void
   /** Withdraw a needs-you notification that no longer applies. */
   clearNeedsYou?(key: string): void
   secrets: { get(id: string): Promise<string | undefined>; put(id: string, v: string): Promise<void>; delete(id: string): Promise<void> }
@@ -389,6 +389,8 @@ export class ChannelsCore {
       title: agentName ? `${msg.sender.name} wants to talk to ${agentName}` : `${msg.sender.name} wants to talk on ${SERVICE_NAME[a.service]} · ${a.label}`,
       body: agentName ? `On ${SERVICE_NAME[a.service]} · ${a.label}: "${msg.text.slice(0, 140)}"` : `"${msg.text.slice(0, 140)}"`,
       agent: agent || null, actions: [{ id: "approve", label: "Let them in" }, { id: "ignore", label: "Ignore" }],
+      // No Agent yet: a tap opens Settings ▸ Channels at this request's Agent picker (Ahmet, 2 Dec).
+      ...(agent ? {} : { open: `/settings/channels/request:${q.id}` }),
     })
     if (agent) this.ports.note(agent, `${msg.sender.name} (${platformId(a.service, msg.sender.ref, msg.sender.handle)}) wants to talk to you on ${SERVICE_NAME[a.service]} · ${a.label}. Only the owner can let them in.`, { kind: "request", request_id: q.id, account_id: a.id, lands_in: anyone?.name ?? "a new direct room" })
   }

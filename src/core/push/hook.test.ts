@@ -292,3 +292,18 @@ test("a request and a notice obey decide too", async () => {
   await firePushToAll({ ...common, payload: { session: "Issues", text: "t", ts: "" }, trigger: "applet_notify" })
   expect(calls).toEqual(["phone", "phone"])
 })
+
+// #79: a Channels request with no Agent yet: a tap opens the app at its Agent picker; the route rides in the payload.
+test("a notice's open route reaches web and native devices unchanged", async () => {
+  const got: any[] = []
+  await firePushToAll({
+    sender: { sendToDevice: async (_d: string, p: any) => { got.push(p); return { ok: true as const } }, sendToChat: async () => ({ ok: true as const }) },
+    nativeSender: { sendToDevice: async (_d: string, p: any) => { got.push(p); return { ok: true as const } } },
+    devices: () => ["browser"],
+    nativeDevices: () => ["phone"],
+    payload: { session: "Channels", text: "Deniz wants to talk on Telegram · Bot", ts: "t", open: "/settings/channels/request:q_1" },
+    trigger: "channels",
+    log: recorder().log,
+  })
+  expect(got.map((p) => p.open)).toEqual(["/settings/channels/request:q_1", "/settings/channels/request:q_1"])
+})
