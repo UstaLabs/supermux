@@ -790,6 +790,14 @@ sealed interface ServerFrame {
     @Serializable @SerialName("applets_changed")
     data object AppletsChanged : ServerFrame
 
+    /** #183 Channels: a new or changed room message (edited, deleted, a reaction, a state moved). */
+    @Serializable @SerialName("channels_message")
+    data class ChannelsMessage(val room_id: String, val message: RoomMessage) : ServerFrame
+
+    /** #183 Channels: a draft made or decided. */
+    @Serializable @SerialName("channels_draft")
+    data class ChannelsDraft(val draft: ChannelDraft) : ServerFrame
+
     /** An Agent's avatar changed (set_avatar or an edit on disk); [avatar] is the new hash, null = none. */
     @Serializable @SerialName("agent_avatar_changed")
     data class AgentAvatarChanged(val id: String = "", val avatar: String? = null) : ServerFrame

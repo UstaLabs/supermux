@@ -139,6 +139,7 @@ fun ChannelsChatFrame(
     }
     // Fresh when the chat opens, then every 15 s while it is on screen: drafts and requests come and go between
     // frames, and a broker without the channels_* frames still shows them within a moment.
+    androidx.compose.runtime.LaunchedEffect(repo) { repo.follow() }
     androidx.compose.runtime.LaunchedEffect(repo) {
         while (true) {
             repo.refresh()

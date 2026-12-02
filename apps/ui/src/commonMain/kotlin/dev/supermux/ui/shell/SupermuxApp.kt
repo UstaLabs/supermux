@@ -927,7 +927,7 @@ fun SupermuxApp(
     }
     // #183 Channels, the Agent side: rooms live on the machine that runs the Agent, so each chat finds its own.
     val channelsSource = remember(fleet) {
-        dev.supermux.ui.channels.LiveChannelsAgentSource<dev.supermux.state.HostStore>(hostOf = { sid -> fleet.appFor(sid) }, apiOf = { it.api })
+        dev.supermux.ui.channels.LiveChannelsAgentSource<dev.supermux.state.HostStore>(hostOf = { sid -> fleet.appFor(sid) }, apiOf = { it.api }, framesOf = { it.client.frames })
     }
     val channelsUi = remember(chatSearch) {
         dev.supermux.ui.channels.ChannelsUi(

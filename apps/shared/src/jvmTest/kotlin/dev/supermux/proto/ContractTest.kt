@@ -31,6 +31,7 @@ class ContractTest {
             "proxy_created", "proxy_updated", "proxy_removed", "applets_changed",
             "notification_prefs", "message_append_alert",
             "channels_account", "channels_account_removed", "channels_room", "channels_room_removed", "channels_request", "channels_login",
+            "channels_message", "channels_draft", "message_append_room_card",
         )
         for (n in names) {
             val frame = json.decodeFromString<ServerFrame>(load(n))
@@ -100,6 +101,8 @@ class ContractTest {
                 is ServerFrame.ProxyUpdated -> {}
                 is ServerFrame.ProxyRemoved -> assertEquals("p-5173", frame.domain)
                 ServerFrame.AppletsChanged -> {}
+                is ServerFrame.ChannelsMessage -> assertEquals("woke", frame.message.state)
+                is ServerFrame.ChannelsDraft -> assertEquals("d_7f2", frame.draft.id)
                 is ServerFrame.AgentAvatarChanged -> {}
                 is ServerFrame.AccountLoginState -> {}
                 is ServerFrame.AccountsSettings -> assertEquals(true, frame.autoResume)

@@ -86,6 +86,9 @@ interface ChannelsAgentRepo {
     val state: StateFlow<AgentChannels>
     /** Read the snapshot again (an Agent's chat opened, a reconnect, a periodic check until frames carry changes). */
     suspend fun refresh()
+
+    /** Apply the broker's live changes (`channels_message`, `channels_draft`) until cancelled. */
+    suspend fun follow() {}
     fun page(roomId: String): StateFlow<RoomPage>
     /** Load (or reload) the newest page of a room. */
     suspend fun open(roomId: String)
@@ -121,11 +124,12 @@ val LocalChannelsAgentSource = staticCompositionLocalOf<ChannelsAgentSource?> { 
 class LiveChannelsAgentSource<H : Any>(
     private val hostOf: (sessionId: String) -> H?,
     private val apiOf: (H) -> BrokerApi?,
+    private val framesOf: (H) -> kotlinx.coroutines.flow.Flow<dev.supermux.proto.ServerFrame>? = { null },
 ) : ChannelsAgentSource {
     private val repos = HashMap<H, LiveChannelsAgentRepo>()
     override fun repoFor(sessionId: String): ChannelsAgentRepo? {
         val h = hostOf(sessionId) ?: return null
-        return repos.getOrPut(h) { LiveChannelsAgentRepo { apiOf(h) } }
+        return repos.getOrPut(h) { LiveChannelsAgentRepo(frames = { framesOf(h) }) { apiOf(h) } }
     }
 }
 
@@ -136,7 +140,10 @@ class LiveChannelsAgentSource<H : Any>(
  * [onMessage], [onDraft] and [onChanged] from the `channels_*` frames; every owner action also applies the broker's
  * answer at once, so the screen never waits for the frame.
  */
-class LiveChannelsAgentRepo(private val api: () -> BrokerApi?) : ChannelsAgentRepo {
+class LiveChannelsAgentRepo(
+    private val frames: () -> kotlinx.coroutines.flow.Flow<dev.supermux.proto.ServerFrame>? = { null },
+    private val api: () -> BrokerApi?,
+) : ChannelsAgentRepo {
     private val _state = MutableStateFlow(AgentChannels())
     override val state: StateFlow<AgentChannels> = _state.asStateFlow()
     private val pages = HashMap<String, MutableStateFlow<RoomPage>>()
@@ -163,6 +170,16 @@ class LiveChannelsAgentRepo(private val api: () -> BrokerApi?) : ChannelsAgentRe
             nextSummary = snap.nextSummary,
             capabilities = snap.capabilities,
         )
+    }
+
+    override suspend fun follow() {
+        frames()?.collect { f ->
+            when (f) {
+                is dev.supermux.proto.ServerFrame.ChannelsMessage -> onMessage(f.room_id, f.message)
+                is dev.supermux.proto.ServerFrame.ChannelsDraft -> onDraft(f.draft)
+                else -> Unit
+            }
+        }
     }
 
     /** A `channels_message` frame: a new or changed room message. */
