@@ -356,7 +356,11 @@ val distDir = layout.buildDirectory.dir("dist/wasmJs/productionExecutable")
 // run 46864200099 once merged with dev (the branch alone measured 9453). No new feature weight; the merge sums both.
 // 2026-12-02 (decision A, Channels App Agent Side): +1 KiB, measured 9456.x KiB on run 46878681904: a request with no
 // Agent opens Settings ▸ Channels at its picker (ChannelsUi.openRequest). Waste check: web-visible UI, a few lines.
-val maxGzipBytes = 9457L * 1024
+// 2026-12-02 (decision A, Channels Settings UI #182): +2 KiB, measured 9458 KiB on run 46885508166 with both halves in:
+// Settings' Agent picker for a request no Agent has (AgentPickSheet, the request:<id> place) and the push "open" route
+// (pushOpenPlace + the web tab's navigate hook). Waste check: all of it runs on the web (the web picks Agents and takes
+// notification taps); no native-only code reaches the bundle.
+val maxGzipBytes = 9459L * 1024
 
 // THE NATIVE EDITOR'S SYNTAX MODULE IS OUTSIDE THAT CEILING, with a ceiling of its own (M5).
 // `supermux-syntax.wasm` is 7.45 MB raw / 2.69 MB gzipped (editor-syntax/native/README.md): counted
