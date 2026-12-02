@@ -66,6 +66,7 @@ CREATE TABLE channel_messages (
   reply_to     TEXT,                         -- m_ id
   reply_to_ext TEXT,
   thread       TEXT,
+  chat_ref     TEXT,                         -- "anyone" rooms: the conversation this message belongs to (broker-internal)
   files        TEXT NOT NULL DEFAULT '[]',
   mentions     TEXT NOT NULL DEFAULT '[]',
   wakes_via    TEXT,

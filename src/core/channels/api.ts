@@ -81,7 +81,9 @@ export interface ChatsResponse { chats: Array<ChatInfo & { room_id: string | nul
 /** POST /channels/rooms → { room }. Unset rules take defaultRoomRules(kind). */
 export interface CreateRoomBody {
   account_id: string
-  chat_ref: string
+  chat_ref: string               // from GET …/chats; "*" with kind "anyone" for "anyone who writes in"
+  kind?: ChatInfo["kind"]        // from the picker's ChatInfo (default "group"; "anyone" when chat_ref is "*")
+  people_count?: number | null
   agent: string                  // an Agent session id (not a worker)
   name?: string
   looks?: Looks
