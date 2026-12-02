@@ -558,11 +558,12 @@ export interface FolderInfo {
   name: string
   /** RFC 6154 special use (\Inbox, \Sent, \All, \Trash, \Junk, \Drafts, \Flagged, \Important). */
   specialUse?: string
-  /** Picking it makes sense as a room (not Sent/Trash/Junk/Drafts, not a \Noselect parent). */
+  /** Picking it makes sense as a room (not Sent/Trash/Junk/Drafts/All Mail, not a \Noselect parent). */
   pickable: boolean
 }
 
-const NOT_PICKABLE = new Set(["\\Sent", "\\Trash", "\\Junk", "\\Drafts"])
+// \All (Gmail's All Mail) holds every mail including our own sent ones: never a room.
+const NOT_PICKABLE = new Set(["\\Sent", "\\Trash", "\\Junk", "\\Drafts", "\\All"])
 
 export async function listFolders(cfg: EmailAccountConfig): Promise<FolderInfo[]> {
   return withImap(cfg, async (c) => {
