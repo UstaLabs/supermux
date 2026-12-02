@@ -23,8 +23,7 @@ fail() { echo "FAIL: $*" >&2; echo "--- broker log (channels) ---" >&2; grep -i 
 
 mkdir -p "$STATE" "$WORKDIR" "$FIXTURE_DIR/stubbin" "$FIXTURE_DIR/home"
 printf '#!/bin/sh\nMODE=echo EXPECT_DEFAULT_DENY=0 exec bun "%s/packages/supermux-core/tests/fixtures/claude-agent.mjs" "$@"\n' "$REPO_ROOT" > "$FIXTURE_DIR/stubbin/claude"
-printf '#!/bin/sh\ncase "$1" in -V) echo "tmux 3.4";; esac\nexit 0\n' > "$FIXTURE_DIR/stubbin/tmux"
-chmod +x "$FIXTURE_DIR/stubbin/claude" "$FIXTURE_DIR/stubbin/tmux"
+chmod +x "$FIXTURE_DIR/stubbin/claude"
 cd "$REPO_ROOT"
 
 PORT="$(bun -e 'const l=Bun.listen({hostname:"127.0.0.1",port:0,socket:{data(){}}}); console.log(l.port); l.stop(true)')"
