@@ -214,9 +214,13 @@ internal fun RoomComposer(
                         fontSize = 13.5.sp, color = cs.onSurfaceVariant, maxLines = 1,
                     )
                 }
+                // The field keeps its own cursor; text set from outside (Edit loads a draft or a message) puts the
+                // cursor at its end, so typing continues the text instead of going in front of it.
+                var field by remember(room.id) { mutableStateOf(androidx.compose.ui.text.input.TextFieldValue(vs.text)) }
+                if (field.text != vs.text) field = androidx.compose.ui.text.input.TextFieldValue(vs.text, androidx.compose.ui.text.TextRange(vs.text.length))
                 BasicTextField(
-                    value = vs.text,
-                    onValueChange = { vs.text = it; vs.error = null },
+                    value = field,
+                    onValueChange = { field = it; vs.text = it.text; vs.error = null },
                     textStyle = TextStyle(fontSize = 13.5.sp, color = cs.onSurface),
                     cursorBrush = SolidColor(palette.accent),
                     maxLines = 6,

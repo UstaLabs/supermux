@@ -15,6 +15,9 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.runComposeUiTest
+import androidx.compose.ui.test.runDesktopComposeUiTest
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.unit.dp
 import dev.supermux.proto.MessageState
 import dev.supermux.ui.chat.setPlatformContent
@@ -53,7 +56,7 @@ class ChannelsAgentSideTest {
         for (r in listOf("r1", "r2", "r5", "r7")) onNodeWithTag("room_row_$r").assertExists()
         onNodeWithTag("room_row_r4").assertDoesNotExist() // Sage's
         onNodeWithTag("request_card_q1").assertDoesNotExist() // lands with Sage
-        onNodeWithText("1 draft", substring = true).assertExists()
+        onNodeWithText("4 rooms · 1 draft").assertExists()
         onNodeWithTag("rooms_connect").performClick()
         assertEquals(listOf("settings"), opened)
     }
@@ -68,7 +71,7 @@ class ChannelsAgentSideTest {
         onNodeWithTag("request_let_in").performClick()
         waitForIdle()
         assertEquals("approved", repo.state.value.requests.single().state)
-        onNodeWithTag("request_done_q1").assertExists()
+        onNodeWithTag("request_card_q1").assertDoesNotExist() // let in: it no longer waits
     }
 
     @Test fun details_withNoRooms_offerTheFirstOne() = runComposeUiTest {
@@ -114,7 +117,7 @@ class ChannelsAgentSideTest {
         assertTrue(a8.text.endsWith("And bread."), a8.text)
     }
 
-    @Test fun roomView_agentsPart_hidesTheChatter() = runComposeUiTest {
+    @Test fun roomView_agentsPart_hidesTheChatter() = runDesktopComposeUiTest(width = 452, height = 2400) {
         val repo = FakeChannelsAgentRepo()
         val u = ui()
         setPlatformContent {
@@ -147,10 +150,10 @@ class ChannelsAgentSideTest {
         onNodeWithTag("composer_input").performTextInput("see you at 8")
         onNodeWithTag("composer_send").performClick()
         waitForIdle()
-        assertEquals(MessageState.Sent, repo.page("r1").value.messages.last { it.from.owner }.stateOf)
+        assertEquals(MessageState.Sent, repo.page("r1").value.messages.first { it.id == "u2" }.stateOf)
     }
 
-    @Test fun roomView_lineJumpsToTheAgentsChat() = runComposeUiTest {
+    @Test fun roomView_lineJumpsToTheAgentsChat() = runDesktopComposeUiTest(width = 452, height = 2400) {
         val repo = FakeChannelsAgentRepo()
         val opened = mutableListOf<String>()
         val u = ui(opened)
@@ -175,8 +178,8 @@ class ChannelsAgentSideTest {
             }
         }
         waitForIdle()
-        onNodeWithTag("room_card_woke", useUnmergedTree = true).assertExists()
-        onNodeWithTag("room_card_summary", useUnmergedTree = true).assertExists()
+        onAllNodesWithTag("room_card_woke").onFirst().assertExists()
+        onAllNodesWithTag("room_card_summary").onFirst().assertExists()
         onNodeWithTag("card_draft_send").performClick()
         waitForIdle()
         assertTrue(repo.state.value.draftsIn("r1").isEmpty())

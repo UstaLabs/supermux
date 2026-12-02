@@ -81,7 +81,7 @@ class ChannelsUi(
         for (it in items) {
             val e = (it as? TimelineItem.Msg)?.entry ?: continue
             val c = e.room_card ?: continue
-            for (k in linkKeys(c)) m.putIfAbsent(k, e.id)
+            for (k in linkKeys(c)) if (k !in m) m[k] = e.id
         }
         links[sessionId] = m
     }
