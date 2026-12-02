@@ -73,6 +73,11 @@ async function diagnose(): Promise<void> {
 }
 
 export async function main(): Promise<void> {
+  // Like every UI spec: it needs the throwaway broker scripts/test-broker.sh starts (a plain `bun test` skips it).
+  if (process.env.MUX_RUN_UI_SMOKE !== "1") {
+    console.log("skipping Channels agent UI; run through scripts/test-broker.sh")
+    return
+  }
   const f = fixtureFromEnv()
   const browser = await launchBrowser()
   try {
