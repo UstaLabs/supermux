@@ -110,8 +110,8 @@ internal fun roomPalette(skin: RoomSkin): RoomPalette {
     val cs = MaterialTheme.colorScheme
     val light = cs.surface.luminance() > 0.5f
     val brand = when (skin) {
-        RoomSkin.WhatsApp -> ServiceMarks.WhatsApp.color
-        RoomSkin.Telegram -> ServiceMarks.Telegram.color
+        RoomSkin.WhatsApp -> ChannelBrand.WhatsApp.tone
+        RoomSkin.Telegram -> ChannelBrand.Telegram.tone
         else -> cs.primary
     }
     val chatty = skin == RoomSkin.WhatsApp || skin == RoomSkin.Telegram

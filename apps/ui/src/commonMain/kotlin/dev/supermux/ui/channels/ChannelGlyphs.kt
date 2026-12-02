@@ -1,5 +1,5 @@
-// #79 Channels: the prototype's glyphs (one 1.6 stroke on a 24 grid, round ends, no fills, as KitGlyphs) and the
-// service tiles — a flat coloured square with a hand-drawn mark. No logo is copied; only the service's colour is.
+// #79 Channels: the prototype's glyphs (one 1.6 stroke on a 24 grid, round ends, no fills, as KitGlyphs), and
+// ServiceTile, the Agent side's door to the shared service marks (BrandMarks.kt).
 package dev.supermux.ui.channels
 
 import androidx.compose.foundation.background
@@ -58,7 +58,7 @@ object ChannelGlyphs {
         listOf(
             Back, Chevron, Check, Close, Plus, Sliders, Memory, Shield, Person, Chat, Group, At, Clock, Bolt, Send, Hand,
             Eye, Warn, Lock, Tag, Users, Plug, Edit, Bell, Attach, File, Reply,
-        ) + ServiceMarks.entries.map { it.glyph }
+        )
     }
 
     internal fun glyph(name: String, vararg paths: String, width: Float = 1.6f): ImageVector {
@@ -84,36 +84,6 @@ object ChannelGlyphs {
 
     internal fun circle(cx: Float, cy: Float, r: Float) =
         "M${cx - r} ${cy}a$r $r 0 1 0 ${2 * r} 0a$r $r 0 1 0 ${-2 * r} 0"
-}
-
-/** A service's colour and mark. WhatsApp Business shares WhatsApp's; Loopback (the test connector) is neutral. */
-enum class ServiceMarks(val wire: String, val color: Color, private val d: List<String>) {
-    WhatsApp(
-        "whatsapp", Color(0xFF25A35A),
-        listOf("M12 4.5a7.5 7.5 0 0 0-6.4 11.4L4.5 19.5l3.7-1A7.5 7.5 0 1 0 12 4.5z", "M9.3 8.8c.3 2.6 2.6 5.1 5.4 5.6l1-1.1-1.6-.9-.7.6c-1-.4-1.9-1.3-2.3-2.3l.6-.7-.9-1.6z"),
-    ),
-    Telegram("telegram", Color(0xFF2A8FD0), listOf("M4.5 11.5l14.5-6-2.5 13-4.5-3.5-2.5 2.5v-4l6.5-6-8 5z")),
-    Email("email", Color(0xFF7A6A58), listOf("M4.5 6.5h15v11h-15z", "M5 7l7 5.5L19 7")),
-    Slack("slack", Color(0xFF6B3F74), listOf("M9.5 4.5v15M14.5 4.5v15M4.5 9.5h15M4.5 14.5h15")),
-    Discord(
-        "discord", Color(0xFF5865C8),
-        listOf("M7 7.5c3-1.3 7-1.3 10 0l1.5 8.5c-1.6 1.3-3.3 2-4.5 2l-.8-1.5M7 7.5L5.5 16c1.6 1.3 3.3 2 4.5 2l.8-1.5", "M9.5 12.5h.01M14.5 12.5h.01"),
-    ),
-    Loopback("loopback", Color(0xFF5F6B7A), listOf("M8 8.5a3.5 3.5 0 1 0 0 7h8a3.5 3.5 0 1 0 0-7z")),
-    ;
-
-    val glyph: ImageVector by lazy { ChannelGlyphs.glyph("svc.$wire", *d.toTypedArray(), width = 1.8f) }
-
-    companion object {
-        fun of(service: String?): ServiceMarks = when (service) {
-            "whatsapp", "whatsapp_business" -> WhatsApp
-            "telegram" -> Telegram
-            "email" -> Email
-            "slack" -> Slack
-            "discord" -> Discord
-            else -> Loopback
-        }
-    }
 }
 
 /**
