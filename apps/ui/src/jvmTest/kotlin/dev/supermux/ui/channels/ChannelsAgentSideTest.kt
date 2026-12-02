@@ -18,6 +18,8 @@ import androidx.compose.ui.test.runComposeUiTest
 import androidx.compose.ui.test.runDesktopComposeUiTest
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.unit.dp
 import dev.supermux.proto.MessageState
 import dev.supermux.ui.chat.setPlatformContent
@@ -214,7 +216,7 @@ class ChannelsAgentSideTest {
         waitUntil(timeoutMillis = 10_000) { dev.supermux.ui.i18n.localized(dev.supermux.ui.i18n.Str.chagent_all) == "Tümü" }
         waitForIdle()
         onNodeWithText("Tümü").assertExists()
-        onNodeWithText("Miso taslak yazdı · seni bekliyor").assertExists()
+        onAllNodesWithText("Miso taslak yazdı · seni bekliyor").assertCountEquals(2) // under the bubble and above the composer
     }
 
     @Test fun business_pastTheWindow_onlyATemplateGoesOut() = runComposeUiTest {
