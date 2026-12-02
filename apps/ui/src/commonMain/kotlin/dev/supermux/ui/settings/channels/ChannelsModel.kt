@@ -149,6 +149,7 @@ fun ChannelAccount.connectWay(): ConnectWay? = when (howKind) {
     AccountHow.LinkedNumber -> ConnectWay.WhatsAppLinked
     AccountHow.BusinessApi -> ConnectWay.WhatsAppBusiness
     AccountHow.Bot -> ConnectWay.TelegramBot
+    AccountHow.Loopback -> ConnectWay.Loopback
     AccountHow.Imap -> if (address_masked.endsWith("@gmail.com") || address_masked.endsWith("@googlemail.com")) ConnectWay.Gmail else ConnectWay.Imap
     else -> null
 }
@@ -170,6 +171,8 @@ enum class ConnectWay(
     TelegramBusiness(ServiceMark.Telegram, ChannelService.Telegram, null, later = true),
     Gmail(ServiceMark.Email, ChannelService.Email, AccountHow.Imap),
     Imap(ServiceMark.Email, ChannelService.Email, AccountHow.Imap),
+    /** Core's fake service: offered only by a broker that runs it (a test broker, a demo). */
+    Loopback(ServiceMark.Loopback, ChannelService.Loopback, AccountHow.Loopback),
     ;
 
     companion object {
@@ -189,7 +192,7 @@ fun ServiceMark.connectable(snapshot: ChannelsSnapshot? = null): Boolean = Conne
 fun ChannelsSnapshot?.offers(way: ConnectWay): Boolean {
     if (way.later) return false
     val services = this?.services.orEmpty()
-    if (services.isEmpty()) return true
+    if (services.isEmpty()) return way != ConnectWay.Loopback
     return services.any { it.service == way.service?.wire && it.how == way.how?.wire && it.available }
 }
 

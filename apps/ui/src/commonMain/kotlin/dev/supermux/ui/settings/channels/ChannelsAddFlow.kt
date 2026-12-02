@@ -229,7 +229,7 @@ private fun ServiceStep(snap: ChannelsSnapshot?, onPick: (ServiceMark) -> Unit) 
         verticalArrangement = Arrangement.spacedBy(8.dp),
         maxItemsInEachRow = perRow,
     ) {
-        for (mark in ADD_GRID) {
+        for (mark in ADD_GRID + listOfNotNull(ServiceMark.Loopback.takeIf { snap.offers(ConnectWay.Loopback) })) {
             val later = !mark.connectable(snap)
             val n = snap?.countOf(mark) ?: 0
             val shape = RoundedCornerShape(8.dp)
@@ -266,6 +266,7 @@ private fun ConnectWay.text(): WayText = when (this) {
     ConnectWay.TelegramBusiness -> WayText(Str.ch_how_tgbiz_t, Str.ch_how_tgbiz_s, Str.ch_later, Str.ch_how_tgbiz_risk)
     ConnectWay.Gmail -> WayText(Str.ch_how_gmail_t, Str.ch_how_gmail_s, Str.ch_how_gmail_tag, Str.ch_how_gmail_risk)
     ConnectWay.Imap -> WayText(Str.ch_how_imap_t, Str.ch_how_imap_s, Str.ch_how_imap_tag, null)
+    ConnectWay.Loopback -> WayText(Str.ch_svc_loopback, Str.ch_how_loopback, null, null)
 }
 
 @OptIn(ExperimentalLayoutApi::class)
