@@ -192,6 +192,19 @@ internal fun RoomComposer(
         val window = target?.let { page.windows[it] } ?: page.window
         val windowClosed = account?.how == "business_api" && window != null &&
             (dev.supermux.chat.parseChatTs(window.open_until) ?: Long.MAX_VALUE) < kotlin.time.Clock.System.now().toEpochMilliseconds()
+        // While it is open, say when the window closes (the last few hours matter most).
+        val leftMs = window?.let { w -> dev.supermux.chat.parseChatTs(w.open_until)?.let { it - kotlin.time.Clock.System.now().toEpochMilliseconds() } }
+        if (account?.how == "business_api" && !windowClosed && leftMs != null && leftMs > 0) {
+            val hours = ((leftMs + 3_599_999) / 3_600_000).toInt()
+            Row(Modifier.padding(bottom = 6.dp).testTag("composer_window"), verticalAlignment = Alignment.CenterVertically) {
+                Icon(ChannelGlyphs.Clock, null, tint = if (hours <= 3) warn else cs.onSurfaceVariant, modifier = Modifier.size(13.dp))
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    dev.supermux.ui.i18n.localizedPlural(dev.supermux.ui.i18n.Plurals.chagent_window_closes_in, hours, hours),
+                    fontSize = 11.5.sp, color = if (hours <= 3) warn else cs.onSurfaceVariant,
+                )
+            }
+        }
         if (windowClosed) {
             TemplateComposer(room, account, page, vs, repo, palette)
         } else Row(verticalAlignment = Alignment.CenterVertically) {
@@ -261,7 +274,11 @@ internal fun RoomComposer(
         Row(Modifier.padding(top = 6.dp), verticalAlignment = Alignment.Top) {
             Icon(if (acct) ChannelGlyphs.Shield else ChannelGlyphs.Person, null, tint = cs.onSurfaceVariant, modifier = Modifier.padding(top = 1.dp).size(12.dp))
             Spacer(Modifier.width(6.dp))
-            Text(sendAsText(account, agentName, room.trigger_word), fontSize = 11.sp, lineHeight = 15.sp, color = cs.onSurfaceVariant, modifier = Modifier.testTag("composer_who"))
+            val paid = repo.state.value.caps(room.account_id)?.paid == true
+            Text(
+                (if (paid) localized(Str.chagent_paid) + " " else "") + sendAsText(account, agentName, room.trigger_word),
+                fontSize = 11.sp, lineHeight = 15.sp, color = cs.onSurfaceVariant, modifier = Modifier.testTag("composer_who"),
+            )
         }
     }
 }

@@ -24,7 +24,8 @@
     <string name="chagent_rooms">Odalar</string>
     <string name="chagent_next_summaries">Sıradaki özetler</string>
     <string name="chagent_about">Hakkında</string>
-    <string name="chagent_tpl_closed">24 saatlik süre doldu: yalnızca onaylı bir şablon gönderilebilir.</string>
+    <string name="chagent_paid">Ücretli kanal: Meta her mesajı ücretlendirir.</string>
+    <string name="chagent_tpl_closed">Kapandı: yalnızca onaylı bir şablon gönderilebilir.</string>
     <string name="chagent_tpl_none">Bu numaranın henüz onaylı şablonu yok. Meta'nın WhatsApp Yöneticisi'nden ekleyebilirsin.</string>
     <string name="chagent_tpl_param">Değer {{%1$d}}</string>
     <string name="chagent_tpl_send">%1$s gönder</string>
@@ -161,6 +162,10 @@
     <plurals name="chagent_more_messages">
         <item quantity="one">ve öncesinde %1$d mesaj</item>
         <item quantity="other">ve öncesinde %1$d mesaj</item>
+    </plurals>
+    <plurals name="chagent_window_closes_in">
+        <item quantity="one">24 saatlik süre %1$d sa içinde kapanıyor</item>
+        <item quantity="other">24 saatlik süre %1$d sa içinde kapanıyor</item>
     </plurals>
     <plurals name="chagent_see_messages">
         <item quantity="one">Odadaki %1$d mesajı gör</item>

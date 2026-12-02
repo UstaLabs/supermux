@@ -145,6 +145,8 @@ data class ChannelCaps(
     val files: JsonObject? = null,
     /** A safety rate limit for sends ({per_minute}); null when only the service's own apply. */
     val send_rate: JsonObject? = null,
+    /** v2: the service bills per message (WhatsApp Business): the composer says it's a paid channel. */
+    val paid: Boolean = false,
 )
 
 /**

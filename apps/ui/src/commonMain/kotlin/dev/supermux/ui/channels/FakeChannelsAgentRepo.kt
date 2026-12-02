@@ -77,7 +77,7 @@ class FakeChannelsAgentRepo(
 
     private val capabilities = mapOf(
         "c1" to whatsappCaps,
-        "c2" to ChannelCaps(react = true, reply = true, reply_window_sec = 86_400),
+        "c2" to ChannelCaps(react = true, reply = true, reply_window_sec = 86_400, paid = true),
         "c3" to ChannelCaps(ChannelWindowCap(true, null), ChannelWindowCap(true, 48 * 3600), react = true, reply = true, groups = true, mentions = true),
         "c4" to ChannelCaps(reply = true, threads = true),
         "c6" to whatsappCaps,

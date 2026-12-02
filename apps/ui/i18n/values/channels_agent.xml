@@ -24,7 +24,8 @@
     <string name="chagent_rooms">Rooms</string>
     <string name="chagent_next_summaries">Next summaries</string>
     <string name="chagent_about">About</string>
-    <string name="chagent_tpl_closed">The 24-hour window is closed: only an approved template can go out.</string>
+    <string name="chagent_paid">Paid channel: Meta bills each message.</string>
+    <string name="chagent_tpl_closed">Closed: only an approved template can be sent.</string>
     <string name="chagent_tpl_none">This number has no approved templates yet. Add one in Meta's WhatsApp Manager.</string>
     <string name="chagent_tpl_param">Value {{%1$d}}</string>
     <string name="chagent_tpl_send">Send %1$s</string>
@@ -161,6 +162,10 @@
     <plurals name="chagent_more_messages">
         <item quantity="one">and %1$d message before it</item>
         <item quantity="other">and %1$d messages before it</item>
+    </plurals>
+    <plurals name="chagent_window_closes_in">
+        <item quantity="one">The 24-hour window closes in %1$d h</item>
+        <item quantity="other">The 24-hour window closes in %1$d h</item>
     </plurals>
     <plurals name="chagent_see_messages">
         <item quantity="one">See %1$d message in the room</item>
