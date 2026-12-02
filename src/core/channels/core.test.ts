@@ -439,3 +439,17 @@ test("the picker passes the connector's is_self (Message yourself) through", asy
   const c = await t.core.chats(account)
   expect(c.ok && c.value.find((x) => x.chat_ref === "me")?.is_self).toBe(true)
 })
+
+test("a linked number is the owner's own identity unless the app says it is a spare", async () => {
+  const t = setup()
+  await t.core.start({ tickMs: 0 })
+  ;(t.core as any).connectors.set("whatsapp", t.lb)
+  ;(t.core as any).services = () => [{ service: "whatsapp", how: "linked_number", available: true, why_not: null, connect: "qr_or_phone", fields: [], risk: null }]
+  const mine = await t.core.createAccount({ service: "whatsapp", how: "linked_number", label: "Mine" }, OWNER)
+  const spare = await t.core.createAccount({ service: "whatsapp", how: "linked_number", label: "Spare", own_identity: false }, OWNER)
+  expect(mine.ok && mine.value.own_identity).toBe(true)
+  expect(spare.ok && spare.value.own_identity).toBe(false)
+  if (!spare.ok) throw new Error()
+  const fixed = await t.core.updateAccount(spare.value.id, { own_identity: true }, OWNER)
+  expect(fixed.ok && fixed.value.own_identity).toBe(true)
+})
