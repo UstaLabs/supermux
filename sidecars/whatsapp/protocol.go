@@ -1,14 +1,15 @@
 package main
 
-// The wire protocol between the broker and this sidecar: one JSON object per line on stdin (requests) and
-// stdout (responses and events). Nothing else is ever written to stdout; logs go to stderr.
+// The wire protocol between the broker and this sidecar, as published by Channels Core in
+// src/core/channels/sidecar-protocol.ts (protocol 1). One JSON object per line on stdin (requests) and stdout
+// (replies and events). Nothing else is ever written to stdout; logs go to stderr.
 //
-//	request   {"id": 7, "op": "send", ...op fields}
-//	response  {"id": 7, "ok": true, "result": {...}}   or   {"id": 7, "ok": false, "error": {"code": "...", "message": "..."}}
-//	event     {"event": "message", ...}
+//	request   {"id": "7", "op": "send", "params": {...}}
+//	reply     {"id": "7", "ok": true, "result": {...}}
+//	          {"id": "7", "ok": false, "error": {"code": "...", "message": "...", "retry_after_sec"?: n}}
+//	event     {"event": "message", "data": {...}}        data = a ConnectorEvent (connector.ts) minus its type
 //
-// The TypeScript mirror is src/channels/whatsapp-linked/protocol.ts; keep the two in step and bump
-// ProtocolVersion on any incompatible change.
+// `account` is always the broker's account id (a_…). Which whatsmeow device serves it is set by `open`.
 
 import (
 	"bufio"
@@ -20,69 +21,72 @@ import (
 const ProtocolVersion = 1
 
 type Request struct {
-	ID int64  `json:"id"`
-	Op string `json:"op"`
-
-	Account string `json:"account,omitempty"` // the device JID, e.g. "6285…:12@s.whatsapp.net"
-	Chat    string `json:"chat,omitempty"`
-
-	// login.start / login.cancel
-	LoginID string `json:"login_id,omitempty"`
-	Method  string `json:"method,omitempty"` // "qr" | "phone"
-	Phone   string `json:"phone,omitempty"`
-
-	// send / edit / revoke / react
-	Text     string     `json:"text,omitempty"`
-	ReplyTo  *ReplyRef  `json:"reply_to,omitempty"`
-	Mentions []string   `json:"mentions,omitempty"`
-	Media    *OutMedia  `json:"media,omitempty"`
-	Message  string     `json:"message,omitempty"` // target message id for edit / revoke / react
-	Sender   string     `json:"sender,omitempty"`  // target message's sender for react / revoke of others' messages
-	Emoji    *string    `json:"emoji,omitempty"`   // "" removes a reaction
-	On       *bool      `json:"on,omitempty"`      // typing
-	Handle   string     `json:"handle,omitempty"`  // media.download
-	Path     string     `json:"path,omitempty"`    // media.download destination
-	Chats    []string   `json:"chats,omitempty"`   // watch
-	All      bool       `json:"all,omitempty"`     // watch
+	ID     string          `json:"id"`
+	Op     string          `json:"op"`
+	Params json.RawMessage `json:"params"`
 }
 
-type ReplyRef struct {
-	ID     string `json:"id"`
-	Sender string `json:"sender,omitempty"`
-	Text   string `json:"text,omitempty"`
+// Params is the union of every op's params; each op reads the fields it needs.
+type Params struct {
+	Protocol int    `json:"protocol,omitempty"`
+	Account  string `json:"account,omitempty"`
+
+	// open / close
+	Store     string `json:"store,omitempty"`
+	DeviceJID string `json:"device_jid,omitempty"` // "" = a new, unlinked device; "auto" = adopt the store's one unclaimed device
+	Forget    bool   `json:"forget,omitempty"`
+
+	// login
+	Method string `json:"method,omitempty"` // qr | phone
+	Phone  string `json:"phone,omitempty"`
+
+	// send / edit / revoke / react / mark_read
+	Chat          string     `json:"chat,omitempty"`
+	Text          string     `json:"text,omitempty"`
+	ReplyTo       string     `json:"reply_to,omitempty"`
+	ReplyToSender string     `json:"reply_to_sender,omitempty"` // optional: the quoted message's sender ref, when the broker knows it
+	Thread        string     `json:"thread,omitempty"`
+	Files         []OutFile  `json:"files,omitempty"`
+	Mentions      []string   `json:"mentions,omitempty"`
+	ExtID         string     `json:"ext_id,omitempty"`
+	ExtIDs        []string   `json:"ext_ids,omitempty"`
+	Sender        string     `json:"sender,omitempty"` // optional for react: the target message's sender ref
+	Emoji         *string    `json:"emoji,omitempty"`
+
+	// media
+	Ref  string `json:"ref,omitempty"`
+	Dest string `json:"dest,omitempty"`
 }
 
-type OutMedia struct {
+type OutFile struct {
 	Path string `json:"path"`
-	Kind string `json:"kind"` // image | video | audio | voice | document | sticker
+	Kind string `json:"kind"` // FileKind: photo | document | voice | audio | video | sticker
+	Name string `json:"name"`
 	Mime string `json:"mime,omitempty"`
-	Name string `json:"name,omitempty"`
 }
 
 type ErrorBody struct {
-	Code    string `json:"code"`
-	Message string `json:"message"`
+	Code          string `json:"code"`
+	Message       string `json:"message"`
+	RetryAfterSec int    `json:"retry_after_sec,omitempty"`
 }
 
-type Response struct {
-	ID     int64      `json:"id"`
+type Reply struct {
+	ID     string     `json:"id"`
 	OK     bool       `json:"ok"`
 	Result any        `json:"result,omitempty"`
 	Error  *ErrorBody `json:"error,omitempty"`
 }
 
-// Error codes the broker can branch on.
+// ConnectorErrorCode (connector.ts).
 const (
-	ErrBadRequest    = "bad_request"
-	ErrUnknownOp     = "unknown_op"
-	ErrNoAccount     = "no_account"
-	ErrNotConnected  = "not_connected"
-	ErrNotAllowed    = "not_allowed" // e.g. editing someone else's message
-	ErrTooLate       = "too_late"    // outside the service's edit / delete window
-	ErrMedia         = "media"
-	ErrSend          = "send_failed"
-	ErrLogin         = "login_failed"
-	ErrInternal      = "internal"
+	ErrUnsupported  = "unsupported"
+	ErrWindowClosed = "window_closed"
+	ErrTooLarge     = "too_large"
+	ErrRateLimited  = "rate_limited"
+	ErrLoggedOut    = "logged_out"
+	ErrNotFound     = "not_found"
+	ErrService      = "service_error"
 )
 
 type opError struct {
@@ -94,89 +98,93 @@ func (e *opError) Error() string { return e.msg }
 
 func fail(code, msg string) error { return &opError{code: code, msg: msg} }
 
-// ---- events ----
+// ---- events: ConnectorEvent shapes (connector.ts) ----
 
-type AccountInfo struct {
-	Account       string `json:"account"`        // device JID (with device part)
-	Number        string `json:"number"`         // the phone number's JID, no device part
-	LID           string `json:"lid,omitempty"`  // the account's own LID, no device part
-	PushName      string `json:"push_name,omitempty"`
-	State         string `json:"state"` // idle | connecting | connected | disconnected | logged_out | outdated | banned | replaced
-	Reason        string `json:"reason,omitempty"`
-	LastConnected string `json:"last_connected,omitempty"` // RFC 3339
+type EvChat struct {
+	Ref  string `json:"ref"`
+	Name string `json:"name"`
+	Kind string `json:"kind"` // RoomKind: direct | group
 }
 
-type InMedia struct {
-	Kind     string `json:"kind"` // image | video | audio | voice | document | sticker
-	Mime     string `json:"mime,omitempty"`
-	Size     uint64 `json:"size,omitempty"`
-	Name     string `json:"name,omitempty"`
-	Seconds  uint32 `json:"seconds,omitempty"`
-	Handle   string `json:"handle"` // opaque; pass to media.download
+type EvSender struct {
+	Ref    string `json:"ref"`
+	Name   string `json:"name"`
+	IsSelf bool   `json:"is_self"`
+	IsBot  bool   `json:"is_bot,omitempty"`
 }
 
-type Quoted struct {
-	ID     string `json:"id"`
-	Sender string `json:"sender,omitempty"`
-	// FromAccount is true when the quoted message was sent from this account's number (by the owner's phone
-	// OR by this sidecar). Whether it was the Agent's is the broker's call: it matches ID against its own sends.
-	FromAccount bool   `json:"from_account"`
-	Text        string `json:"text,omitempty"`
+type EvMention struct {
+	Ref    string `json:"ref"`
+	Name   string `json:"name,omitempty"`
+	IsSelf bool   `json:"is_self"`
 }
 
-type MessageEvent struct {
-	Event        string   `json:"event"` // "message"
-	Account      string   `json:"account"`
-	Chat         string   `json:"chat"`
-	ChatAlt      string   `json:"chat_alt,omitempty"`
-	ChatType     string   `json:"chat_type"` // dm | group | self
-	ID           string   `json:"id"`
-	Sender       string   `json:"sender"`
-	SenderAlt    string   `json:"sender_alt,omitempty"`
-	SenderName   string   `json:"sender_name,omitempty"`
-	FromMe       bool     `json:"from_me"` // sent from this account's number (the owner's phone or another linked device)
-	TS           string   `json:"ts"`
-	Text         string   `json:"text,omitempty"`
-	Mentions     []string `json:"mentions,omitempty"`
-	MentionsSelf bool     `json:"mentions_self"`
-	Quoted       *Quoted  `json:"quoted,omitempty"`
-	Media        *InMedia `json:"media,omitempty"`
-	Unsupported  string   `json:"unsupported,omitempty"` // e.g. "location", "poll", "contact": shown as a placeholder
-	Forwarded    bool     `json:"forwarded,omitempty"`
+type EvReplyTo struct {
+	ExtID        string `json:"ext_id"`
+	SenderIsSelf bool   `json:"sender_is_self"`
 }
 
-type EditEvent struct {
-	Event   string `json:"event"` // "message.edited"
+type EvFile struct {
+	Ref  string `json:"ref"`
+	Kind string `json:"kind"`
+	Name string `json:"name,omitempty"`
+	Mime string `json:"mime,omitempty"`
+	Size uint64 `json:"size,omitempty"`
+	// Extra to the contract: a voice note's or video's length.
+	Seconds uint32 `json:"seconds,omitempty"`
+}
+
+// InboundRoomMessage.
+type EvMessageBody struct {
+	ExtID    string      `json:"ext_id"`
+	At       string      `json:"at"`
+	Sender   EvSender    `json:"sender"`
+	Text     string      `json:"text"`
+	Mentions []EvMention `json:"mentions"`
+	ReplyTo  *EvReplyTo  `json:"reply_to"`
+	Thread   *string     `json:"thread"`
+	Files    []EvFile    `json:"files"`
+	// Extras to the contract, ignored by a broker that does not know them.
+	Unsupported string `json:"unsupported,omitempty"` // location | contact | poll | event: shown as a placeholder
+	Forwarded   bool   `json:"forwarded,omitempty"`
+}
+
+type EvMessage struct {
+	Account string        `json:"account"`
+	Chat    EvChat        `json:"chat"`
+	Message EvMessageBody `json:"message"`
+}
+
+type EvEdited struct {
 	Account string `json:"account"`
 	Chat    string `json:"chat"`
-	ID      string `json:"id"` // the edited message
-	Sender  string `json:"sender"`
-	FromMe  bool   `json:"from_me"`
+	ExtID   string `json:"ext_id"`
 	Text    string `json:"text"`
-	TS      string `json:"ts"`
+	At      string `json:"at"`
+	BySelf  bool   `json:"by_self"`
 }
 
-type DeleteEvent struct {
-	Event   string `json:"event"` // "message.deleted"
+type EvDeleted struct {
 	Account string `json:"account"`
 	Chat    string `json:"chat"`
-	ID      string `json:"id"`
-	Sender  string `json:"sender"`
-	FromMe  bool   `json:"from_me"`
-	TS      string `json:"ts"`
+	ExtID   string `json:"ext_id"`
+	At      string `json:"at"`
+	BySelf  bool   `json:"by_self"`
 }
 
-type ReactionEvent struct {
-	Event        string `json:"event"` // "reaction"
-	Account      string `json:"account"`
-	Chat         string `json:"chat"`
-	ID           string `json:"id"` // the message reacted to
-	TargetFromMe bool   `json:"target_from_me"`
-	Sender       string `json:"sender"`
-	SenderName   string `json:"sender_name,omitempty"`
-	FromMe       bool   `json:"from_me"`
-	Emoji        string `json:"emoji"` // "" = reaction removed
-	TS           string `json:"ts"`
+type EvReaction struct {
+	Account string   `json:"account"`
+	Chat    string   `json:"chat"`
+	ExtID   string   `json:"ext_id"`
+	Emoji   string   `json:"emoji"`
+	Sender  EvSender `json:"sender"`
+	At      string   `json:"at"`
+}
+
+// event wraps a converted ConnectorEvent with its wire name.
+type event struct {
+	name string
+	data any
 }
 
 // ---- line IO ----
@@ -191,7 +199,7 @@ func newWire(w io.Writer) *wire { return &wire{out: bufio.NewWriter(w)} }
 func (w *wire) write(v any) {
 	b, err := json.Marshal(v)
 	if err != nil {
-		b, _ = json.Marshal(map[string]any{"event": "log", "level": "error", "message": "unencodable event: " + err.Error()})
+		return // every value we write is plain data; an encoding failure is a bug, never a half line
 	}
 	w.mu.Lock()
 	defer w.mu.Unlock()
@@ -200,10 +208,9 @@ func (w *wire) write(v any) {
 	_ = w.out.Flush()
 }
 
-func (w *wire) event(name string, fields map[string]any) {
-	m := map[string]any{"event": name}
-	for k, v := range fields {
-		m[k] = v
-	}
-	w.write(m)
+func (w *wire) event(name string, data any) {
+	w.write(struct {
+		Event string `json:"event"`
+		Data  any    `json:"data"`
+	}{name, data})
 }

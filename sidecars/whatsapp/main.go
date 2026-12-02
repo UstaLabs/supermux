@@ -13,14 +13,12 @@ package main
 import (
 	"bufio"
 	"context"
-	"database/sql"
 	"encoding/json"
 	"flag"
 	"fmt"
 	"io"
 	"os"
 	"os/signal"
-	"path/filepath"
 	"runtime"
 	"runtime/debug"
 	"strings"
@@ -28,7 +26,6 @@ import (
 	"time"
 
 	"go.mau.fi/whatsmeow/store"
-	"go.mau.fi/whatsmeow/store/sqlstore"
 	waLog "go.mau.fi/whatsmeow/util/log"
 	_ "modernc.org/sqlite"
 )
@@ -37,7 +34,6 @@ import (
 var SidecarVersion = "dev"
 
 func main() {
-	dbPath := flag.String("db", "", "path of the whatsmeow session store (SQLite); created when missing")
 	logLevel := flag.String("log", "WARN", "whatsmeow log level on stderr: DEBUG, INFO, WARN, ERROR or NONE")
 	noVersionCheck := flag.Bool("no-version-check", false, "do not fetch the current WhatsApp Web version at start (tests)")
 	printVersion := flag.Bool("version", false, "print the version as JSON and exit")
@@ -47,10 +43,6 @@ func main() {
 		b, _ := json.Marshal(versionInfo())
 		fmt.Println(string(b))
 		return
-	}
-	if *dbPath == "" {
-		fmt.Fprintln(os.Stderr, "supermux-wa: -db is required")
-		os.Exit(2)
 	}
 	setPrivateUmask()
 
@@ -62,28 +54,9 @@ func main() {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
-	if err := os.MkdirAll(filepath.Dir(*dbPath), 0o700); err != nil {
-		fatal("cannot create the store directory: %v", err)
-	}
-	db, err := sql.Open("sqlite", "file:"+*dbPath+"?_pragma=foreign_keys(1)&_pragma=busy_timeout(10000)&_pragma=journal_mode(WAL)&_pragma=synchronous(NORMAL)")
-	if err != nil {
-		fatal("cannot open the session store: %v", err)
-	}
-	db.SetMaxOpenConns(1) // one writer; whatsmeow serialises its own work and SQLite prefers it
-	container := sqlstore.NewWithDB(db, "sqlite", log.Sub("store"))
-	if err := container.Upgrade(ctx); err != nil {
-		fatal("cannot prepare the session store: %v", err)
-	}
-	for _, f := range []string{*dbPath, *dbPath + "-wal", *dbPath + "-shm"} {
-		_ = os.Chmod(f, 0o600)
-	}
-
-	s := newSidecar(ctx, newWire(os.Stdout), container, log)
+	s := newSidecar(ctx, newWire(os.Stdout), log)
 	if !*noVersionCheck {
 		s.refreshWAVersion(ctx, 8*time.Second)
-	}
-	if err := s.loadAccounts(ctx); err != nil {
-		fatal("cannot read the session store: %v", err)
 	}
 	go s.keeper(ctx)
 
@@ -95,9 +68,9 @@ func main() {
 		os.Exit(0)
 	}()
 
-	s.w.event("ready", map[string]any{"protocol": ProtocolVersion, "version": versionInfo()})
+	s.w.event("ready", map[string]any{"pid": os.Getpid()})
 	s.serve(ctx, os.Stdin)
-	// stdin closed: the broker is gone, so are we
+	// stdin closed: the broker is gone, and so are we
 	s.shutdown()
 }
 
@@ -117,21 +90,25 @@ func (s *sidecar) serve(ctx context.Context, r io.Reader) {
 			continue
 		}
 		var req Request
-		if err := json.Unmarshal(line, &req); err != nil {
-			s.w.write(Response{ID: 0, OK: false, Error: &ErrorBody{Code: ErrBadRequest, Message: "not JSON: " + err.Error()}})
+		if err := json.Unmarshal(line, &req); err != nil || req.ID == "" {
+			// no id to answer to; say so on stderr, never as a protocol line the broker would have to guess about
+			fmt.Fprintf(os.Stderr, "supermux-wa: dropped a request line that is not {id, op, params} JSON\n")
 			continue
 		}
 		go func(req Request) {
 			res, err := s.handle(ctx, &req)
 			if err != nil {
-				code, msg := ErrInternal, err.Error()
+				code, msg := ErrService, err.Error()
 				if oe, ok := err.(*opError); ok {
 					code, msg = oe.code, oe.msg
 				}
-				s.w.write(Response{ID: req.ID, OK: false, Error: &ErrorBody{Code: code, Message: msg}})
+				s.w.write(Reply{ID: req.ID, OK: false, Error: &ErrorBody{Code: code, Message: msg}})
 				return
 			}
-			s.w.write(Response{ID: req.ID, OK: true, Result: res})
+			if res == nil {
+				res = map[string]any{}
+			}
+			s.w.write(Reply{ID: req.ID, OK: true, Result: res})
 		}(req)
 	}
 }

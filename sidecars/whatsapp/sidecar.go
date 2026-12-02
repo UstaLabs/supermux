@@ -2,6 +2,8 @@ package main
 
 import (
 	"context"
+	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"mime"
@@ -22,85 +24,263 @@ import (
 )
 
 const (
-	keeperEvery        = 5 * time.Minute
-	versionCheckEvery  = 12 * time.Hour
-	disconnectedAlert  = 24 * time.Hour  // a wanted account offline this long raises an alert (14 days = logged out)
-	engineStaleAfter   = 60 * 24 * time.Hour
-	sentRemembered     = 512 // own sends kept in memory for retry receipts and the edit window
-	qrLoginLimit       = 5 * time.Minute
-	phoneLoginLimit    = 15 * time.Minute
+	keeperEvery       = 5 * time.Minute
+	versionCheckEvery = 12 * time.Hour
+	offlineAlertAfter = 24 * time.Hour // a wanted account offline this long is reported (WhatsApp unlinks at 14 days)
+	engineStaleAfter  = 60 * 24 * time.Hour
+	remembered        = 4096 // recent messages per account kept in memory (sender + text), for quotes, reactions, receipts
+	qrLoginLimit      = 5 * time.Minute
+	phoneLoginLimit   = 15 * time.Minute
+	// editWindow is what the connector advertises (connector capabilities: 900 s). whatsmeow allows 20 minutes;
+	// we stay inside the shorter one the UI promises.
+	editWindow = 15 * time.Minute
+	maxUpload  = 100 << 20
 )
 
-type sidecar struct {
-	ctx       context.Context
-	w         *wire
-	container *sqlstore.Container
-	priv      *privateContainer
-	log       waLog.Logger
-
-	mu       sync.Mutex
-	accounts map[string]*account
-	logins   map[string]context.CancelFunc
-
-	verMu          sync.Mutex
-	waVersionState string // "builtin" | "refreshed" | "check_failed"
-	lastOutdated   time.Time
+type storeEntry struct {
+	c    *sqlstore.Container
+	priv *privateContainer
 }
 
-type sentMsg struct {
-	msg *waE2E.Message
-	at  time.Time
+type sidecar struct {
+	ctx context.Context
+	w   *wire
+	log waLog.Logger
+
+	mu       sync.Mutex
+	stores   map[string]*storeEntry
+	accounts map[string]*account // by broker account id
+
+	verMu          sync.Mutex
+	waVersionState string // builtin | current | refreshed | check_failed
 }
 
 type account struct {
-	s   *sidecar
-	cli *whatsmeow.Client
-	dev *store.Device
+	s     *sidecar
+	id    string // broker account id
+	store string
+	st    *storeEntry
 
 	mu            sync.Mutex
-	id            string // device JID; empty until paired
-	state         string
-	reason        string
-	wanted        bool // the broker asked us to stay connected
+	cli           *whatsmeow.Client
+	dev           *store.Device
+	status        string
+	detail        string
+	wanted        bool
 	lastConnected time.Time
 	offlineSince  time.Time
-	alertedLong   time.Time
-	watchAll      bool
-	watch         map[string]bool
-	sent          map[string]sentMsg
-	sentOrder     []string
+	reportedLong  time.Time
+	login         context.CancelFunc
+	sent          map[string]sentMsg // our own sends: retry receipts and the edit window
+	recent        map[string]seen    // others' recent messages: quote / react / receipt targets
+	order         []string
+	groupNames    map[types.JID]string
 }
 
-func newSidecar(ctx context.Context, w *wire, c *sqlstore.Container, log waLog.Logger) *sidecar {
+type sentMsg struct {
+	msg  *waE2E.Message
+	chat types.JID
+	at   time.Time
+}
+
+func newSidecar(ctx context.Context, w *wire, log waLog.Logger) *sidecar {
 	store.SetOSInfo("supermux", [3]uint32{1, 0, 0})
 	store.DeviceProps.PlatformType = waCompanionPlatform()
-	return &sidecar{ctx: ctx, w: w, container: c, priv: &privateContainer{inner: c}, log: log,
-		accounts: map[string]*account{}, logins: map[string]context.CancelFunc{}, waVersionState: "builtin"}
+	return &sidecar{ctx: ctx, w: w, log: log, stores: map[string]*storeEntry{}, accounts: map[string]*account{}, waVersionState: "builtin"}
 }
 
-func (s *sidecar) loadAccounts(ctx context.Context) error {
-	devs, err := s.container.GetAllDevices(ctx)
+func (s *sidecar) openStore(ctx context.Context, path string) (*storeEntry, error) {
+	if !filepath.IsAbs(path) {
+		return nil, fail(ErrService, "store must be an absolute path")
+	}
+	path = filepath.Clean(path)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if e, ok := s.stores[path]; ok {
+		return e, nil
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return nil, fail(ErrService, "cannot create the store directory: "+err.Error())
+	}
+	db, err := sql.Open("sqlite", "file:"+path+"?_pragma=foreign_keys(1)&_pragma=busy_timeout(10000)&_pragma=journal_mode(WAL)&_pragma=synchronous(NORMAL)")
 	if err != nil {
-		return err
+		return nil, fail(ErrService, "cannot open the session store: "+err.Error())
+	}
+	db.SetMaxOpenConns(1)
+	c := sqlstore.NewWithDB(db, "sqlite", s.log.Sub("store"))
+	if err := c.Upgrade(ctx); err != nil {
+		_ = db.Close()
+		return nil, fail(ErrService, "cannot prepare the session store: "+err.Error())
+	}
+	for _, f := range []string{path, path + "-wal", path + "-shm"} {
+		_ = os.Chmod(f, 0o600)
+	}
+	e := &storeEntry{c: c, priv: &privateContainer{inner: c}}
+	s.stores[path] = e
+	return e, nil
+}
+
+func (s *sidecar) account(id string) (*account, error) {
+	if id == "" {
+		return nil, fail(ErrNotFound, "account is required")
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if a, ok := s.accounts[id]; ok {
+		return a, nil
+	}
+	return nil, fail(ErrNotFound, "this account is not open in the sidecar")
+}
+
+// ---- open / close -------------------------------------------------------------------------------------------
+
+func (s *sidecar) open(ctx context.Context, p *Params) (any, error) {
+	if p.Account == "" || p.Store == "" {
+		return nil, fail(ErrService, "account and store are required")
+	}
+	s.mu.Lock()
+	if a, ok := s.accounts[p.Account]; ok {
+		s.mu.Unlock()
+		res := map[string]any{"linked": a.linked()}
+		if a.linked() {
+			res["device_jid"] = a.dev.ID.String()
+			a.mu.Lock()
+			a.wanted = true
+			a.mu.Unlock()
+			go a.reconnectIfWanted()
+		}
+		return res, nil // idempotent
+	}
+	s.mu.Unlock()
+	st, err := s.openStore(ctx, p.Store)
+	if err != nil {
+		return nil, err
+	}
+	dev, err := s.pickDevice(ctx, st, p.Store, p.DeviceJID)
+	if err != nil {
+		return nil, err
+	}
+	a := &account{s: s, id: p.Account, store: filepath.Clean(p.Store), st: st, status: "connecting"}
+	a.reset()
+	a.attach(dev)
+	s.mu.Lock()
+	s.accounts[p.Account] = a
+	s.mu.Unlock()
+	if !a.linked() {
+		return map[string]any{"linked": false}, nil
+	}
+	a.mu.Lock()
+	a.wanted = true
+	a.mu.Unlock()
+	a.setStatus("connecting", "")
+	go a.reconnectIfWanted()
+	return map[string]any{"linked": true, "device_jid": dev.ID.String()}, nil
+}
+
+// pickDevice finds the device an account names. "" means a new, unlinked device; "auto" adopts the store's
+// only device that no open account uses (how an existing linked session is taken over without a re-scan).
+func (s *sidecar) pickDevice(ctx context.Context, st *storeEntry, storePath, want string) (*store.Device, error) {
+	if want == "" {
+		return st.c.NewDevice(), nil
+	}
+	devs, err := st.c.GetAllDevices(ctx)
+	if err != nil {
+		return nil, fail(ErrService, "cannot read the session store: "+err.Error())
+	}
+	inUse := map[string]bool{}
+	s.mu.Lock()
+	for _, a := range s.accounts {
+		if a.store == filepath.Clean(storePath) && a.linked() {
+			inUse[a.dev.ID.String()] = true
+		}
+	}
+	s.mu.Unlock()
+	if want == "auto" {
+		var free []*store.Device
+		for _, d := range devs {
+			if !inUse[d.ID.String()] {
+				free = append(free, d)
+			}
+		}
+		switch len(free) {
+		case 1:
+			return free[0], nil
+		case 0:
+			return nil, fail(ErrLoggedOut, "the store has no linked device to adopt")
+		default:
+			return nil, fail(ErrService, fmt.Sprintf("the store has %d unclaimed devices; name one with device_jid", len(free)))
+		}
+	}
+	wj, err := types.ParseJID(want)
+	if err != nil {
+		return nil, fail(ErrService, "bad device_jid")
 	}
 	for _, d := range devs {
-		a := s.newAccount(d)
-		s.mu.Lock()
-		s.accounts[a.id] = a
-		s.mu.Unlock()
+		if d.ID.User == wj.User && (wj.Device == 0 || d.ID.Device == wj.Device) {
+			if inUse[d.ID.String()] {
+				return nil, fail(ErrService, "that device is already open for another account")
+			}
+			return d, nil
+		}
 	}
-	return nil
+	// the device is gone: WhatsApp logged it out and whatsmeow deleted it
+	return nil, fail(ErrLoggedOut, "this device is no longer linked; link the number again")
 }
 
-func (s *sidecar) newAccount(dev *store.Device) *account {
-	applyPrivacy(dev, s.priv)
-	a := &account{s: s, dev: dev, state: "idle", watchAll: true, watch: map[string]bool{}, sent: map[string]sentMsg{}}
-	if dev.ID != nil {
-		a.id = dev.ID.String()
+func (s *sidecar) close(ctx context.Context, p *Params) (any, error) {
+	a, err := s.account(p.Account)
+	if err != nil {
+		if p.Forget {
+			return map[string]any{}, nil // nothing to forget
+		}
+		return nil, err
 	}
-	cli := whatsmeow.NewClient(dev, s.log.Sub("client"))
+	a.mu.Lock()
+	a.wanted = false
+	if a.login != nil {
+		a.login()
+	}
+	cli, dev := a.cli, a.dev
+	a.mu.Unlock()
+	if p.Forget && dev.ID != nil {
+		if cli.IsConnected() && cli.IsLoggedIn() {
+			if err := cli.Logout(ctx); err != nil {
+				s.log.Warnf("logout on forget failed, deleting the device locally: %v", err)
+				_ = dev.Delete(ctx)
+			}
+		} else {
+			_ = dev.Delete(ctx)
+		}
+	}
+	cli.Disconnect()
+	s.mu.Lock()
+	delete(s.accounts, p.Account)
+	s.mu.Unlock()
+	return map[string]any{}, nil
+}
+
+// ---- the account ----------------------------------------------------------------------------------------------
+
+func (a *account) reset() {
+	a.sent = map[string]sentMsg{}
+	a.recent = map[string]seen{}
+	a.order = nil
+	a.groupNames = map[types.JID]string{}
+}
+
+func (a *account) linked() bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.dev != nil && a.dev.ID != nil
+}
+
+// attach builds the whatsmeow client for a device (linked or not). Called with the account not yet shared, or
+// under a fresh login.
+func (a *account) attach(dev *store.Device) {
+	applyPrivacy(dev, a.st.priv)
+	cli := whatsmeow.NewClient(dev, a.s.log.Sub("client"))
 	cli.EnableAutoReconnect = true
-	cli.ManualHistorySyncDownload = true // acknowledge history sync, never download it: nothing from before a room exists is read
+	cli.ManualHistorySyncDownload = true // acknowledge history sync, never download it: nothing older than a room is read
 	cli.GetMessageForRetry = func(_, _ types.JID, id types.MessageID) *waE2E.Message {
 		a.mu.Lock()
 		defer a.mu.Unlock()
@@ -110,85 +290,50 @@ func (s *sidecar) newAccount(dev *store.Device) *account {
 		return nil
 	}
 	cli.AddEventHandler(a.onEvent)
-	a.cli = cli
-	return a
+	a.mu.Lock()
+	a.cli, a.dev = cli, dev
+	a.mu.Unlock()
 }
 
-func (s *sidecar) account(id string) (*account, error) {
-	if id == "" {
-		return nil, fail(ErrBadRequest, "account is required")
-	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if a, ok := s.accounts[id]; ok {
-		return a, nil
-	}
-	// accept the number alone ("6285…@s.whatsapp.net" or "6285…") as well as the device JID
-	user := strings.SplitN(strings.SplitN(id, "@", 2)[0], ":", 2)[0]
-	for _, a := range s.accounts {
-		if a.dev.ID != nil && a.dev.ID.User == user {
-			return a, nil
-		}
-	}
-	return nil, fail(ErrNoAccount, "no such account")
-}
-
-func (a *account) info() AccountInfo {
+func (a *account) client() (*whatsmeow.Client, *store.Device) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	i := AccountInfo{Account: a.id, State: a.state, Reason: a.reason, PushName: a.dev.PushName}
-	if a.dev.ID != nil {
-		i.Number = a.dev.ID.ToNonAD().String()
-	}
-	if !a.dev.LID.IsEmpty() {
-		i.LID = a.dev.LID.ToNonAD().String()
-	}
-	if !a.lastConnected.IsZero() {
-		i.LastConnected = a.lastConnected.UTC().Format(time.RFC3339)
-	}
-	return i
+	return a.cli, a.dev
 }
 
-func (a *account) setState(state, reason string) {
+// setStatus reports AccountStatus (connecting | connected | reconnecting | logged_out | error) on change.
+func (a *account) setStatus(status, detail string) {
 	a.mu.Lock()
-	changed := a.state != state || a.reason != reason
-	a.state, a.reason = state, reason
+	changed := a.status != status || a.detail != detail
+	a.status, a.detail = status, detail
 	now := time.Now()
-	if state == "connected" {
+	if status == "connected" {
 		a.lastConnected = now
 		a.offlineSince = time.Time{}
 	} else if a.offlineSince.IsZero() {
 		a.offlineSince = now
 	}
 	a.mu.Unlock()
-	if changed && a.id != "" {
-		i := a.info()
-		a.s.w.write(map[string]any{"event": "account.state", "account": i.Account, "number": i.Number, "lid": i.LID, "state": i.State,
-			"reason": i.Reason, "last_connected": i.LastConnected})
+	if changed {
+		data := map[string]any{"account": a.id, "status": status}
+		if detail != "" {
+			data["detail"] = detail
+		}
+		a.s.w.event("status", data)
 	}
-}
-
-func (s *sidecar) alert(account, kind, message string, extra map[string]any) {
-	f := map[string]any{"kind": kind, "message": message}
-	if account != "" {
-		f["account"] = account
-	}
-	for k, v := range extra {
-		f[k] = v
-	}
-	s.w.event("alert", f)
 }
 
 func (a *account) ident() identity {
+	_, dev := a.client()
 	id := identity{account: a.id}
-	if a.dev.ID != nil {
-		id.pn = a.dev.ID.ToNonAD()
+	if dev.ID != nil {
+		id.pn = dev.ID.ToNonAD()
 	}
-	if !a.dev.LID.IsEmpty() {
-		id.lid = a.dev.LID.ToNonAD()
+	if !dev.LID.IsEmpty() {
+		id.lid = dev.LID.ToNonAD()
 	}
-	if a.dev.LIDs != nil {
-		lids := a.dev.LIDs
+	if dev.LIDs != nil {
+		lids := dev.LIDs
 		id.toPN = func(j types.JID) (types.JID, bool) {
 			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 			defer cancel()
@@ -199,108 +344,141 @@ func (a *account) ident() identity {
 	return id
 }
 
-func (a *account) watching(chat, alt string) bool {
+func (a *account) groupName(j types.JID) string {
+	a.mu.Lock()
+	n, ok := a.groupNames[j]
+	cli := a.cli
+	a.mu.Unlock()
+	if ok {
+		return n
+	}
+	ctx, cancel := context.WithTimeout(a.s.ctx, 5*time.Second)
+	defer cancel()
+	if gi, err := cli.GetGroupInfo(ctx, j); err == nil {
+		n = gi.Name
+		a.mu.Lock()
+		a.groupNames[j] = n
+		a.mu.Unlock()
+	}
+	return n
+}
+
+func (a *account) remember(id string, sm *sentMsg, sn *seen) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	return a.watchAll || a.watch[chat] || (alt != "" && a.watch[alt])
+	if sm != nil {
+		a.sent[id] = *sm
+	}
+	if sn != nil {
+		a.recent[id] = *sn
+	}
+	a.order = append(a.order, id)
+	for len(a.order) > remembered {
+		old := a.order[0]
+		a.order = a.order[1:]
+		delete(a.sent, old)
+		delete(a.recent, old)
+	}
+}
+
+// senderOf names who sent a message: us for our own sends, else what we saw. ok = false when unknown.
+func (a *account) senderOf(extID string) (types.JID, string, bool) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if _, mine := a.sent[extID]; mine && a.dev.ID != nil {
+		return a.dev.ID.ToNonAD(), "", true
+	}
+	if r, ok := a.recent[extID]; ok {
+		return r.sender, r.text, true
+	}
+	return types.EmptyJID, "", false
 }
 
 func (a *account) onEvent(evt any) {
 	switch v := evt.(type) {
 	case *events.Message:
-		if a.id == "" {
+		if !a.linked() {
 			return
 		}
-		out := convertMessage(a.ident(), v)
-		if out == nil {
+		ev, sn := convertMessage(a.ident(), v, a.groupName)
+		if ev == nil {
 			return
 		}
-		var chat, alt string
-		switch m := out.(type) {
-		case *MessageEvent:
-			chat, alt = m.Chat, m.ChatAlt
-		case *EditEvent:
-			chat = m.Chat
-		case *DeleteEvent:
-			chat = m.Chat
-		case *ReactionEvent:
-			chat = m.Chat
+		if sn != nil {
+			a.remember(v.Info.ID, nil, sn)
 		}
-		if !a.watching(chat, alt) {
-			return // not a room: never leaves the sidecar
-		}
-		a.s.w.write(out)
+		a.s.w.event(ev.name, ev.data)
 	case *events.Connected:
-		applyPrivacy(a.dev, a.s.priv)
-		a.setState("connected", "")
+		_, dev := a.client()
+		applyPrivacy(dev, a.st.priv)
+		a.setStatus("connected", "")
 	case *events.Disconnected:
-		a.setState("disconnected", "connection lost; reconnecting")
+		a.mu.Lock()
+		wanted := a.wanted
+		a.mu.Unlock()
+		if wanted {
+			a.setStatus("reconnecting", "connection lost")
+		}
 	case *events.KeepAliveTimeout:
 		a.s.log.Warnf("keepalive timeout (%d)", v.ErrorCount)
 	case *events.LoggedOut:
-		a.setState("logged_out", v.Reason.String())
 		a.mu.Lock()
 		a.wanted = false
 		a.mu.Unlock()
-		a.s.alert(a.id, "logged_out", "WhatsApp logged this device out ("+v.Reason.String()+"). Link it again from Settings ▸ Channels.", nil)
+		a.setStatus("logged_out", "WhatsApp logged this device out ("+v.Reason.String()+"); link the number again")
 	case *events.ClientOutdated:
-		a.setState("outdated", "WhatsApp says this client is out of date (405)")
-		a.s.alert(a.id, "client_outdated", "WhatsApp refused the connection as an outdated client (405). supermux will refresh its WhatsApp Web version and retry; if this repeats, the WhatsApp engine needs an update.", nil)
-		a.s.verMu.Lock()
-		a.s.lastOutdated = time.Now()
-		a.s.verMu.Unlock()
+		// 405. The usual cause is a stale WhatsApp Web version, which we refresh and retry; if it persists the
+		// engine itself needs an update. Either way the owner hears about it now, not in two weeks.
+		a.setStatus("error", "client_outdated: WhatsApp refused this client as out of date (405); refreshing the WhatsApp Web version and retrying. If it persists, supermux needs an update.")
 		go func() {
 			a.s.refreshWAVersion(a.s.ctx, 15*time.Second)
-			time.Sleep(time.Minute)
+			select {
+			case <-a.s.ctx.Done():
+				return
+			case <-time.After(time.Minute):
+			}
 			a.reconnectIfWanted()
 		}()
 	case *events.TemporaryBan:
-		a.setState("banned", v.String())
-		a.s.alert(a.id, "temp_ban", "WhatsApp temporarily banned this number: "+v.String(), map[string]any{"expires_in_s": int64(v.Expire.Seconds())})
+		a.setStatus("error", "temporary_ban: "+v.String())
 	case *events.StreamReplaced:
-		a.setState("replaced", "another program connected with this same session")
 		a.mu.Lock()
 		a.wanted = false
 		a.mu.Unlock()
-		a.s.alert(a.id, "stream_replaced", "Another program connected with this WhatsApp session, so this one was disconnected. Only one may run.", nil)
+		a.setStatus("error", "stream_replaced: another program connected with this same WhatsApp session, so this one stopped. Only one may run.")
 	case *events.ConnectFailure:
-		a.setState("disconnected", fmt.Sprintf("connect failed: %d %s", int(v.Reason), v.Message))
-	case *events.PushNameSetting:
-		// the account's own display name changed on the phone; nothing to store beyond the device row
+		a.setStatus("reconnecting", fmt.Sprintf("connect failed: %d %s", int(v.Reason), v.Message))
 	}
 }
 
 func (a *account) reconnectIfWanted() {
 	a.mu.Lock()
-	wanted := a.wanted
+	wanted, cli, linked := a.wanted, a.cli, a.dev != nil && a.dev.ID != nil
 	a.mu.Unlock()
-	if !wanted || a.cli.IsConnected() || a.dev.ID == nil {
+	if !wanted || !linked || cli.IsConnected() {
 		return
 	}
-	a.setState("connecting", "")
-	if err := a.cli.Connect(); err != nil && !errors.Is(err, whatsmeow.ErrAlreadyConnected) {
-		a.setState("disconnected", err.Error())
+	if err := cli.Connect(); err != nil && !errors.Is(err, whatsmeow.ErrAlreadyConnected) {
+		a.setStatus("reconnecting", "cannot reach WhatsApp: "+err.Error())
 	}
 }
 
 // keeper keeps wanted accounts connected (a linked device idle for 14 days is logged out by WhatsApp),
-// re-checks the WhatsApp Web version twice a day, and raises an alert when an account has been offline for
-// a day, so a dead link is noticed in hours instead of weeks.
+// re-checks the WhatsApp Web version twice a day, and re-reports an account that has been offline for a day
+// so a dead link is noticed in hours, not weeks.
 func (s *sidecar) keeper(ctx context.Context) {
 	t := time.NewTicker(keeperEvery)
 	defer t.Stop()
-	lastVersionCheck := time.Now()
-	s.checkEngineAge()
+	lastCheck := time.Now()
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case <-t.C:
 		}
-		if time.Since(lastVersionCheck) > versionCheckEvery {
-			lastVersionCheck = time.Now()
+		if time.Since(lastCheck) > versionCheckEvery {
+			lastCheck = time.Now()
 			s.refreshWAVersion(ctx, 15*time.Second)
-			s.checkEngineAge()
 		}
 		s.mu.Lock()
 		accts := make([]*account, 0, len(s.accounts))
@@ -311,28 +489,25 @@ func (s *sidecar) keeper(ctx context.Context) {
 		for _, a := range accts {
 			a.reconnectIfWanted()
 			a.mu.Lock()
-			long := a.wanted && !a.offlineSince.IsZero() && a.state != "connected" && time.Since(a.offlineSince) > disconnectedAlert && time.Since(a.alertedLong) > disconnectedAlert
-			since := a.offlineSince
+			long := a.wanted && a.status != "connected" && !a.offlineSince.IsZero() &&
+				time.Since(a.offlineSince) > offlineAlertAfter && time.Since(a.reportedLong) > offlineAlertAfter
+			since, status := a.offlineSince, a.status
 			if long {
-				a.alertedLong = time.Now()
+				a.reportedLong = time.Now()
 			}
 			a.mu.Unlock()
 			if long {
-				s.alert(a.id, "offline_long", "This WhatsApp account has not been connected since "+since.UTC().Format(time.RFC3339)+". WhatsApp logs out a linked device after 14 days offline.", map[string]any{"since": since.UTC().Format(time.RFC3339)})
+				if status == "reconnecting" || status == "connecting" {
+					status = "error"
+				}
+				a.setStatus(status, "offline_long: not connected since "+since.UTC().Format(time.RFC3339)+"; WhatsApp unlinks a device after 14 days offline")
 			}
 		}
 	}
 }
 
-func (s *sidecar) checkEngineAge() {
-	v := versionInfo()
-	if t, err := time.Parse(time.RFC3339, v.WhatsmeowAt); err == nil && time.Since(t) > engineStaleAfter {
-		s.alert("", "engine_stale", fmt.Sprintf("The WhatsApp engine (whatsmeow %s) is %d days old. WhatsApp turns old clients away with 'Client outdated (405)'; update supermux.", v.Whatsmeow, int(time.Since(t).Hours()/24)), map[string]any{"whatsmeow": v.Whatsmeow})
-	}
-}
-
-// refreshWAVersion asks web.whatsapp.com which client version it serves today and announces that one.
-// A pinned version that drifts too far behind is what gets a client refused with 405.
+// refreshWAVersion asks web.whatsapp.com which client version it serves today and announces that one. A
+// pinned version drifting behind is what gets a client refused with 405.
 func (s *sidecar) refreshWAVersion(ctx context.Context, timeout time.Duration) {
 	c, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
@@ -347,7 +522,7 @@ func (s *sidecar) refreshWAVersion(ctx context.Context, timeout time.Duration) {
 		return
 	}
 	cur := store.GetWAVersion()
-	if latest.LessThan(cur) || *latest == cur {
+	if !cur.LessThan(*latest) {
 		if s.waVersionState != "refreshed" {
 			s.waVersionState = "current"
 		}
@@ -355,158 +530,107 @@ func (s *sidecar) refreshWAVersion(ctx context.Context, timeout time.Duration) {
 	}
 	store.SetWAVersion(*latest)
 	s.waVersionState = "refreshed"
-	s.w.event("version", map[string]any{"wa_web": latest.String(), "was": cur.String()})
+	s.log.Infof("WhatsApp Web version %s -> %s", cur, latest)
 }
 
-// ---------------------------------------------------------------------------------------------------------
+func (s *sidecar) health() map[string]any {
+	v := versionInfo()
+	s.verMu.Lock()
+	st := s.waVersionState
+	s.verMu.Unlock()
+	h := map[string]any{"wa_web": store.GetWAVersion().String(), "wa_web_state": st, "whatsmeow_at": v.WhatsmeowAt}
+	if t, err := time.Parse(time.RFC3339, v.WhatsmeowAt); err == nil {
+		days := int(time.Since(t).Hours() / 24)
+		h["engine_age_days"] = days
+		if time.Since(t) > engineStaleAfter {
+			h["engine_stale"] = true
+		}
+	}
+	return h
+}
+
+// ---- dispatch -------------------------------------------------------------------------------------------------
 
 func (s *sidecar) handle(ctx context.Context, r *Request) (any, error) {
+	var p Params
+	if len(r.Params) > 0 && string(r.Params) != "null" {
+		if err := json.Unmarshal(r.Params, &p); err != nil {
+			return nil, fail(ErrService, "bad params: "+err.Error())
+		}
+	}
 	switch r.Op {
 	case "hello":
-		s.verMu.Lock()
-		st := s.waVersionState
-		s.verMu.Unlock()
-		return map[string]any{"protocol": ProtocolVersion, "version": versionInfo(), "wa_web_state": st, "accounts": s.list()}, nil
-	case "accounts.list":
-		return map[string]any{"accounts": s.list()}, nil
-	case "login.start":
-		return s.loginStart(r)
-	case "login.cancel":
-		s.mu.Lock()
-		cancel := s.logins[r.LoginID]
-		s.mu.Unlock()
-		if cancel == nil {
-			return nil, fail(ErrBadRequest, "no such login")
+		if p.Protocol != 0 && p.Protocol != ProtocolVersion {
+			return nil, fail(ErrUnsupported, fmt.Sprintf("protocol %d requested; this sidecar speaks %d", p.Protocol, ProtocolVersion))
 		}
-		cancel()
-		return map[string]any{}, nil
-	case "connect":
-		a, err := s.account(r.Account)
-		if err != nil {
-			return nil, err
+		v := versionInfo()
+		res := map[string]any{"protocol": ProtocolVersion, "sidecar": v.Sidecar, "whatsmeow": v.Whatsmeow, "go": v.Go, "os": v.OS}
+		for k, x := range s.health() {
+			res[k] = x
 		}
-		a.mu.Lock()
-		a.wanted = true
-		a.mu.Unlock()
-		if a.cli.IsConnected() {
-			return a.info(), nil
+		return res, nil
+	case "ping":
+		res := map[string]any{"now": iso(time.Now())}
+		for k, x := range s.health() {
+			res[k] = x
 		}
-		a.setState("connecting", "")
-		if err := a.cli.Connect(); err != nil && !errors.Is(err, whatsmeow.ErrAlreadyConnected) {
-			a.setState("disconnected", err.Error())
-			return nil, fail(ErrNotConnected, err.Error())
-		}
-		return a.info(), nil
-	case "disconnect":
-		a, err := s.account(r.Account)
-		if err != nil {
-			return nil, err
-		}
-		a.mu.Lock()
-		a.wanted = false
-		a.mu.Unlock()
-		a.cli.Disconnect()
-		a.setState("idle", "")
-		return a.info(), nil
-	case "logout":
-		a, err := s.account(r.Account)
-		if err != nil {
-			return nil, err
-		}
-		a.mu.Lock()
-		a.wanted = false
-		a.mu.Unlock()
-		if a.cli.IsConnected() {
-			if err := a.cli.Logout(ctx); err != nil {
-				return nil, fail(ErrInternal, "logout failed: "+err.Error())
-			}
-		} else if err := a.dev.Delete(ctx); err != nil {
-			return nil, fail(ErrInternal, "could not remove the session: "+err.Error())
-		}
-		a.cli.Disconnect()
-		s.mu.Lock()
-		delete(s.accounts, a.id)
-		s.mu.Unlock()
-		return map[string]any{"account": a.id}, nil
-	case "watch":
-		a, err := s.account(r.Account)
-		if err != nil {
-			return nil, err
-		}
-		a.mu.Lock()
-		a.watchAll = r.All
-		a.watch = map[string]bool{}
-		for _, c := range r.Chats {
-			a.watch[c] = true
-		}
-		a.mu.Unlock()
-		return map[string]any{"all": r.All, "chats": len(r.Chats)}, nil
-	case "chats.list":
-		return s.chatsList(ctx, r)
+		return res, nil
+	case "open":
+		return s.open(ctx, &p)
+	case "close":
+		return s.close(ctx, &p)
+	case "login":
+		return s.loginStart(&p)
+	case "chats":
+		return s.chats(ctx, &p)
 	case "send":
-		return s.send(ctx, r)
+		return s.send(ctx, &p)
 	case "edit":
-		return s.edit(ctx, r)
+		return s.edit(ctx, &p)
 	case "revoke":
-		return s.revoke(ctx, r)
+		return s.revoke(ctx, &p)
 	case "react":
-		return s.react(ctx, r)
-	case "typing":
-		a, chat, err := s.target(r)
-		if err != nil {
-			return nil, err
-		}
-		state := types.ChatPresencePaused
-		if r.On != nil && *r.On {
-			state = types.ChatPresenceComposing
-		}
-		if err := a.cli.SendChatPresence(ctx, chat, state, ""); err != nil {
-			return nil, fail(ErrSend, err.Error())
-		}
-		return map[string]any{}, nil
-	case "media.download":
-		return s.download(ctx, r)
-	case "shutdown":
-		go func() {
-			time.Sleep(50 * time.Millisecond)
-			s.shutdown()
-			os.Exit(0)
-		}()
-		return map[string]any{}, nil
+		return s.react(ctx, &p)
+	case "mark_read":
+		return s.markRead(ctx, &p)
+	case "media":
+		return s.media(ctx, &p)
 	}
-	return nil, fail(ErrUnknownOp, "unknown op: "+r.Op)
-}
-
-func (s *sidecar) list() []AccountInfo {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	out := make([]AccountInfo, 0, len(s.accounts))
-	for _, a := range s.accounts {
-		out = append(out, a.info())
-	}
-	return out
+	return nil, fail(ErrUnsupported, "unknown op: "+r.Op)
 }
 
 func (s *sidecar) shutdown() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	for _, cancel := range s.logins {
-		cancel()
-	}
 	for _, a := range s.accounts {
-		a.cli.Disconnect()
+		a.mu.Lock()
+		if a.login != nil {
+			a.login()
+		}
+		cli := a.cli
+		a.mu.Unlock()
+		cli.Disconnect()
 	}
 }
 
-// ---- login --------------------------------------------------------------------------------------------
+// ---- login ----------------------------------------------------------------------------------------------------
 
-func (s *sidecar) loginStart(r *Request) (any, error) {
-	if r.LoginID == "" {
-		return nil, fail(ErrBadRequest, "login_id is required")
+func maskJID(j types.JID) string {
+	u := j.User
+	if len(u) <= 6 {
+		return "+" + strings.Repeat("·", len(u))
+	}
+	return "+" + u[:4] + " ··· " + u[len(u)-2:]
+}
+
+func (s *sidecar) loginStart(p *Params) (any, error) {
+	a, err := s.account(p.Account)
+	if err != nil {
+		return nil, err
 	}
 	phone := ""
 	limit := qrLoginLimit
-	switch r.Method {
+	switch p.Method {
 	case "", "qr":
 	case "phone":
 		phone = strings.Map(func(c rune) rune {
@@ -514,61 +638,68 @@ func (s *sidecar) loginStart(r *Request) (any, error) {
 				return c
 			}
 			return -1
-		}, r.Phone)
+		}, p.Phone)
 		if len(phone) < 7 {
-			return nil, fail(ErrBadRequest, "phone must be the full international number, digits only")
+			return nil, fail(ErrService, "phone must be the full international number")
 		}
 		limit = phoneLoginLimit
 	default:
-		return nil, fail(ErrBadRequest, "method must be qr or phone")
+		return nil, fail(ErrUnsupported, "method must be qr or phone")
 	}
-	s.mu.Lock()
-	if _, busy := s.logins[r.LoginID]; busy {
-		s.mu.Unlock()
-		return nil, fail(ErrBadRequest, "this login is already running")
+	a.mu.Lock()
+	if a.login != nil {
+		a.login() // restart: the old attempt ends, a fresh one begins
 	}
+	old := a.cli
+	a.wanted = false
+	a.mu.Unlock()
+	old.Disconnect()
+	// a fresh, unlinked device every time: a half-finished pairing never leaks into the next one
+	a.reset()
+	a.attach(a.st.c.NewDevice())
 	ctx, cancel := context.WithTimeout(s.ctx, limit)
-	s.logins[r.LoginID] = cancel
-	s.mu.Unlock()
-
-	a := s.newAccount(s.container.NewDevice())
-	go s.runLogin(ctx, cancel, r.LoginID, a, phone)
-	return map[string]any{"login_id": r.LoginID, "expires_in_s": int(limit.Seconds())}, nil
+	a.mu.Lock()
+	a.login = cancel
+	a.mu.Unlock()
+	a.setStatus("connecting", "")
+	go a.runLogin(ctx, cancel, phone)
+	return map[string]any{}, nil
 }
 
-func (s *sidecar) runLogin(ctx context.Context, cancel context.CancelFunc, loginID string, a *account, phone string) {
-	defer func() {
-		cancel()
-		s.mu.Lock()
-		delete(s.logins, loginID)
-		s.mu.Unlock()
-	}()
+func (a *account) runLogin(ctx context.Context, cancel context.CancelFunc, phone string) {
+	defer cancel()
+	cli, dev := a.client()
 	paired := make(chan struct{}, 1)
-	a.cli.AddEventHandler(func(evt any) {
+	cli.AddEventHandler(func(evt any) {
 		if _, ok := evt.(*events.PairSuccess); ok {
-			applyPrivacy(a.dev, s.priv) // belt and braces: privateContainer already did this inside Save
+			applyPrivacy(dev, a.st.priv) // privateContainer already did this inside Save; kept as a second guard
 			select {
 			case paired <- struct{}{}:
 			default:
 			}
 		}
 	})
-	emit := func(name string, f map[string]any) {
-		f["login_id"] = loginID
-		s.w.event(name, f)
+	loginEvent := func(data map[string]any) {
+		data["account"] = a.id
+		a.s.w.event("login", data)
 	}
+	failed := func(msg string) {
+		cli.Disconnect()
+		loginEvent(map[string]any{"step": "failed", "error": msg})
+		a.setStatus("logged_out", msg)
+	}
+	expires := func(d time.Duration) string { return iso(time.Now().Add(d)) }
 	for {
-		qr, err := a.cli.GetQRChannel(ctx)
+		qr, err := cli.GetQRChannel(ctx)
 		if err != nil {
-			emit("login.error", map[string]any{"code": ErrLogin, "message": err.Error()})
+			failed(err.Error())
 			return
 		}
-		if err := a.cli.Connect(); err != nil {
-			emit("login.error", map[string]any{"code": ErrLogin, "message": "cannot reach WhatsApp: " + err.Error()})
+		if err := cli.Connect(); err != nil {
+			failed("cannot reach WhatsApp: " + err.Error())
 			return
 		}
-		codeSent := false
-		again := false
+		codeSent, again := false, false
 	wait:
 		for {
 			select {
@@ -580,20 +711,19 @@ func (s *sidecar) runLogin(ctx context.Context, cancel context.CancelFunc, login
 				switch item.Event {
 				case "code":
 					if phone == "" {
-						emit("login.qr", map[string]any{"code": item.Code, "expires_in_s": int(item.Timeout.Seconds())})
+						loginEvent(map[string]any{"step": "qr", "qr": item.Code, "expires_at": expires(item.Timeout)})
 						continue
 					}
 					if codeSent {
 						continue
 					}
-					code, err := a.cli.PairPhone(ctx, phone, true, whatsmeow.PairClientChrome, pairClientName())
+					code, err := cli.PairPhone(ctx, phone, true, whatsmeow.PairClientChrome, pairClientName())
 					if err != nil {
-						a.cli.Disconnect()
-						emit("login.error", map[string]any{"code": ErrLogin, "message": "WhatsApp did not give a pairing code: " + err.Error()})
+						failed("WhatsApp did not give a pairing code: " + err.Error())
 						return
 					}
 					codeSent = true
-					emit("login.code", map[string]any{"code": code, "expires_in_s": 160})
+					loginEvent(map[string]any{"step": "pair_code", "code": code, "expires_at": expires(160 * time.Second)})
 				case "success":
 				case "timeout":
 					again = true
@@ -603,36 +733,28 @@ func (s *sidecar) runLogin(ctx context.Context, cancel context.CancelFunc, login
 					if item.Error != nil {
 						msg = item.Error.Error()
 					}
-					a.cli.Disconnect()
-					emit("login.error", map[string]any{"code": ErrLogin, "message": msg})
+					failed(msg)
 					return
 				}
 			case <-paired:
-				a.id = a.dev.ID.String()
 				a.mu.Lock()
 				a.wanted = true
+				a.login = nil
 				a.mu.Unlock()
-				s.mu.Lock()
-				s.accounts[a.id] = a
-				s.mu.Unlock()
-				emit("login.success", map[string]any{"account": a.info()})
+				loginEvent(map[string]any{"step": "done", "address_masked": maskJID(*dev.ID), "self_ref": dev.ID.ToNonAD().String(), "device_jid": dev.ID.String()})
 				return
 			case <-ctx.Done():
-				a.cli.Disconnect()
 				reason := "cancelled"
 				if errors.Is(ctx.Err(), context.DeadlineExceeded) {
-					reason = "no scan in time; nothing was linked"
+					reason = "nothing was scanned in time; nothing was linked"
 				}
-				emit("login.error", map[string]any{"code": "expired", "message": reason})
+				failed(reason)
 				return
 			}
 		}
 		if again {
-			// whatsmeow's QR channel hands out ~6 codes and then closes; ask for a fresh one until the limit
-			a.cli.Disconnect()
-			if phone != "" && codeSent {
-				emit("login.code_expired", map[string]any{})
-			}
+			// whatsmeow's QR channel hands out ~6 codes and then closes: ask for a fresh one until the limit
+			cli.Disconnect()
 			select {
 			case <-ctx.Done():
 			case <-time.After(time.Second):
@@ -651,264 +773,339 @@ func pairClientName() string {
 	return "Chrome (Linux)"
 }
 
-// ---- chats ------------------------------------------------------------------------------------------------
+// ---- chats ----------------------------------------------------------------------------------------------------
 
-func (s *sidecar) chatsList(ctx context.Context, r *Request) (any, error) {
-	a, err := s.account(r.Account)
+type chatInfo struct {
+	ChatRef      string  `json:"chat_ref"`
+	Name         string  `json:"name"`
+	Kind         string  `json:"kind"`
+	PeopleCount  *int    `json:"people_count"`
+	LastActivity *string `json:"last_activity"`
+}
+
+// chats lists what the room picker may offer: the account's own "message yourself" chat and its groups.
+// One-to-one chats are not listed, because that would mean reading the address book; they become rooms when
+// someone writes in (the broker's request flow).
+func (s *sidecar) chats(ctx context.Context, p *Params) (any, error) {
+	a, err := s.connected(p.Account)
 	if err != nil {
 		return nil, err
 	}
-	if !a.cli.IsConnected() {
-		return nil, fail(ErrNotConnected, "the account is not connected")
-	}
-	type chat struct {
-		Chat         string `json:"chat"`
-		Type         string `json:"type"`
-		Name         string `json:"name"`
-		Participants int    `json:"participants,omitempty"`
-		IsAdmin      bool   `json:"is_admin,omitempty"`
-		Announce     bool   `json:"announce,omitempty"`
-	}
-	out := []chat{{Chat: a.dev.ID.ToNonAD().String(), Type: "self", Name: "Message yourself"}}
-	groups, err := a.cli.GetJoinedGroups(ctx)
+	cli, dev := a.client()
+	one := 1
+	out := []chatInfo{{ChatRef: dev.ID.ToNonAD().String(), Name: "Message yourself", Kind: "direct", PeopleCount: &one}}
+	groups, err := cli.GetJoinedGroups(ctx)
 	if err != nil {
-		return nil, fail(ErrInternal, "could not list groups: "+err.Error())
+		return nil, fail(ErrService, "could not list groups: "+err.Error())
 	}
-	id := a.ident()
 	for _, g := range groups {
-		c := chat{Chat: g.JID.String(), Type: "group", Name: g.Name, Participants: len(g.Participants), Announce: g.IsAnnounce}
-		for _, p := range g.Participants {
-			if (id.isSelf(p.JID) || id.isSelf(p.PhoneNumber) || id.isSelf(p.LID)) && (p.IsAdmin || p.IsSuperAdmin) {
-				c.IsAdmin = true
-			}
+		n := len(g.Participants)
+		c := chatInfo{ChatRef: g.JID.String(), Name: g.Name, Kind: "group"}
+		if n > 0 {
+			c.PeopleCount = &n
 		}
+		a.mu.Lock()
+		a.groupNames[g.JID] = g.Name
+		a.mu.Unlock()
 		out = append(out, c)
 	}
 	return map[string]any{"chats": out}, nil
 }
 
-// ---- send / edit / revoke / react / media ---------------------------------------------------------------
+// ---- send / edit / revoke / react / read / media --------------------------------------------------------------
 
-func parseChat(s string) (types.JID, error) {
+func parseRef(s string) (types.JID, error) {
 	s = strings.TrimSpace(s)
 	if s == "" {
-		return types.EmptyJID, fail(ErrBadRequest, "chat is required")
+		return types.EmptyJID, fail(ErrNotFound, "chat is required")
 	}
 	if !strings.Contains(s, "@") {
 		s = strings.TrimPrefix(s, "+") + "@" + types.DefaultUserServer
 	}
 	j, err := types.ParseJID(s)
 	if err != nil {
-		return types.EmptyJID, fail(ErrBadRequest, "bad chat id: "+err.Error())
+		return types.EmptyJID, fail(ErrNotFound, "bad chat ref")
 	}
 	if skipChat(j) {
-		return types.EmptyJID, fail(ErrNotAllowed, "status, broadcast and newsletter chats are not supported")
+		return types.EmptyJID, fail(ErrUnsupported, "status, broadcast and newsletter chats are not supported")
 	}
 	return j.ToNonAD(), nil
 }
 
-func (s *sidecar) target(r *Request) (*account, types.JID, error) {
-	a, err := s.account(r.Account)
+func (s *sidecar) connected(account string) (*account, error) {
+	a, err := s.account(account)
+	if err != nil {
+		return nil, err
+	}
+	cli, dev := a.client()
+	if dev.ID == nil {
+		return nil, fail(ErrLoggedOut, "this account is not linked")
+	}
+	if !cli.IsConnected() {
+		a.mu.Lock()
+		st := a.status
+		a.mu.Unlock()
+		if st == "logged_out" {
+			return nil, fail(ErrLoggedOut, "WhatsApp logged this device out; link the number again")
+		}
+		return nil, &opError{code: ErrService, msg: "not connected to WhatsApp right now (" + st + ")"}
+	}
+	return a, nil
+}
+
+func (s *sidecar) target(p *Params) (*account, types.JID, error) {
+	a, err := s.connected(p.Account)
 	if err != nil {
 		return nil, types.EmptyJID, err
 	}
-	chat, err := parseChat(r.Chat)
+	chat, err := parseRef(p.Chat)
 	if err != nil {
 		return nil, types.EmptyJID, err
-	}
-	if !a.cli.IsConnected() {
-		return nil, types.EmptyJID, fail(ErrNotConnected, "the account is not connected")
 	}
 	return a, chat, nil
 }
 
-func (a *account) remember(id string, msg *waE2E.Message) {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	a.sent[id] = sentMsg{msg: msg, at: time.Now()}
-	a.sentOrder = append(a.sentOrder, id)
-	for len(a.sentOrder) > sentRemembered {
-		delete(a.sent, a.sentOrder[0])
-		a.sentOrder = a.sentOrder[1:]
-	}
-}
-
-func (a *account) sentAt(id string) (time.Time, bool) {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	m, ok := a.sent[id]
-	return m.at, ok
-}
-
-func (s *sidecar) send(ctx context.Context, r *Request) (any, error) {
-	a, chat, err := s.target(r)
+func (s *sidecar) send(ctx context.Context, p *Params) (any, error) {
+	a, chat, err := s.target(p)
 	if err != nil {
 		return nil, err
 	}
-	if r.Text == "" && r.Media == nil {
-		return nil, fail(ErrBadRequest, "text or media is required")
+	if p.Text == "" && len(p.Files) == 0 {
+		return nil, fail(ErrService, "text or files are required")
 	}
 	var ci *waE2E.ContextInfo
-	if r.ReplyTo != nil && r.ReplyTo.ID != "" {
-		ci = &waE2E.ContextInfo{StanzaID: new(r.ReplyTo.ID), QuotedMessage: &waE2E.Message{Conversation: new(r.ReplyTo.Text)}}
-		participant := r.ReplyTo.Sender
-		if participant == "" {
-			participant = chat.String()
+	if p.ReplyTo != "" {
+		ci = &waE2E.ContextInfo{StanzaID: new(p.ReplyTo)}
+		sender, text, known := a.senderOf(p.ReplyTo)
+		if !known && p.ReplyToSender != "" {
+			if j, err := parseRef(p.ReplyToSender); err == nil {
+				sender, known = j, true
+			}
 		}
-		if p, err := types.ParseJID(participant); err == nil {
-			ci.Participant = new(p.ToNonAD().String())
+		if !known && chat.Server != types.GroupServer {
+			sender, known = chat, true // one-to-one: the quoted message is theirs unless we know it was ours
 		}
+		if known {
+			ci.Participant = new(sender.String())
+		}
+		ci.QuotedMessage = &waE2E.Message{Conversation: new(text)}
 	}
-	if len(r.Mentions) > 0 {
+	if len(p.Mentions) > 0 {
 		if ci == nil {
 			ci = &waE2E.ContextInfo{}
 		}
-		for _, m := range r.Mentions {
-			j, err := parseChat(m)
+		for _, m := range p.Mentions {
+			j, err := parseRef(m)
 			if err != nil {
-				return nil, fail(ErrBadRequest, "bad mention: "+m)
+				return nil, fail(ErrNotFound, "bad mention ref")
 			}
 			ci.MentionedJID = append(ci.MentionedJID, j.String())
 		}
 	}
-	var msg *waE2E.Message
-	if r.Media != nil {
-		msg, err = s.buildMedia(ctx, a, r.Media, r.Text, ci)
+
+	// One message per file. The text rides as the caption of a single photo, video or document; with several
+	// files, or a voice note or sticker that cannot carry one, it goes first as its own message.
+	type part struct {
+		msg *waE2E.Message
+	}
+	var parts []part
+	captioned := len(p.Files) == 1 && captionable(p.Files[0].Kind)
+	if p.Text != "" && !captioned {
+		parts = append(parts, part{textMessage(p.Text, ci)})
+	}
+	for i, f := range p.Files {
+		caption := ""
+		var fci *waE2E.ContextInfo
+		if captioned {
+			caption, fci = p.Text, ci
+		} else if p.Text == "" && i == 0 {
+			fci = ci
+		}
+		m, err := a.buildMedia(ctx, f, caption, fci)
 		if err != nil {
 			return nil, err
 		}
-	} else if ci != nil {
-		msg = &waE2E.Message{ExtendedTextMessage: &waE2E.ExtendedTextMessage{Text: new(r.Text), ContextInfo: ci}}
-	} else {
-		msg = &waE2E.Message{Conversation: new(r.Text)}
+		parts = append(parts, part{m})
 	}
-	id := a.cli.GenerateMessageID()
-	a.remember(id, msg) // before sending: a retry receipt can arrive before SendMessage returns
-	resp, err := a.cli.SendMessage(ctx, chat, msg, whatsmeow.SendRequestExtra{ID: id})
-	if err != nil {
-		return nil, fail(ErrSend, err.Error())
-	}
-	return map[string]any{"id": resp.ID, "ts": iso(resp.Timestamp), "chat": chat.String()}, nil
-}
-
-func (s *sidecar) edit(ctx context.Context, r *Request) (any, error) {
-	a, chat, err := s.target(r)
-	if err != nil {
-		return nil, err
-	}
-	if r.Message == "" || r.Text == "" {
-		return nil, fail(ErrBadRequest, "message and text are required")
-	}
-	if at, ok := a.sentAt(r.Message); ok && time.Since(at) > whatsmeow.EditWindow {
-		return nil, fail(ErrTooLate, fmt.Sprintf("WhatsApp allows edits for %d minutes", int(whatsmeow.EditWindow.Minutes())))
-	}
-	msg := a.cli.BuildEdit(chat, r.Message, &waE2E.Message{Conversation: new(r.Text)})
-	resp, err := a.cli.SendMessage(ctx, chat, msg)
-	if err != nil {
-		return nil, fail(ErrSend, err.Error())
-	}
-	return map[string]any{"id": r.Message, "ts": iso(resp.Timestamp)}, nil
-}
-
-func (s *sidecar) revoke(ctx context.Context, r *Request) (any, error) {
-	a, chat, err := s.target(r)
-	if err != nil {
-		return nil, err
-	}
-	if r.Message == "" {
-		return nil, fail(ErrBadRequest, "message is required")
-	}
-	sender := types.EmptyJID // our own message
-	if r.Sender != "" {
-		j, err := parseChat(r.Sender)
+	var first whatsmeow.SendResponse
+	for i, pt := range parts {
+		resp, err := a.sendOne(ctx, chat, pt.msg)
 		if err != nil {
+			if i > 0 {
+				return nil, fail(ErrService, fmt.Sprintf("sent %d of %d parts, then: %v", i, len(parts), err))
+			}
 			return nil, err
 		}
-		if !a.ident().isSelf(j) {
-			sender = j // someone else's: WhatsApp accepts it only from a group admin
+		if i == 0 {
+			first = resp
 		}
 	}
-	resp, err := a.cli.SendMessage(ctx, chat, a.cli.BuildRevoke(chat, sender, r.Message))
-	if err != nil {
-		return nil, fail(ErrSend, err.Error())
-	}
-	return map[string]any{"id": r.Message, "ts": iso(resp.Timestamp)}, nil
+	return map[string]any{"ext_id": first.ID, "at": iso(first.Timestamp)}, nil
 }
 
-func (s *sidecar) react(ctx context.Context, r *Request) (any, error) {
-	a, chat, err := s.target(r)
+func captionable(kind string) bool { return kind == "photo" || kind == "video" || kind == "document" }
+
+func textMessage(text string, ci *waE2E.ContextInfo) *waE2E.Message {
+	if ci == nil {
+		return &waE2E.Message{Conversation: new(text)}
+	}
+	return &waE2E.Message{ExtendedTextMessage: &waE2E.ExtendedTextMessage{Text: new(text), ContextInfo: ci}}
+}
+
+func (a *account) sendOne(ctx context.Context, chat types.JID, msg *waE2E.Message) (whatsmeow.SendResponse, error) {
+	cli, _ := a.client()
+	id := cli.GenerateMessageID()
+	a.remember(id, &sentMsg{msg: msg, chat: chat, at: time.Now()}, nil) // before sending: a retry receipt can beat the reply
+	resp, err := cli.SendMessage(ctx, chat, msg, whatsmeow.SendRequestExtra{ID: id})
+	if err != nil {
+		return resp, sendError(err)
+	}
+	return resp, nil
+}
+
+func sendError(err error) error {
+	switch {
+	case errors.Is(err, whatsmeow.ErrNotLoggedIn):
+		return fail(ErrLoggedOut, err.Error())
+	case errors.Is(err, whatsmeow.ErrServerReturnedError), errors.Is(err, context.DeadlineExceeded):
+		return fail(ErrService, err.Error())
+	}
+	return fail(ErrService, err.Error())
+}
+
+func (s *sidecar) edit(ctx context.Context, p *Params) (any, error) {
+	a, chat, err := s.target(p)
 	if err != nil {
 		return nil, err
 	}
-	if r.Message == "" || r.Emoji == nil {
-		return nil, fail(ErrBadRequest, "message and emoji are required (\"\" removes)")
+	if p.ExtID == "" || p.Text == "" {
+		return nil, fail(ErrService, "ext_id and text are required")
 	}
-	sender := a.dev.ID.ToNonAD()
-	if r.Sender != "" {
-		if sender, err = parseChat(r.Sender); err != nil {
-			return nil, err
-		}
+	a.mu.Lock()
+	sm, mine := a.sent[p.ExtID]
+	a.mu.Unlock()
+	if mine && time.Since(sm.at) > editWindow {
+		return nil, fail(ErrWindowClosed, fmt.Sprintf("WhatsApp allows edits for %d minutes", int(editWindow.Minutes())))
 	}
-	resp, err := a.cli.SendMessage(ctx, chat, a.cli.BuildReaction(chat, sender, r.Message, *r.Emoji))
+	cli, _ := a.client()
+	resp, err := cli.SendMessage(ctx, chat, cli.BuildEdit(chat, p.ExtID, &waE2E.Message{Conversation: new(p.Text)}))
 	if err != nil {
-		return nil, fail(ErrSend, err.Error())
+		return nil, sendError(err)
 	}
-	return map[string]any{"id": resp.ID, "ts": iso(resp.Timestamp)}, nil
+	return map[string]any{"at": iso(resp.Timestamp)}, nil
 }
 
-const maxUpload = 100 << 20 // WhatsApp's own limit for media; documents allow more but 100 MB is plenty here
-
-func (s *sidecar) buildMedia(ctx context.Context, a *account, m *OutMedia, caption string, ci *waE2E.ContextInfo) (*waE2E.Message, error) {
-	st, err := os.Stat(m.Path)
+func (s *sidecar) revoke(ctx context.Context, p *Params) (any, error) {
+	a, chat, err := s.target(p)
 	if err != nil {
-		return nil, fail(ErrMedia, "cannot read the file: "+err.Error())
+		return nil, err
+	}
+	if p.ExtID == "" {
+		return nil, fail(ErrService, "ext_id is required")
+	}
+	cli, _ := a.client()
+	// our own message: an empty sender. (Deleting others' messages as a group admin is not part of Channels.)
+	resp, err := cli.SendMessage(ctx, chat, cli.BuildRevoke(chat, types.EmptyJID, p.ExtID))
+	if err != nil {
+		return nil, sendError(err)
+	}
+	return map[string]any{"at": iso(resp.Timestamp)}, nil
+}
+
+func (s *sidecar) react(ctx context.Context, p *Params) (any, error) {
+	a, chat, err := s.target(p)
+	if err != nil {
+		return nil, err
+	}
+	if p.ExtID == "" || p.Emoji == nil {
+		return nil, fail(ErrService, "ext_id and emoji are required (\"\" removes)")
+	}
+	sender, _, known := a.senderOf(p.ExtID)
+	if !known && p.Sender != "" {
+		if j, err := parseRef(p.Sender); err == nil {
+			sender, known = j, true
+		}
+	}
+	if !known && chat.Server != types.GroupServer {
+		sender, known = chat, true
+	}
+	if !known {
+		return nil, fail(ErrNotFound, "this group message is older than what the sidecar remembers; reacting needs its sender")
+	}
+	cli, _ := a.client()
+	if _, err := cli.SendMessage(ctx, chat, cli.BuildReaction(chat, sender, p.ExtID, *p.Emoji)); err != nil {
+		return nil, sendError(err)
+	}
+	return map[string]any{}, nil
+}
+
+func (s *sidecar) markRead(ctx context.Context, p *Params) (any, error) {
+	a, chat, err := s.target(p)
+	if err != nil {
+		return nil, err
+	}
+	bySender := map[types.JID][]types.MessageID{}
+	for _, id := range p.ExtIDs {
+		sender, _, known := a.senderOf(id)
+		if !known {
+			if chat.Server == types.GroupServer {
+				continue // unknown sender in a group: a receipt needs it, so skip rather than mis-address
+			}
+			sender = chat
+		}
+		bySender[sender] = append(bySender[sender], id)
+	}
+	cli, _ := a.client()
+	for sender, ids := range bySender {
+		if chat.Server != types.GroupServer {
+			sender = types.EmptyJID
+		}
+		if err := cli.MarkRead(ctx, ids, time.Now(), chat, sender); err != nil {
+			return nil, sendError(err)
+		}
+	}
+	return map[string]any{}, nil
+}
+
+func (a *account) buildMedia(ctx context.Context, f OutFile, caption string, ci *waE2E.ContextInfo) (*waE2E.Message, error) {
+	st, err := os.Stat(f.Path)
+	if err != nil {
+		return nil, fail(ErrNotFound, "cannot read the file: "+err.Error())
 	}
 	if st.Size() > maxUpload {
-		return nil, fail(ErrMedia, "the file is larger than 100 MB")
+		return nil, fail(ErrTooLarge, "WhatsApp takes files up to 100 MB here")
 	}
-	data, err := os.ReadFile(m.Path)
+	data, err := os.ReadFile(f.Path)
 	if err != nil {
-		return nil, fail(ErrMedia, "cannot read the file: "+err.Error())
+		return nil, fail(ErrNotFound, "cannot read the file: "+err.Error())
 	}
-	mt := m.Mime
+	mt := f.Mime
 	if mt == "" {
-		mt = mime.TypeByExtension(strings.ToLower(filepath.Ext(m.Path)))
-	}
-	name := m.Name
-	if name == "" {
-		name = filepath.Base(m.Path)
-	}
-	kind := m.Kind
-	if kind == "" {
-		switch {
-		case strings.HasPrefix(mt, "image/"):
-			kind = "image"
-		case strings.HasPrefix(mt, "video/"):
-			kind = "video"
-		case strings.HasPrefix(mt, "audio/"):
-			kind = "audio"
-		default:
-			kind = "document"
-		}
+		mt = mime.TypeByExtension(strings.ToLower(filepath.Ext(f.Path)))
 	}
 	if mt == "" {
 		mt = "application/octet-stream"
 	}
-	appType := map[string]whatsmeow.MediaType{"image": whatsmeow.MediaImage, "sticker": whatsmeow.MediaImage, "video": whatsmeow.MediaVideo,
-		"audio": whatsmeow.MediaAudio, "voice": whatsmeow.MediaAudio, "document": whatsmeow.MediaDocument}[kind]
-	if appType == "" {
-		return nil, fail(ErrBadRequest, "media kind must be image, video, audio, voice, document or sticker")
+	name := f.Name
+	if name == "" {
+		name = filepath.Base(f.Path)
 	}
-	up, err := a.cli.Upload(ctx, data, appType)
+	appType, ok := map[string]whatsmeow.MediaType{"photo": whatsmeow.MediaImage, "sticker": whatsmeow.MediaImage, "video": whatsmeow.MediaVideo,
+		"audio": whatsmeow.MediaAudio, "voice": whatsmeow.MediaAudio, "document": whatsmeow.MediaDocument}[f.Kind]
+	if !ok {
+		return nil, fail(ErrUnsupported, "file kind must be photo, video, audio, voice, document or sticker")
+	}
+	cli, _ := a.client()
+	up, err := cli.Upload(ctx, data, appType)
 	if err != nil {
-		return nil, fail(ErrMedia, "upload failed: "+err.Error())
+		return nil, fail(ErrService, "upload failed: "+err.Error())
 	}
 	var capt *string
 	if caption != "" {
 		capt = new(caption)
 	}
-	switch kind {
-	case "image":
+	switch f.Kind {
+	case "photo":
 		return &waE2E.Message{ImageMessage: &waE2E.ImageMessage{Caption: capt, Mimetype: new(mt), URL: &up.URL, DirectPath: &up.DirectPath,
 			MediaKey: up.MediaKey, FileEncSHA256: up.FileEncSHA256, FileSHA256: up.FileSHA256, FileLength: new(up.FileLength), ContextInfo: ci}}, nil
 	case "sticker":
@@ -918,10 +1115,10 @@ func (s *sidecar) buildMedia(ctx context.Context, a *account, m *OutMedia, capti
 		return &waE2E.Message{VideoMessage: &waE2E.VideoMessage{Caption: capt, Mimetype: new(mt), URL: &up.URL, DirectPath: &up.DirectPath,
 			MediaKey: up.MediaKey, FileEncSHA256: up.FileEncSHA256, FileSHA256: up.FileSHA256, FileLength: new(up.FileLength), ContextInfo: ci}}, nil
 	case "audio", "voice":
-		if kind == "voice" && mt == "audio/ogg" {
+		if f.Kind == "voice" && mt == "audio/ogg" {
 			mt = "audio/ogg; codecs=opus"
 		}
-		return &waE2E.Message{AudioMessage: &waE2E.AudioMessage{Mimetype: new(mt), PTT: new(kind == "voice"), URL: &up.URL, DirectPath: &up.DirectPath,
+		return &waE2E.Message{AudioMessage: &waE2E.AudioMessage{Mimetype: new(mt), PTT: new(f.Kind == "voice"), URL: &up.URL, DirectPath: &up.DirectPath,
 			MediaKey: up.MediaKey, FileEncSHA256: up.FileEncSHA256, FileSHA256: up.FileSHA256, FileLength: new(up.FileLength), ContextInfo: ci}}, nil
 	default:
 		return &waE2E.Message{DocumentMessage: &waE2E.DocumentMessage{Caption: capt, Mimetype: new(mt), FileName: new(name), Title: new(name), URL: &up.URL, DirectPath: &up.DirectPath,
@@ -929,41 +1126,48 @@ func (s *sidecar) buildMedia(ctx context.Context, a *account, m *OutMedia, capti
 	}
 }
 
-func (s *sidecar) download(ctx context.Context, r *Request) (any, error) {
-	a, err := s.account(r.Account)
+func (s *sidecar) media(ctx context.Context, p *Params) (any, error) {
+	a, err := s.connected(p.Account)
 	if err != nil {
 		return nil, err
 	}
-	if r.Handle == "" || r.Path == "" {
-		return nil, fail(ErrBadRequest, "handle and path are required")
+	if p.Ref == "" || p.Dest == "" {
+		return nil, fail(ErrService, "ref and dest are required")
 	}
-	if !filepath.IsAbs(r.Path) {
-		return nil, fail(ErrBadRequest, "path must be absolute")
+	if !filepath.IsAbs(p.Dest) {
+		return nil, fail(ErrService, "dest must be absolute")
 	}
-	m, err := decodeHandle(r.Handle)
+	m, err := decodeRef(p.Ref)
 	if err != nil {
-		return nil, fail(ErrBadRequest, "bad media handle")
+		return nil, fail(ErrNotFound, "bad media ref")
 	}
-	data, err := a.cli.DownloadAny(ctx, m)
+	cli, _ := a.client()
+	data, err := cli.DownloadAny(ctx, m)
 	if err != nil {
-		return nil, fail(ErrMedia, "download failed: "+err.Error())
+		if errors.Is(err, whatsmeow.ErrMediaDownloadFailedWith404) || errors.Is(err, whatsmeow.ErrMediaDownloadFailedWith410) {
+			return nil, fail(ErrNotFound, "WhatsApp no longer has this file")
+		}
+		return nil, fail(ErrService, "download failed: "+err.Error())
 	}
-	if err := os.MkdirAll(filepath.Dir(r.Path), 0o700); err != nil {
-		return nil, fail(ErrMedia, err.Error())
+	if err := os.MkdirAll(filepath.Dir(p.Dest), 0o700); err != nil {
+		return nil, fail(ErrService, err.Error())
 	}
-	tmp := r.Path + ".part"
+	tmp := p.Dest + ".part"
 	if err := os.WriteFile(tmp, data, 0o600); err != nil {
-		return nil, fail(ErrMedia, err.Error())
+		return nil, fail(ErrService, err.Error())
 	}
-	if err := os.Rename(tmp, r.Path); err != nil {
+	if err := os.Rename(tmp, p.Dest); err != nil {
 		_ = os.Remove(tmp)
-		return nil, fail(ErrMedia, err.Error())
+		return nil, fail(ErrService, err.Error())
 	}
-	md := mediaOf(m)
-	res := map[string]any{"path": r.Path, "size": len(data)}
-	if md != nil {
-		res["mime"] = md.Mime
-		res["kind"] = md.Kind
+	res := map[string]any{"path": p.Dest}
+	if f := mediaOf(m); f != nil {
+		if f.Mime != "" {
+			res["mime"] = f.Mime
+		}
+		if f.Name != "" {
+			res["name"] = f.Name
+		}
 	}
 	return res, nil
 }

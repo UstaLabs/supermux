@@ -12,7 +12,7 @@ import (
 
 // identity is what the converter needs to know about the account a message arrived on.
 type identity struct {
-	account string    // device JID string, the account id on the wire
+	account string    // the broker's account id
 	pn      types.JID // own phone-number JID, no device
 	lid     types.JID // own LID, no device (may be empty)
 	// toPN maps a LID to its phone-number JID when whatsmeow's LID map knows it. May be nil.
@@ -27,28 +27,29 @@ func (id identity) isSelf(j types.JID) bool {
 	return (u.User == id.pn.User && u.Server == id.pn.Server) || (!id.lid.IsEmpty() && u.User == id.lid.User && u.Server == id.lid.Server)
 }
 
-// canon gives a stable, device-less id for a person or chat: the phone-number JID when known, else the JID
-// as it came. alt is the other form when both are known.
-func (id identity) canon(j types.JID) (main, alt string) {
+// ref gives a stable, device-less ref for a person or chat: the phone-number JID when it is known (from the
+// message's own alternative address, or whatsmeow's LID map), else the JID as it came. A chat keeps one ref
+// whichever addressing mode a given message used, so a room never splits in two.
+func (id identity) ref(j, alt types.JID) string {
 	if j.IsEmpty() {
-		return "", ""
+		return ""
 	}
 	j = j.ToNonAD()
 	if id.isSelf(j) {
-		if j.Server == types.HiddenUserServer {
-			return id.pn.String(), j.String()
-		}
-		if !id.lid.IsEmpty() {
-			return j.String(), id.lid.String()
-		}
-		return j.String(), ""
+		return id.pn.String()
 	}
-	if j.Server == types.HiddenUserServer && id.toPN != nil {
+	if j.Server != types.HiddenUserServer {
+		return j.String()
+	}
+	if !alt.IsEmpty() && alt.Server == types.DefaultUserServer {
+		return alt.ToNonAD().String()
+	}
+	if id.toPN != nil {
 		if pn, ok := id.toPN(j); ok && !pn.IsEmpty() {
-			return pn.ToNonAD().String(), j.String()
+			return pn.ToNonAD().String()
 		}
 	}
-	return j.String(), ""
+	return j.String()
 }
 
 func iso(t time.Time) string {
@@ -67,53 +68,69 @@ func skipChat(chat types.JID) bool {
 	return false
 }
 
-// convertMessage turns a whatsmeow message into exactly one wire event, or nil when it is nothing the
-// broker should see (protocol chatter, status, key distribution, history-sync notices).
-func convertMessage(id identity, evt *events.Message) any {
+// seen is what the sidecar remembers (in memory only) about a recent message, so a later reply, reaction or
+// read receipt can name the original sender, which WhatsApp's protocol needs and the broker's call does not carry.
+type seen struct {
+	sender types.JID
+	text   string
+}
+
+// convertMessage turns a whatsmeow message into one wire event, or nil when it is nothing the broker should
+// see (protocol chatter, status, key distribution). chatName names a group (may be nil).
+func convertMessage(id identity, evt *events.Message, chatName func(types.JID) string) (*event, *seen) {
 	info := evt.Info
 	if skipChat(info.Chat) || evt.Message == nil {
-		return nil
+		return nil, nil
 	}
 	msg := evt.Message
-	chat, chatAlt := id.canon(info.Chat)
-	sender, senderAlt := id.canon(info.Sender)
-	if senderAlt == "" && !info.SenderAlt.IsEmpty() {
-		senderAlt = info.SenderAlt.ToNonAD().String()
-		if senderAlt == sender {
-			senderAlt = ""
+	chatAlt := types.EmptyJID
+	if !info.IsGroup {
+		if info.IsFromMe {
+			chatAlt = info.RecipientAlt
+		} else {
+			chatAlt = info.SenderAlt
 		}
 	}
-	fromMe := info.IsFromMe || id.isSelf(info.Sender)
-	ts := iso(info.Timestamp)
+	chat := id.ref(info.Chat, chatAlt)
+	sender := id.ref(info.Sender, info.SenderAlt)
+	bySelf := info.IsFromMe || id.isSelf(info.Sender)
+	at := iso(info.Timestamp)
 
 	if pm := msg.GetProtocolMessage(); pm != nil {
 		switch pm.GetType() {
 		case waE2E.ProtocolMessage_REVOKE:
-			return &DeleteEvent{Event: "message.deleted", Account: id.account, Chat: chat, ID: pm.GetKey().GetID(), Sender: sender, FromMe: fromMe, TS: ts}
+			return &event{"deleted", &EvDeleted{Account: id.account, Chat: chat, ExtID: pm.GetKey().GetID(), At: at, BySelf: bySelf}}, nil
 		case waE2E.ProtocolMessage_MESSAGE_EDIT:
-			return &EditEvent{Event: "message.edited", Account: id.account, Chat: chat, ID: pm.GetKey().GetID(), Sender: sender, FromMe: fromMe, Text: textOf(pm.GetEditedMessage()), TS: ts}
+			return &event{"edited", &EvEdited{Account: id.account, Chat: chat, ExtID: pm.GetKey().GetID(), Text: textOf(pm.GetEditedMessage()), At: at, BySelf: bySelf}}, nil
 		}
-		return nil
+		return nil, nil
 	}
 	if r := msg.GetReactionMessage(); r != nil {
-		return &ReactionEvent{Event: "reaction", Account: id.account, Chat: chat, ID: r.GetKey().GetID(), TargetFromMe: r.GetKey().GetFromMe(),
-			Sender: sender, SenderName: info.PushName, FromMe: fromMe, Emoji: r.GetText(), TS: ts}
-	}
-	if msg.GetSenderKeyDistributionMessage() != nil && textOf(msg) == "" && mediaOf(msg) == nil {
-		return nil // group key handshake on its own
+		return &event{"reaction", &EvReaction{Account: id.account, Chat: chat, ExtID: r.GetKey().GetID(), Emoji: r.GetText(),
+			Sender: EvSender{Ref: sender, Name: info.PushName, IsSelf: bySelf}, At: at}}, nil
 	}
 
-	chatType := "dm"
+	kind, name := "direct", ""
 	switch {
 	case info.Chat.Server == types.GroupServer:
-		chatType = "group"
+		kind = "group"
+		if chatName != nil {
+			name = chatName(info.Chat)
+		}
 	case id.isSelf(info.Chat):
-		chatType = "self"
+		name = "Message yourself"
+	case !bySelf:
+		name = info.PushName
 	}
-	out := &MessageEvent{
-		Event: "message", Account: id.account, Chat: chat, ChatAlt: chatAlt, ChatType: chatType,
-		ID: info.ID, Sender: sender, SenderAlt: senderAlt, SenderName: info.PushName, FromMe: fromMe, TS: ts,
-		Text: textOf(msg), Media: mediaOf(msg),
+	body := EvMessageBody{
+		ExtID: info.ID, At: at,
+		Sender:   EvSender{Ref: sender, Name: info.PushName, IsSelf: bySelf},
+		Text:     textOf(msg),
+		Mentions: []EvMention{},
+		Files:    []EvFile{},
+	}
+	if f := mediaOf(msg); f != nil {
+		body.Files = append(body.Files, *f)
 	}
 	if ci := contextOf(msg); ci != nil {
 		for _, m := range ci.GetMentionedJID() {
@@ -121,34 +138,27 @@ func convertMessage(id identity, evt *events.Message) any {
 			if err != nil {
 				continue
 			}
-			c, _ := id.canon(j)
-			out.Mentions = append(out.Mentions, c)
-			if id.isSelf(j) {
-				out.MentionsSelf = true
-			}
+			body.Mentions = append(body.Mentions, EvMention{Ref: id.ref(j, types.EmptyJID), IsSelf: id.isSelf(j)})
 		}
 		if qid := ci.GetStanzaID(); qid != "" {
-			q := &Quoted{ID: qid, Text: textOf(ci.GetQuotedMessage())}
+			rt := &EvReplyTo{ExtID: qid}
 			if p := ci.GetParticipant(); p != "" {
 				if j, err := types.ParseJID(p); err == nil {
-					q.Sender, _ = id.canon(j)
-					q.FromAccount = id.isSelf(j)
+					rt.SenderIsSelf = id.isSelf(j)
 				}
-			} else if chatType != "group" {
-				// in a one-to-one chat WhatsApp may omit the participant; it is then the other side or us,
-				// which only the broker can tell (by the id)
 			}
-			out.Quoted = q
+			body.ReplyTo = rt
 		}
-		out.Forwarded = ci.GetIsForwarded()
+		body.Forwarded = ci.GetIsForwarded()
 	}
-	if out.Text == "" && out.Media == nil {
-		out.Unsupported = unsupportedKind(msg)
-		if out.Unsupported == "" {
-			return nil // nothing a person wrote (e.g. a protocol-only payload)
+	if body.Text == "" && len(body.Files) == 0 {
+		body.Unsupported = unsupportedKind(msg)
+		if body.Unsupported == "" {
+			return nil, nil // nothing a person wrote (a key handshake, an empty payload)
 		}
 	}
-	return out
+	return &event{"message", &EvMessage{Account: id.account, Chat: EvChat{Ref: chat, Name: name, Kind: kind}, Message: body}},
+		&seen{sender: info.Sender.ToNonAD(), text: body.Text}
 }
 
 func textOf(m *waE2E.Message) string {
@@ -192,22 +202,22 @@ func contextOf(m *waE2E.Message) *waE2E.ContextInfo {
 	return nil
 }
 
-// mediaOf describes a message's media and packs what media.download needs into an opaque handle: the
-// media sub-message alone, serialised. It carries the keys to decrypt that one file and nothing else.
-func mediaOf(m *waE2E.Message) *InMedia {
+// mediaOf describes a message's file and packs what `media` needs into an opaque ref: the media sub-message
+// alone, serialised. It carries the keys to fetch and decrypt that one file and nothing else.
+func mediaOf(m *waE2E.Message) *EvFile {
 	if m == nil {
 		return nil
 	}
-	var md *InMedia
+	var f *EvFile
 	holder := &waE2E.Message{}
 	switch {
 	case m.GetImageMessage() != nil:
 		x := m.GetImageMessage()
-		md = &InMedia{Kind: "image", Mime: x.GetMimetype(), Size: x.GetFileLength()}
+		f = &EvFile{Kind: "photo", Mime: x.GetMimetype(), Size: x.GetFileLength()}
 		holder.ImageMessage = x
 	case m.GetVideoMessage() != nil:
 		x := m.GetVideoMessage()
-		md = &InMedia{Kind: "video", Mime: x.GetMimetype(), Size: x.GetFileLength(), Seconds: x.GetSeconds()}
+		f = &EvFile{Kind: "video", Mime: x.GetMimetype(), Size: x.GetFileLength(), Seconds: x.GetSeconds()}
 		holder.VideoMessage = x
 	case m.GetAudioMessage() != nil:
 		x := m.GetAudioMessage()
@@ -215,15 +225,15 @@ func mediaOf(m *waE2E.Message) *InMedia {
 		if x.GetPTT() {
 			kind = "voice"
 		}
-		md = &InMedia{Kind: kind, Mime: x.GetMimetype(), Size: x.GetFileLength(), Seconds: x.GetSeconds()}
+		f = &EvFile{Kind: kind, Mime: x.GetMimetype(), Size: x.GetFileLength(), Seconds: x.GetSeconds()}
 		holder.AudioMessage = x
 	case m.GetDocumentMessage() != nil:
 		x := m.GetDocumentMessage()
-		md = &InMedia{Kind: "document", Mime: x.GetMimetype(), Size: x.GetFileLength(), Name: x.GetFileName()}
+		f = &EvFile{Kind: "document", Mime: x.GetMimetype(), Size: x.GetFileLength(), Name: x.GetFileName()}
 		holder.DocumentMessage = x
 	case m.GetStickerMessage() != nil:
 		x := m.GetStickerMessage()
-		md = &InMedia{Kind: "sticker", Mime: x.GetMimetype(), Size: x.GetFileLength()}
+		f = &EvFile{Kind: "sticker", Mime: x.GetMimetype(), Size: x.GetFileLength()}
 		holder.StickerMessage = x
 	default:
 		return nil
@@ -232,8 +242,8 @@ func mediaOf(m *waE2E.Message) *InMedia {
 	if err != nil {
 		return nil
 	}
-	md.Handle = base64.RawURLEncoding.EncodeToString(b)
-	return md
+	f.Ref = base64.RawURLEncoding.EncodeToString(b)
+	return f
 }
 
 func unsupportedKind(m *waE2E.Message) string {
@@ -250,7 +260,7 @@ func unsupportedKind(m *waE2E.Message) string {
 	return ""
 }
 
-func decodeHandle(h string) (*waE2E.Message, error) {
+func decodeRef(h string) (*waE2E.Message, error) {
 	b, err := base64.RawURLEncoding.DecodeString(h)
 	if err != nil {
 		return nil, err
