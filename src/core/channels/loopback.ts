@@ -130,7 +130,7 @@ export class LoopbackConnector implements Connector {
         ext_id, at: m.at ?? this.now().toISOString(),
         sender: m.sender ?? { ref: "someone", name: "Someone", is_self: false },
         text: m.text, mentions: m.mentions ?? [], reply_to: m.reply_to ?? null, thread: m.thread ?? null,
-        files: m.files ?? [], ...(m.addressed_to ? { addressed_to: m.addressed_to } : {}), ...(m.hops !== undefined ? { hops: m.hops } : {}),
+        files: m.files ?? [], ...(m.subject ? { subject: m.subject } : {}), ...(m.addressed_to ? { addressed_to: m.addressed_to } : {}), ...(m.hops !== undefined ? { hops: m.hops } : {}),
       },
     })
     return ext_id

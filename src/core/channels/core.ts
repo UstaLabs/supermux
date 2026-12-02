@@ -332,6 +332,11 @@ export class ChannelsCore {
       replyRow = this.store.messageByExt(room.id, msg.reply_to.ext_id)
       replyTo = replyRow ? (replyRow.from.agent ? "agent" : replyRow.from.owner ? "owner" : "other") : msg.reply_to.sender_is_self ? "unknown_self" : "other"
     }
+    // Email: only the room Agent's own plus-alias is a mention of it (a mailbox may hold several Agents' aliases).
+    if (a.service === "email" && agent) {
+      const mine = emailAlias(String(a.config.address ?? ""), agent.name).from_alias?.toLowerCase()
+      msg = { ...msg, mentions: msg.mentions.map((m) => (m.is_self && mine && m.ref.toLowerCase() !== mine ? { ...m, is_self: false } : m)) }
+    }
     const decision = decideWake({ room, account: a, agentName: agent?.name ?? "Agent", msg, senderRef: sref, fromOwner, replyTo })
     const files: RoomFile[] = []
     for (const f of msg.files) files.push(await this.fetchInboundFile(a, f))

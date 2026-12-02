@@ -388,3 +388,15 @@ test("email: an Agent's send goes From its plus-alias; the owner's doesn't", asy
   expect(seen[0].agent).toEqual({ id: "s-miso", name: "Miso" })
   expect(seen[1].from_alias).toBeUndefined()
 })
+
+test("email: only the room Agent's own alias wakes it, and the subject shows in the wake turn", async () => {
+  const t = setup()
+  const { account } = await withRoom(t)
+  t.core.store.updateAccount(account, { service: "email" as any, config: { address: "ahmet@example.com" } }, OWNER)
+  ;(t.core as any).connectors.set("email", t.lb)
+  t.lb.inject(account, "g1", { text: "for nova", subject: "Invoice", sender: { ref: "x@y", name: "X", is_self: false }, mentions: [{ ref: "ahmet+nova@example.com", is_self: true }] })
+  t.lb.inject(account, "g1", { text: "for miso", subject: "Invoice", sender: { ref: "x@y", name: "X", is_self: false }, mentions: [{ ref: "Ahmet+Miso@example.com", is_self: true }] })
+  await t.core.idle()
+  expect(t.wakes).toHaveLength(1)
+  expect(t.wakes[0]!.text).toContain("Subject: Invoice\nfor miso")
+})
