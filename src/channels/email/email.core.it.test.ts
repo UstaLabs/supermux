@@ -182,6 +182,7 @@ run("email through the Channels core", () => {
     expect(wakes[0]!.text).toContain("Alice")
     expect(wakes[0]!.text).toContain("Can we do lunch on Thursday?")
     expect(wakes[0]!.text).toContain("@mentioned you")
+    expect(wakes[0]!.text).toContain("Subject: Lunch on Thursday?")
     expect(wakes[0]!.text).not.toContain(aliceAddr) // raw addresses never reach the Agent
     const read = await core.agentOp("s-muxie", "room_read", { room: "mail" })
     if (!read.ok) throw new Error(read.error)
