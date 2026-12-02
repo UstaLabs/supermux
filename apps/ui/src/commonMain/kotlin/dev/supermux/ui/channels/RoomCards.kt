@@ -159,7 +159,7 @@ private fun OutCard(
             Text(
                 buildAnnotatedString {
                     withStyle(SpanStyle(textDecoration = if (dropped) TextDecoration.LineThrough else null)) { append(text) }
-                    if (signs && !dropped) withStyle(SpanStyle(color = cs.onSurfaceVariant)) { append(localized(Str.chagent_sig, agentName)) }
+                    if (signs && !dropped) withStyle(SpanStyle(color = cs.onSurfaceVariant, fontStyle = androidx.compose.ui.text.font.FontStyle.Italic)) { append(localized(Str.chagent_sig, agentName)) }
                 },
                 fontSize = 14.sp, lineHeight = 20.sp, color = if (dropped) cs.onSurface.copy(alpha = 0.6f) else cs.onSurface,
             )

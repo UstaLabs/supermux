@@ -539,10 +539,11 @@ private fun Quote(q: RoomMessage, agentName: String, accent: Color) {
             .widthIn(max = 300.dp)
             .clip(RoundedCornerShape(4.dp))
             .background(cs.onSurface.copy(alpha = 0.06f))
-            .drawBehind { drawLine(accent, Offset(1.5.dp.toPx(), 0f), Offset(1.5.dp.toPx(), size.height), strokeWidth = 3.dp.toPx()) }
+            .drawBehind { drawLine(if (q.from.owner || q.from.agent) accent else personColor(q.from.name), Offset(1.5.dp.toPx(), 0f), Offset(1.5.dp.toPx(), size.height), strokeWidth = 3.dp.toPx()) }
             .padding(start = 10.dp, end = 8.dp, top = 3.dp, bottom = 3.dp),
     ) {
-        Text(senderName(q, agentName), fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = accent, maxLines = 1)
+        val name = senderName(q, agentName)
+        Text(name, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = if (q.from.owner || q.from.agent) accent else personColor(name), maxLines = 1)
         Text(q.text, fontSize = 12.sp, lineHeight = 16.sp, color = cs.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
@@ -579,7 +580,7 @@ private fun bodyText(m: RoomMessage, agentName: String, account: ChannelAccount?
     if (!m.from.agent || !signs || m.stateOf == MessageState.Draft || m.isUnsent()) return base
     return buildAnnotatedString {
         append(base)
-        withStyle(SpanStyle(color = cs.onSurfaceVariant)) { append(localized(Str.chagent_sig, agentName)) }
+        withStyle(SpanStyle(color = cs.onSurfaceVariant, fontStyle = FontStyle.Italic)) { append(localized(Str.chagent_sig, agentName)) }
     }
 }
 
@@ -650,24 +651,9 @@ private fun Bubble(
             }
             Reactions(m)
             AnnotationLine(m, agentName, nextSummary, link)
-            if (draft) DraftLine(m, vs, repo)
             if (vs.selected == m.id && !draft && m.deleted == null) ActionBar(m, room, account, caps, vs, repo)
         }
     }
-}
-
-/** A waiting draft in the room: Send · Edit · Drop right under it (as in the chat). */
-@Composable
-private fun DraftLine(m: RoomMessage, vs: RoomViewState, repo: ChannelsAgentRepo) {
-    val scope = androidx.compose.runtime.rememberCoroutineScope()
-    val id = m.draft_id ?: return
-    DraftButtons(
-        onSend = { scope.launch { (repo.sendDraft(id) as? ChannelsResult.Refused)?.let { vs.error = it.message } } },
-        onEdit = { vs.editing = id; vs.editingDraft = true; vs.text = m.text; vs.replyTo = null },
-        onDrop = { scope.launch { (repo.dropDraft(id) as? ChannelsResult.Refused)?.let { vs.error = it.message } } },
-        tagPrefix = "room_draft",
-        modifier = Modifier.padding(top = 2.dp, bottom = 6.dp),
-    )
 }
 
 @Composable
@@ -730,7 +716,6 @@ private fun SlackRow(
             )
             Reactions(m)
             AnnotationLine(m, agentName, nextSummary, link)
-            if (draft) DraftLine(m, vs, repo)
             if (vs.selected == m.id && !draft && m.deleted == null) ActionBar(m, room, account, caps, vs, repo)
         }
     }

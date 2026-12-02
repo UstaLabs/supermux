@@ -42,7 +42,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
-import androidx.compose.ui.input.key.isShiftKeyPressed
+import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
@@ -223,7 +223,7 @@ internal fun RoomComposer(
                     modifier = Modifier.fillMaxWidth()
                         .onPreviewKeyEvent { e ->
                             // Enter sends, Shift+Enter is a new line (a hardware keyboard; a phone's return is a new line).
-                            if (!phone && e.type == KeyEventType.KeyDown && e.key == Key.Enter && !e.isShiftKeyPressed) { send(); true }
+                            if (!phone && e.type == KeyEventType.KeyDown && e.key == Key.Enter && !e.isShiftPressed) { send(); true }
                             else if (e.type == KeyEventType.KeyDown && e.key == Key.Escape && (vs.editing != null || vs.replyTo != null)) { vs.cancel(); true }
                             else false
                         }
