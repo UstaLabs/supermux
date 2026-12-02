@@ -31,6 +31,8 @@ import { createWidgetPusher } from "./core/applets/widget-push"
 import { handleAppletOp } from "./core/applets/ops"
 import { ChannelsCore, handleRoomOp } from "./core/channels/core"
 import { builtinConnectors } from "./core/channels/connectors"
+import { WhatsAppBusinessConnector } from "./channels/whatsapp-business/connector"
+import type { Service as ChannelService } from "./core/channels/types"
 import { channelsRoute } from "./core/channels/routes"
 import { LoopbackConnector } from "./core/channels/loopback"
 import { fileVault } from "../packages/supermux-core/src/accounts/vault.js"
@@ -2583,6 +2585,8 @@ const channelsCore = new ChannelsCore(db, {
   log: { info: (ev, f) => log.info(ev, f), error: (ev, f) => log.error(ev, f) },
 })
 for (const c of builtinConnectors({ env: process.env, dataDir: CHANNELS_DIR, log: { info: (ev, f) => log.info(ev, f), error: (ev, f) => log.error(ev, f) } })) channelsCore.register(c)
+// #185: WhatsApp Business shows Meta a callback URL on this broker's public origin (the relay URL can change).
+{ const wab = channelsCore.connector("whatsapp_business"); if (WhatsAppBusinessConnector.is(wab)) wab.setPublicOrigin(() => exposedProxyLinksBaseUrl()) }
 
 /** A Channels notification's button (requestId "ch:draft:<id>" / "ch:request:<id>"), answered from a device. */
 async function answerChannelsNotification(requestId: string, answer: unknown, by: string): Promise<{ ok: true } | { ok: false; error: string }> {
@@ -3199,6 +3203,11 @@ if (MUX_WEB_PORT && MUX_WEB_PUBLIC_URL) {
     },
     setKeepAwake: (patch) => keepAwake.update(settings.setKeepAwake(patch, process.env)),
     claimStore,
+    // #79: a service calling a connector back (Meta's webhook); the connector verifies the service's signature.
+    channelsWebhook: async (service, account, req) => {
+      const c = channelsCore.connector(service as ChannelService) as { webhook?: (account: string, req: Request) => Promise<Response> } | undefined
+      return c?.webhook ? c.webhook(account, req) : new Response("not found", { status: 404 })
+    },
     // CSRF trusts this as a second allowed Origin for cookie browsers on the
     // hosted relay. Prefer the live online URL, but fall back to the
     // deterministic host URL whenever MUX_RELAY_DOMAIN is set — the tunnel can be

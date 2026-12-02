@@ -17,6 +17,7 @@
  *
  * The connector knows nothing about Agents or rooms. It never reports success for work it did not do.
  */
+import { randomBytes } from "crypto"
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "fs"
 import { join } from "path"
 import type {
@@ -28,6 +29,7 @@ import { extFromMime } from "../../core/files/mime"
 import { GRAPH_ERROR, GraphClient, GraphError, type GraphMediaType, type TemplateComponent } from "./graph-api"
 import { parseNotification, verifyMetaSignature, verifySubscription, type WabInboundMessage, type WabStatus } from "./webhook"
 import { SERVICE_WINDOW_MS, ServiceWindows } from "./window"
+import { channelsHookUrl } from "../web/channels-hook"
 
 const log = makeLogger("channels/whatsapp-business")
 
@@ -96,7 +98,18 @@ interface Served {
   seen: Set<string>
 }
 
+/** What Settings shows for Meta's webhook configuration. */
+export interface WabSetupInfo {
+  /** undefined while this broker has no public URL (no relay and no MUX_WEB_PUBLIC_URL). */
+  callback_url?: string
+  verify_token: string
+  /** The webhook field to subscribe to. */
+  fields: string[]
+}
+
 export interface WhatsAppBusinessConnectorOpts {
+  /** The broker's public origin (relay URL), for the callback URL shown in Settings. */
+  publicOrigin?: () => string | undefined
   graphBaseUrl?: string
   fetchImpl?: typeof fetch
   now?: () => number
@@ -116,15 +129,21 @@ export function maskNumber(digits: string): string {
 
 export class WhatsAppBusinessConnector implements Connector {
   readonly service = "whatsapp_business" as const
+
+  /** Narrows a registry entry to this connector (main.ts wires the webhook and public origin with it). */
+  static is(c: unknown): c is WhatsAppBusinessConnector { return c instanceof WhatsAppBusinessConnector }
   private readonly accounts = new Map<string, Served>()
   private readonly handlers: Array<(ev: WabConnectorEvent) => void> = []
   private readonly now: () => number
 
-  constructor(private readonly opts: WhatsAppBusinessConnectorOpts = {}) {
+  constructor(private opts: WhatsAppBusinessConnectorOpts = {}) {
     this.now = opts.now ?? Date.now
   }
 
   capabilities(_account: string): ConnectorCapabilities { return CAPABILITIES }
+
+  /** The broker sets this once it knows its public origin (the relay URL can change while it runs). */
+  setPublicOrigin(fn: () => string | undefined): void { this.opts.publicOrigin = fn }
 
   async start(): Promise<void> {}
   async stop(): Promise<void> { for (const id of [...this.accounts.keys()]) await this.closeAccount(id) }
@@ -143,16 +162,17 @@ export class WhatsAppBusinessConnector implements Connector {
   async openAccount(acc: ConnectorAccount): Promise<void> {
     if (this.accounts.has(acc.id)) return
     const phoneNumberId = String(acc.config.phone_number_id ?? "")
-    const accessToken = acc.secrets.access_token ?? ""
+    const accessToken = acc.secrets.token ?? acc.secrets.access_token ?? ""
     const appSecret = acc.secrets.app_secret ?? ""
-    const verifyToken = acc.secrets.verify_token ?? ""
-    const missing = [!phoneNumberId && "phone number ID", !accessToken && "access token", !appSecret && "app secret", !verifyToken && "verify token"].filter(Boolean)
+    const missing = [!phoneNumberId && "phone number ID", !accessToken && "access token", !appSecret && "app secret"].filter(Boolean)
     if (missing.length) {
       this.emit({ type: "status", account: acc.id, status: "error", detail: `Missing ${missing.join(", ")}` })
       return
     }
     mkdirSync(acc.data_dir, { recursive: true, mode: 0o700 })
     const state = this.loadState(acc.data_dir)
+    // Meta's verify token only proves the subscription is ours; one per account, made here unless the owner gave one.
+    const verifyToken = acc.secrets.verify_token || state.verifyToken || randomBytes(18).toString("base64url")
     const served: Served = {
       acc,
       client: new GraphClient({ phoneNumberId, accessToken, baseUrl: this.opts.graphBaseUrl, version: acc.config.graph_version as string | undefined, fetchImpl: this.opts.fetchImpl }),
@@ -167,6 +187,7 @@ export class WhatsAppBusinessConnector implements Connector {
       seen: new Set(),
     }
     this.accounts.set(acc.id, served)
+    if (state.verifyToken !== verifyToken) this.saveState(served)
     // Prove the credentials now so a bad token shows as a red account, not as a silent failure on the first send.
     await this.check(served)
   }
@@ -212,6 +233,14 @@ export class WhatsAppBusinessConnector implements Connector {
       .map(([waId, last]) => ({ chat_ref: waId, name: s.names[waId] ?? maskNumber(waId), kind: "direct" as const, people_count: 1, last_activity: last }))
     const newest = customers[0]?.last_activity ?? null
     return { ok: true, value: [{ chat_ref: ANYONE_CHAT, name: "Anyone who writes in", kind: "anyone", people_count: null, last_activity: newest }, ...customers] }
+  }
+
+  /** The callback URL and verify token to paste into Meta's App Dashboard ▸ WhatsApp ▸ Configuration. */
+  setupInfo(account: string): WabSetupInfo | undefined {
+    const s = this.accounts.get(account)
+    if (!s) return undefined
+    const origin = this.opts.publicOrigin?.()
+    return { callback_url: origin ? channelsHookUrl(origin, this.service, account) : undefined, verify_token: s.verifyToken, fields: ["messages"] }
   }
 
   /** The window for one customer, for the composer ("closes in 3 h") and the room's `window`. */
@@ -458,7 +487,7 @@ export class WhatsAppBusinessConnector implements Connector {
     return { ok: false, code, message: humanError(err.code, err.message), ...(code === "rate_limited" ? { retry_after_sec: 60 } : {}) }
   }
 
-  private loadState(dir: string): { windows?: Record<string, string>; names?: Record<string, string>; sent?: string[]; selfNumber?: string } {
+  private loadState(dir: string): { windows?: Record<string, string>; names?: Record<string, string>; sent?: string[]; selfNumber?: string; verifyToken?: string } {
     try { return JSON.parse(readFileSync(join(dir, "state.json"), "utf8")) } catch { return {} }
   }
 
@@ -467,7 +496,7 @@ export class WhatsAppBusinessConnector implements Connector {
     const tmp = `${p}.${process.pid}.tmp`
     try {
       const keep = [...s.sent].slice(-1000)
-      writeFileSync(tmp, JSON.stringify({ windows: s.windows.snapshot(), names: s.names, sent: keep, selfNumber: s.selfNumber }), { mode: 0o600 })
+      writeFileSync(tmp, JSON.stringify({ windows: s.windows.snapshot(), names: s.names, sent: keep, selfNumber: s.selfNumber, verifyToken: s.verifyToken }), { mode: 0o600 })
       renameSync(tmp, p)
     } catch (err: any) {
       log.error("state_save_failed", { account: s.acc.id, err: err?.message ?? String(err) })
