@@ -1048,7 +1048,7 @@ export class ChannelsCore {
     const r = this.store.createRoom({
       id: newId("r"), handle: makeHandle(name, taken), account_id: a.id, name, kind, chat_ref: body.chat_ref, agent: agent.id,
       looks: body.looks ?? d.looks, summary_at: body.summary_at ?? (body.looks === "schedule" || (!body.looks && d.looks === "schedule") ? ["18:00"] : []),
-      may: body.may ?? d.may, who: body.who ?? d.who, people: body.people ?? [], trigger_word: body.trigger_word ?? null,
+      may: body.may ?? d.may, who: body.who ?? d.who, people: body.people ?? [], trigger_word: blankToNull(body.trigger_word),
       people_count: body.people_count ?? null, retention_days: DEFAULT_RETENTION_DAYS,
       joined_at: this.now().toISOString(), scope: a.scope, owner: a.owner, created_by: by,
     })
@@ -1083,7 +1083,7 @@ export class ChannelsCore {
     const summary_at = patch.summary_at ?? (looks === "schedule" && !r.summary_at.length ? ["18:00"] : undefined)
     this.store.updateRoom(id, {
       name: patch.name, agent: patch.agent, looks: patch.looks, summary_at, may: patch.may, who: patch.who, people: patch.people,
-      trigger_word: patch.trigger_word, retention_days: patch.retention_days, handle: patch.handle,
+      trigger_word: patch.trigger_word === undefined ? undefined : blankToNull(patch.trigger_word), retention_days: patch.retention_days, handle: patch.handle,
     }, by)
     this.broadcastRoom(id)
     return { ok: true, value: this.publicRoom(this.store.room(id)!) }
@@ -1284,3 +1284,6 @@ export async function handleRoomOp(core: ChannelsCore, sessionId: string | null,
 function emailAlias(address: string, agentName: string): { from_alias?: string } {
   try { return address ? { from_alias: plusAlias(address, agentName) } : {} } catch { return {} }
 }
+
+/** A cleared trigger word ("" or spaces) means the default ("<Agent>,"), never "no word". */
+function blankToNull(v: string | null | undefined): string | null { return typeof v === "string" && v.trim() ? v.trim() : null }

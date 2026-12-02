@@ -421,3 +421,13 @@ test("anyone rooms: every listed message carries its own conversation's reply wi
   const until = res.value.messages.map((m) => res.value.windows[m.id]?.open_until)
   expect(until).toEqual(["2026-12-03T08:00:00.000Z", "2026-12-03T09:00:00.000Z"])
 })
+
+test("a blank trigger word means the default, never no word", async () => {
+  const t = setup()
+  const { account, room } = await withRoom(t, { trigger_word: "  " }, { own_identity: true })
+  expect(t.core.store.room(room.id)!.trigger_word).toBeNull()
+  t.core.updateRoom(room.id, { trigger_word: "" }, OWNER)
+  expect(t.core.store.room(room.id)!.trigger_word).toBeNull()
+  t.lb.inject(account, "g1", { text: "Miso, hi", sender: { ref: "m", name: "Mom", is_self: false } }); await t.core.idle()
+  expect(t.wakes).toHaveLength(1)
+})
