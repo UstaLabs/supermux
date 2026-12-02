@@ -1,0 +1,84 @@
+# Channels — shared contract (#79)
+
+Owner: **Channels Core** (cards #176–#181). Ask Core before changing anything here; schema changes go through Core
+(migrations 058+ are Core's). Design source: `~/.mux/prototypes/79-channels/` (plan, proposal, cli).
+
+| File | What |
+|---|---|
+| `types.ts` | Accounts, rooms, room messages, drafts, requests, summary runs, wake events, `Actor`, defaults |
+| `connector.ts` | Connector v2: capabilities, inbound events with native mention/reply metadata, send/edit/delete/react |
+| `sidecar-protocol.ts` | JSON-lines-over-stdio protocol the WhatsApp (whatsmeow) sidecar speaks |
+| `api.ts` | HTTP routes under `/channels` the apps call, `/ws` frames, and `RoomCard` on Agent-chat entries |
+| `../storage/migrations/058_channels.sql` | The tables |
+
+## The model in five lines
+- **Account** (`a_`) = one login (a number, a bot, a mailbox). **Room** (`r_`) = one chat/group/label/"anyone who
+  writes in" picked from it, pointing at exactly ONE Agent session. Nothing outside a room is read or stored.
+- Per room: **looks** `every | mention | schedule`, **may** `ask (default) | send | never`, **who** `me | everyone | people`.
+- `may` binds the Agent only. The owner writes in any room (composer); only the service's own limits bind him.
+- Every row has `owner`; every write records an `Actor` JSON (`owner` / `session` / `connector` / `system`).
+- Account secrets live in a `fileVault` (packages/supermux-core, 0600 per secret) at `<STATE_DIR>/channels/secrets/`,
+  keyed `<account id>.<key>`, never in rows; per-account private data dirs are `<STATE_DIR>/channels/accounts/<id>/`; `chat_ref` and sender ids never reach
+  an Agent (they see `m_`/`r_` ids, display names and masked addresses only).
+
+## Connectors (who implements what)
+- One `Connector` per service, registered with the Channels core at boot. It serves many accounts.
+- It reports **native** mentions (`mentions[].is_self`) and replies (`reply_to.sender_is_self`); the router never
+  matches the Agent's name in text. Email reports `addressed_to` (the plus-aliases in To/Cc).
+- `is_self` on a sender = the account itself (owner's phone on a linked number, or an echo of our own send). The
+  broker de-duplicates echoes of its own sends by `ext_id`.
+- Capabilities are per account and are the ONLY source of limits (edit window, delete window, reply window, file
+  size, send rate). WhatsApp linked: edit 900 s, delete ~2 days; Telegram bot: delete 48 h; email: none.
+- Errors return `{ok:false, code, message}` with `code` from `ConnectorErrorCode`; never report success for work not done.
+- `login` progress and account health come as events; a `status: logged_out` raises a needs-you notification.
+
+## WhatsApp sidecar
+See `sidecar-protocol.ts`. Stdio JSON lines, `{id, op, params}` → `{id, ok, result|error}`, unsolicited
+`{event, data}` where `data` is a `ConnectorEvent` without `type`. First line `ready`, first request `hello`
+(protocol 1). One process, many accounts (one whatsmeow device each, store `~/.mux/state/whatsapp/session.db`).
+No port. The TS side (`WhatsAppConnector`) is a thin pass-through owned by the sidecar session.
+
+## Router rules (Core implements; listed so connectors/apps know what to expect)
+1. Event → room by `(account, chat.ref)`. No room: on a bot/business account a direct message from an unknown sender
+   becomes a **request** (code, held message, owner-only); in an `anyone` room it lands there; everything else is
+   dropped unread.
+2. Wake decision: `who` must allow the sender (owner always allowed) → then `looks`:
+   `every` wakes on every message; `mention` wakes on a native mention of the account (not on own-identity accounts),
+   a reply to the Agent's message, or (own-identity only) the trigger word at the start (`"<Agent>,"` default);
+   `schedule` never wakes, it queues for the summary run. Owner messages wake only through the same three doors.
+3. Bot senders past `HOP_LIMIT` never wake.
+4. Agent send → `may`: `send` goes out, `ask` becomes a draft (24 h expiry), `never` is refused (exit 4). Edit,
+   delete and react follow the same rule. Linked numbers are rate limited (capabilities.send_rate).
+
+## Agent CLI (Simple set) — JSON shapes
+`supermux room ls [ROOM] [--json]` → `[{id, handle, name, kind, service, account, account_label, looks, summary_at,
+may, who, unread, drafts, next_summary, joined, people, scope, owner}]`; with ROOM adds `supports` (capabilities)
+and `window`.
+`supermux room read ROOM [--new] [--before MSG] [--grep T] [--mine] [--peek] [--limit N] [--json]` →
+`{room, messages: RoomMessage[], older, floor}` (messages also include the Agent's own drafts as `state: draft`).
+`supermux room send ROOM [TEXT|-] [--reply MSG] [--file F]… [--react EMOJI] [--edit MSG|--delete MSG]
+[--replace DRAFT|--withdraw DRAFT] [--json]` → `{status: "sent", message, room, signed}` |
+`{status: "draft", draft, room, waiting_for}` | `{status: "withdrawn"|"replaced", draft}`.
+Errors with `--json`: stderr `{error, message, hint}`; exit 2 usage/ambiguous · 3 not_found (incl. other Agents'
+rooms) · 4 read_only/window_closed/owner_only/not_an_agent/draft_closed/account_logged_out · 1
+unsupported/too_large/rate_limited/service_error · 5 broker unreachable. Bare `supermux` (no MUX_SESSION_ID) is the
+owner: `room send` there is the composer and ignores `may`.
+
+## Wake turn text (what an Agent receives)
+```
+Room message · Ev 🏠 (WhatsApp · Miso's number) · you may: ask first
+Ayşe (08:42, m_a7, @mentioned you): @Miso add milk to the list
+Before it: Ayşe (08:41): Anyone buying bread? · …
+More: supermux room read ev --before m_a7 · Reply: supermux room send ev --reply m_a7 -
+```
+Summary runs: `Summary due · <room> · N new since <time>` → the Agent reads `room read ROOM --new` and answers in its
+own chat; the broker marks the run done when that turn ends ("nothing new" = quiet).
+Draft outcomes arrive in the Agent's inbox: `Ahmet sent your draft d_7f2 in Ev 🏠 (he edited it: "…")`.
+
+## Apps
+Routes and frames in `api.ts`. Start with `GET /channels` (snapshot), then live `channels_*` frames. Room cards in
+the Agent's chat come on the transcript entry as `room_card` (`RoomCard`). Drafts and requests are "needs you"
+notifications with Send/Drop (drafts) and Let in/Ignore (requests) actions.
+
+## Changelog
+- 2026-12-02 v1 — first publication.

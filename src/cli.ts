@@ -82,7 +82,7 @@ switch (sub) {
   }
   case "help": case "--help": case "-h":
   case "session": case "s": case "msg": case "delegate": case "council": case "card": case "attach": case "file":
-  case "port": case "memory": case "comments": case "display": case "device": case "docs": case "api": case "applet": {
+  case "port": case "memory": case "comments": case "display": case "device": case "docs": case "api": case "applet": case "room": {
     const { runAgentCli } = await import("./cli/agent")
     const { readFileSync } = await import("node:fs")
     const { spawnProcessSync } = await import("./core/process/launcher")
