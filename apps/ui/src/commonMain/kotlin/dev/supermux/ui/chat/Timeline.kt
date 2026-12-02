@@ -853,7 +853,12 @@ fun TimelineItemRow(
     endCouncil: ((councilId: String) -> Unit)? = null,
 ) {
     LocalChatCompositionProbe.current?.let { probe -> SideEffect { probe("row") } }
+    // #183: an Agent's room turn (what woke it in a room, what it sent or drafted there, a summary, a request).
+    val roomChat = dev.supermux.ui.channels.LocalChannelsChatSession.current
+    val rooms = dev.supermux.ui.channels.LocalChannelsAgent.current
     when (item) {
+        is TimelineItem.Msg if roomChat != null && rooms != null && dev.supermux.ui.channels.isRoomCard(item.entry) ->
+            dev.supermux.ui.channels.RoomCardRow(item.entry, roomChat.id, roomChat.name, Modifier.testTag(TestIds.chatMessage(item.entry.direction, item.entry.id)))
         // #144: a compaction ended: a quiet line, not a reply (its text is only for apps that predate it).
         is TimelineItem.Msg if item.entry.compaction != null -> CompactionLine(item.entry.compaction!!, agentName)
         is TimelineItem.Msg -> {

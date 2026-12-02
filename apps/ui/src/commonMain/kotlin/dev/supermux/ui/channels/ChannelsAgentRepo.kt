@@ -84,6 +84,8 @@ sealed interface ChannelsResult {
 
 interface ChannelsAgentRepo {
     val state: StateFlow<AgentChannels>
+    /** Read the snapshot again (an Agent's chat opened, a reconnect, a periodic check until frames carry changes). */
+    suspend fun refresh()
     fun page(roomId: String): StateFlow<RoomPage>
     /** Load (or reload) the newest page of a room. */
     suspend fun open(roomId: String)
@@ -97,10 +99,35 @@ interface ChannelsAgentRepo {
     suspend fun dropDraft(draftId: String): ChannelsResult
     suspend fun approveRequest(requestId: String): ChannelsResult
     suspend fun ignoreRequest(requestId: String): ChannelsResult
+    /** Upload a file for the composer (POST /upload, under the room's Agent session); its file id, or null. */
+    suspend fun upload(sessionId: String, file: dev.supermux.ui.platform.PickedFile): String?
 }
 
-/** The app's Channels source; null where Channels isn't wired (an old broker, a test that doesn't care). */
-val LocalChannelsAgent = staticCompositionLocalOf<ChannelsAgentRepo?> { null }
+/**
+ * The Channels source of the chat on screen: its Agent's machine's. Provided by [ChannelsChatFrame] from
+ * [LocalChannelsAgentSource]; null outside an Agent's chat, or where Channels isn't wired.
+ */
+val LocalChannelsAgent = androidx.compose.runtime.compositionLocalOf<ChannelsAgentRepo?> { null }
+
+/** Rooms live on the machine that runs the Agent: one repository per machine, found by the Agent's session. */
+fun interface ChannelsAgentSource {
+    fun repoFor(sessionId: String): ChannelsAgentRepo?
+}
+
+/** The app's source of Channels repositories; null where Channels isn't wired (a test that doesn't care). */
+val LocalChannelsAgentSource = staticCompositionLocalOf<ChannelsAgentSource?> { null }
+
+/** One [LiveChannelsAgentRepo] per machine [hostOf] names (by identity), made on first use. */
+class LiveChannelsAgentSource<H : Any>(
+    private val hostOf: (sessionId: String) -> H?,
+    private val apiOf: (H) -> BrokerApi?,
+) : ChannelsAgentSource {
+    private val repos = HashMap<H, LiveChannelsAgentRepo>()
+    override fun repoFor(sessionId: String): ChannelsAgentRepo? {
+        val h = hostOf(sessionId) ?: return null
+        return repos.getOrPut(h) { LiveChannelsAgentRepo { apiOf(h) } }
+    }
+}
 
 // ── Live ─────────────────────────────────────────────────────────────────────────────────────────────────────────
 
@@ -119,7 +146,7 @@ class LiveChannelsAgentRepo(private val api: () -> BrokerApi?) : ChannelsAgentRe
     private fun pageFlow(roomId: String) = pages.getOrPut(roomId) { MutableStateFlow(RoomPage(roomId)) }
 
     /** Reload the snapshot (start, reconnect, a `channels_account` / `channels_room` / `channels_request` frame). */
-    suspend fun refresh() {
+    override suspend fun refresh() {
         val a = api() ?: return
         val snap = try {
             a.agentChannels()
@@ -226,5 +253,16 @@ class LiveChannelsAgentRepo(private val api: () -> BrokerApi?) : ChannelsAgentRe
         val r = act(null) { it.ignoreChannelRequest(requestId); null }
         refresh()
         return r
+    }
+
+    override suspend fun upload(sessionId: String, file: dev.supermux.ui.platform.PickedFile): String? {
+        val a = api() ?: return null
+        return try {
+            a.uploadResumable(sessionId, file.source, file.name, file.mime).file_id
+        } catch (e: CancellationException) {
+            // Every BrokerApi failure is a CancellationException: only a real cancellation goes on up.
+            if (kotlinx.coroutines.currentCoroutineContext()[kotlinx.coroutines.Job]?.isActive == false) throw e
+            null
+        }
     }
 }

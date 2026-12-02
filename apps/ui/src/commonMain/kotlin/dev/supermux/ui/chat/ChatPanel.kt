@@ -905,6 +905,9 @@ fun ChatPanel(
         findQueryShown = find.query
     }
     val revealGoneNotice = localized(Str.composer_reveal_gone)
+    // #183: the room view's "<Agent>'s chat ›" lines find their turn through the room cards here.
+    val channelsIndex = dev.supermux.ui.channels.LocalChannelsUi.current
+    if (channelsIndex != null) LaunchedEffect(timelineItems) { channelsIndex.indexChat(session.id, timelineItems) }
     LaunchedEffect(revealTarget, timelineItems, state.historyLoaded) {
         val target = revealTarget ?: return@LaunchedEffect
         if (timelineItems.none { (it as? TimelineItem.Msg)?.entry?.id == target }) {
@@ -1105,6 +1108,10 @@ fun ChatPanel(
                             modifier = Modifier.padding(horizontal = 7.dp),
                         )
                     }
+                    // #183 approach D: an Agent's name opens its details (rooms, requests, next summaries), like a
+                    // contact's info in a messenger; a tag beside it says when a draft or a request waits.
+                    val channelsChat = dev.supermux.ui.channels.LocalChannelsChatSession.current?.takeIf { it.id == session.id }
+                    val channelsUi = dev.supermux.ui.channels.LocalChannelsUi.current
                     Text(
                         text = session.name,
                         fontSize = 13.sp,
@@ -1112,8 +1119,22 @@ fun ChatPanel(
                         color = cs.onSurface,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false),
+                        modifier = Modifier
+                            .weight(1f, fill = false)
+                            .then(
+                                if (channelsChat != null && channelsUi != null) {
+                                    Modifier
+                                        .clip(RoundedCornerShape(5.dp))
+                                        .clickable(onClickLabel = localized(Str.chagent_menu_details, session.name)) { channelsUi.openDetails(session.id) }
+                                        .pointerHoverIcon(androidx.compose.ui.input.pointer.PointerIcon.Hand)
+                                        .padding(horizontal = 3.dp)
+                                        .testTag("chat_header_agent_name")
+                                } else {
+                                    Modifier
+                                },
+                            ),
                     )
+                    if (channelsChat != null && channelsUi != null) dev.supermux.ui.channels.AgentWaitingTag(session.id) { channelsUi.openDetails(session.id) }
                     if (statusText != null) {
                         Spacer(Modifier.width(Space.sm))
                         Box(Modifier.size(5.dp).clip(CircleShape).background(statusColor))

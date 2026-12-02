@@ -21,8 +21,9 @@ fun roomSkin(service: String): RoomSkin = when (service) {
     else -> RoomSkin.WhatsApp // whatsapp, whatsapp_business, loopback
 }
 
+/** Core's composer edits and deletes only the owner's own sent messages; an Agent edits its own through the CLI. */
 private fun RoomMessage.isOwnSent(): Boolean {
-    if (!(from.owner || from.agent || from.me) || deleted != null) return false
+    if (!from.owner || deleted != null) return false
     return stateOf == MessageState.Sent
 }
 

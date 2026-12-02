@@ -213,6 +213,7 @@ class FakeChannelsAgentRepo(
         )
     }
 
+    override suspend fun refresh() {}
     override suspend fun open(roomId: String) = publish(roomId)
     override suspend fun loadOlder(roomId: String) {}
 
@@ -297,6 +298,8 @@ class FakeChannelsAgentRepo(
         return ChannelsResult.Ok
     }
 
+    override suspend fun upload(sessionId: String, file: dev.supermux.ui.platform.PickedFile): String? = "f_${++seq}"
+
     /**
      * The Agent's chat as the broker would store it: its own words plus the room cards (`room_card`). [agent] is one
      * of [FakeAgents]; the entries' ids are the prototype's turn ids, which the room messages point at.
@@ -326,8 +329,8 @@ class FakeChannelsAgentRepo(
         }
         val e = when (agent) {
             FakeAgents.MISO -> listOfNotNull(
-                LogEntry("t0", at(5, 9, 0), "inbound", text = "Keep an eye on the family group, but only answer when someone asks you.").takeIf { "r1" in rooms },
-                LogEntry("t0a", at(5, 9, 0), "outbound", text = "Got it. In **Ev 🏠** I wake only when someone writes my name, and I show you every reply before it goes out.").takeIf { "r1" in rooms },
+                LogEntry("t0", at(5, 9, 0), "inbound", text = "Keep an eye on the family group, but only answer when someone asks you.").takeIf { "r1" in rooms }, // i18n-ok: the prototype's sample chat
+                LogEntry("t0a", at(5, 9, 0), "outbound", text = "Got it. In **Ev 🏠** I wake only when someone writes my name, and I show you every reply before it goes out.").takeIf { "r1" in rooms }, // i18n-ok: the prototype's sample chat
                 summary("t0b", "r5", listOf("e3"), at(1, 9, 0), "**Invoices · 1 new.** Figma receipt, $15.00. Nothing due."),
                 woke("t1", "r1", "a3"), out("t2", "r1", "a4"),
                 summary("t3", "r2", listOf("b1"), at(1, 18, 0), "**Dr. Yılmaz Clinic · 1 message.** Reminder: appointment on Wednesday at 15:30."),
@@ -335,7 +338,7 @@ class FakeChannelsAgentRepo(
                 woke("t4", "r1", "a7"), out("t5", "r1", "a8"),
                 woke("t8", "r7", "k3"), out("t9", "r7", "k4"),
                 woke("t6", "r1", "a9"),
-                LogEntry("t6n", at(0, 9, 16), "outbound", text = "I did not answer: a number I don’t know asked for everyone’s home address. Tell me if you want me to say something.").takeIf { "r1" in rooms },
+                LogEntry("t6n", at(0, 9, 16), "outbound", text = "I did not answer: a number I don’t know asked for everyone’s home address. Tell me if you want me to say something.").takeIf { "r1" in rooms }, // i18n-ok: the prototype's sample chat
             )
             FakeAgents.SAGE -> listOfNotNull(
                 woke("s1", "r4", "d2"), out("s2", "r4", "d3"),
