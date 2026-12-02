@@ -549,3 +549,26 @@ describe("a request without an 'anyone' room belongs to no Agent (decision A, 2 
     expect(t.notes.some((n) => n.card.kind === "request")).toBe(true)
   })
 })
+
+test("every sender an Agent sees has a stable person id: the same person in every room of the account, as in --json", async () => {
+  const t = setup()
+  const { account } = await withRoom(t, { looks: "every" })
+  t.lb.addChat(account, { chat_ref: "g2", name: "Two", kind: "group", people_count: 3, last_activity: null })
+  t.core.createRoom({ account_id: account, chat_ref: "g2", agent: "s-miso", name: "Two", kind: "group", looks: "every" }, OWNER)
+  t.lb.inject(account, "g1", { text: "first", sender: { ref: "deniz-1", name: "Deniz", is_self: false } })
+  t.lb.inject(account, "g1", { text: "second", sender: { ref: "deniz-2", name: "Deniz", is_self: false } })
+  t.lb.inject(account, "g2", { text: "third", sender: { ref: "deniz-1", name: "D.", is_self: false } })
+  t.lb.inject(account, "g1", { text: "mine", sender: { ref: "me", name: "Ahmet", is_self: true } })
+  await t.core.idle()
+  const json = await t.core.agentOp("s-miso", "room_read", { room: "ev", peek: true })
+  const msgs = (json.ok && (json.value.json as any).messages) as any[]
+  const [a, b] = [msgs[0].from.ref.slice(0, 8), msgs[1].from.ref.slice(0, 8)]
+  expect(a).not.toBe(b) // two people both called Deniz
+  const human = json.ok ? json.value.human : ""
+  expect(human).toContain(`Deniz (person ${a})`)
+  expect(human).toContain(`Deniz (person ${b})`)
+  expect(human).toContain("You (the owner)")
+  const two = await t.core.agentOp("s-miso", "room_read", { room: "two", peek: true })
+  expect(two.ok && two.value.human).toContain(`D. (person ${a})`) // same person, renamed, other room: same id
+  expect(t.wakes.map((w) => w.text).join("\n")).toContain(`Deniz (person ${a}) · `)
+})

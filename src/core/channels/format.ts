@@ -9,6 +9,17 @@ export const LOOKS_TEXT: Record<Looks, string> = { every: "every message", menti
 export const MAY_TEXT: Record<May, string> = { ask: "ask first", send: "send on its own", never: "read only" }
 const VIA_TEXT: Record<WakeVia, string> = { mention: "@mentioned you", reply: "replied to you", word: "used your trigger word", every: "", dm: "" }
 
+/** A sender's stable id, so an Agent can tell people apart (names change and collide): the first 8 of the
+ * per-account sender ref, the same as `from.ref` in --json starts with, the same person in every room of the account. */
+export function personId(ref: string): string { return ref.slice(0, 8) }
+
+/** How an Agent sees a sender: the owner as "You (the owner)", itself as "you", anyone else as "Name (person id)". */
+export function senderLabel(from: { ref: string; name: string; owner: boolean; agent: boolean }): string {
+  if (from.owner) return "You (the owner)"
+  if (from.agent) return "you"
+  return `${from.name} (person ${personId(from.ref)})`
+}
+
 export function hhmm(iso: string): string {
   const d = new Date(iso)
   return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`
@@ -28,9 +39,9 @@ export function wakeText(room: WakeRoomInfo, woke: RoomMessage[], before: RoomMe
     const via = m.wakes ? VIA_TEXT[m.wakes.via] : ""
     const files = m.files.length ? ` [${m.files.map((f) => `${f.kind} ${f.file_id}`).join(", ")}]` : ""
     const subj = m.subject ? `Subject: ${m.subject}\n` : ""
-    return `${m.from.owner ? "You (the owner)" : m.from.name} (${hhmm(m.at)}, ${m.id}${via ? `, ${via}` : ""}): ${subj}${m.text}${files}`
+    return `${senderLabel(m.from)} · ${hhmm(m.at)}, ${m.id}${via ? `, ${via}` : ""}: ${subj}${m.text}${files}`
   })
-  const ctx = before.length ? `Before it: ${before.slice(-5).map((m) => `${m.from.name} (${hhmm(m.at)}): ${oneLine(m.text, 80)}`).join(" · ")}` : ""
+  const ctx = before.length ? `Before it: ${before.slice(-5).map((m) => `${senderLabel(m.from)} · ${hhmm(m.at)}: ${oneLine(m.text, 80)}`).join(" · ")}` : ""
   const last = woke[woke.length - 1]!
   const reply = room.may === "never"
     ? `More: supermux room read ${room.handle} --before ${woke[0]!.id} · This room is read only for you: tell the owner in your chat.`
@@ -90,7 +101,7 @@ export function roomReadHuman(header: string, msgs: RoomMessage[], older: string
   for (const m of msgs) {
     const d = new Date(m.at).toDateString()
     if (d !== day) { day = d; out.push(`— ${d === new Date().toDateString() ? "Today" : d} —`) }
-    const who = m.from.agent ? "you" : m.from.owner ? (m.from.name === "the owner" ? "owner" : `${m.from.name} (owner)`) : m.from.name
+    const who = senderLabel(m.from)
     const text = m.deleted ? "This message was deleted" : m.subject ? `[${m.subject}] ${m.text}` : m.text
     const extra = [m.draft_id && m.state === "draft" ? m.draft_id : "", m.edited ? "edited" : "", m.reply_to ? `↩ ${m.reply_to}` : "",
       ...m.files.map((f) => `${f.kind} ${f.file_id}`)].filter(Boolean).join(" · ")

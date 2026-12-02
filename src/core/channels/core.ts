@@ -6,7 +6,7 @@ import { basename, join } from "node:path"
 import { statSync } from "node:fs"
 import type { ChannelsFrame, ChannelsSnapshot, CreateAccountBody, CreateRoomBody, AccountPatch, MessagesResponse, OwnerSendBody, RoomCard, RoomCounts, RoomPatch, ServiceInfo } from "./api"
 import type { Connector, ConnectorAccount, ConnectorCapabilities, ConnectorErrorCode, ConnectorEvent, InboundRoomMessage } from "./connector"
-import { draftResultText, LOOKS_TEXT, MAY_TEXT, roomLsHuman, roomReadHuman, SERVICE_NAME, summaryText, wakeText, type RoomLsRow, type WakeRoomInfo } from "./format"
+import { draftResultText, personId, LOOKS_TEXT, MAY_TEXT, roomLsHuman, roomReadHuman, SERVICE_NAME, summaryText, wakeText, type RoomLsRow, type WakeRoomInfo } from "./format"
 import { checkChangeWindow, decideSend, decideWake, defaultTriggerWord, isValidTime, makeHandle, nextSummaryAt, SendRateLimiter } from "./rules"
 import { plusAlias } from "../../channels/email/address"
 import { ChannelsStore, newId, senderRef, type AccountRow, type MessageRow, type RequestRow, type RoomRow } from "./store"
@@ -390,7 +390,7 @@ export class ChannelsCore {
       body: agentName ? `On ${SERVICE_NAME[a.service]} · ${a.label}: "${msg.text.slice(0, 140)}"` : `"${msg.text.slice(0, 140)}"`,
       agent: agent || null, actions: [{ id: "approve", label: "Let them in" }, { id: "ignore", label: "Ignore" }],
     })
-    if (agent) this.ports.note(agent, `${msg.sender.name} wants to talk to you on ${SERVICE_NAME[a.service]} · ${a.label}. Only the owner can let them in.`, { kind: "request", request_id: q.id, account_id: a.id, lands_in: anyone?.name ?? "a new direct room" })
+    if (agent) this.ports.note(agent, `${msg.sender.name} (person ${personId(sref)}) wants to talk to you on ${SERVICE_NAME[a.service]} · ${a.label}. Only the owner can let them in.`, { kind: "request", request_id: q.id, account_id: a.id, lands_in: anyone?.name ?? "a new direct room" })
   }
 
   // ==== waking ======================================================================================================
