@@ -80,6 +80,8 @@ type account struct {
 	recent        map[string]seen    // others' recent messages: quote / react / receipt targets
 	order         []string
 	groupNames    map[types.JID]string
+	groupsAt      time.Time         // when groups was fetched; the picker polls, WhatsApp is asked at most once a minute
+	groups        []*types.GroupInfo
 }
 
 type sentMsg struct {
@@ -835,7 +837,7 @@ func (s *sidecar) chats(ctx context.Context, p *Params) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	cli, dev := a.client()
+	_, dev := a.client()
 	device := dev.ID.String()
 	recent, err := a.st.recent.list(device)
 	if err != nil {
@@ -843,7 +845,7 @@ func (s *sidecar) chats(ctx context.Context, p *Params) (any, error) {
 	}
 	one := 1
 	self := chatInfo{ChatRef: dev.ID.ToNonAD().String(), Name: "Message yourself", Kind: "direct", PeopleCount: &one, IsSelf: true}
-	groups, err := cli.GetJoinedGroups(ctx)
+	groups, err := a.joinedGroups(ctx)
 	if err != nil {
 		return nil, fail(ErrService, "could not list groups: "+err.Error())
 	}
@@ -1313,4 +1315,27 @@ func (a *account) takeHistory(n *waE2E.HistorySyncNotification) {
 	a.st.recent.pushNames(device, names)
 	a.st.recent.prune(device)
 	a.s.log.Infof("chat list from the phone (%s): %d chats, %d push names", hs.GetSyncType(), len(touches), len(names))
+}
+
+const groupsFresh = time.Minute
+
+// joinedGroups is GetJoinedGroups behind a one-minute cache: the room picker re-reads the chat list every few
+// seconds while open, and the group list is a query to WhatsApp's servers each time.
+func (a *account) joinedGroups(ctx context.Context) ([]*types.GroupInfo, error) {
+	a.mu.Lock()
+	if a.groups != nil && time.Since(a.groupsAt) < groupsFresh {
+		g := a.groups
+		a.mu.Unlock()
+		return g, nil
+	}
+	cli := a.cli
+	a.mu.Unlock()
+	g, err := cli.GetJoinedGroups(ctx)
+	if err != nil {
+		return nil, err
+	}
+	a.mu.Lock()
+	a.groups, a.groupsAt = g, time.Now()
+	a.mu.Unlock()
+	return g, nil
 }
