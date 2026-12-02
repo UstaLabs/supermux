@@ -278,7 +278,7 @@ internal fun AccentButton(
     val shape = RoundedCornerShape(6.dp)
     Row(
         modifier
-            .heightIn(min = if (m.phone) 36.dp else if (tall) 30.dp else 28.dp)
+            .heightIn(min = if (tall) (if (m.phone) 36.dp else 30.dp) else (if (m.phone) 32.dp else 28.dp))
             .alpha(if (enabled) 1f else 0.4f)
             .clip(shape)
             .background(if (hovered && enabled) c.accent.copy(alpha = 0.88f) else c.accent)

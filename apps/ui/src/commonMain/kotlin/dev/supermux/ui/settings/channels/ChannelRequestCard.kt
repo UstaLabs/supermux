@@ -60,7 +60,7 @@ private fun rememberMinuteClock(ticking: Boolean): Long {
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun RequestCard(
+internal fun RequestCard(
     snap: ChannelsSnapshot,
     q: ChannelRequest,
     dir: AgentDirectory,

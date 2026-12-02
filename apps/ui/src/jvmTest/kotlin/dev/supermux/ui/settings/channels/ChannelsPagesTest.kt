@@ -7,10 +7,13 @@ import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.runComposeUiTest
 import dev.supermux.proto.ChannelsSnapshot
@@ -38,7 +41,7 @@ class ChannelsPagesTest {
         onNodeWithText("WhatsApp · Personal").assertIsDisplayed()
         onNodeWithTag("channels_room_r1").performScrollTo().assertIsDisplayed()
         onNodeWithText("Ev 🏠").assertIsDisplayed()
-        onNodeWithText("When mentioned · Ask me first").assertExists()
+        onAllNodesWithText("When mentioned · Ask me first").assertCountEquals(2)
         onNodeWithText("Summary at 18:00 · Read only").assertExists()
         onNodeWithTag("channels_request_q1").assertIsDisplayed()
         onNodeWithText("Let them in → Sage").assertIsDisplayed()
@@ -95,10 +98,11 @@ class ChannelsPagesTest {
         waitForIdle()
         onNodeWithTag("channels_warn_as_you").performScrollTo().assertIsDisplayed()
         onNodeWithTag("channels_trigger_edit").performScrollTo().performClick()
-        onNodeWithTag("channels_trigger_field").performTextInput("Hey ")
+        onNodeWithTag("channels_trigger_field").performTextClearance()
+        onNodeWithTag("channels_trigger_field").performTextInput(" Hey, ")
         onNodeWithTag("channels_trigger_save").performClick()
         waitForIdle()
-        assertTrue(repo.log.last().startsWith("patchRoom r7 word=Hey "), repo.log.last())
+        assertEquals("patchRoom r7 word=Hey,", repo.log.last())
     }
 
     @Test fun a_spare_number_has_no_ban_warning_on_its_account_page() = runComposeUiTest {
@@ -134,10 +138,10 @@ class ChannelsPagesTest {
         assertTrue(repo.log.none { it.startsWith("connect") })
         onNodeWithTag("channels_field_bot_token").performTextInput("7712:AAH9")
         onNodeWithTag("channels_add_continue").performClick()
-        waitUntil(5_000) { runCatching { onNodeWithTag("channels_connected_as").assertExists() }.isSuccess }
+        waitUntil(timeoutMillis = 5_000) { runCatching { onNodeWithTag("channels_connected_as").assertExists() }.isSuccess }
         assertEquals("connect telegram/bot/secrets", repo.log.last())
         onNodeWithTag("channels_add_continue").performClick()
-        waitUntil(5_000) { runCatching { onNodeWithTag("channels_pick").assertExists() }.isSuccess }
+        waitUntil(timeoutMillis = 5_000) { runCatching { onNodeWithTag("channels_pick").assertExists() }.isSuccess }
         onNodeWithText("acme-dev").performClick()
         waitForIdle()
         onNodeWithText("Add 1 room").performScrollTo().performClick()
@@ -159,9 +163,9 @@ class ChannelsPagesTest {
         onNodeWithTag("channels_whose_spare").performScrollTo().performClick()
         // The fake phone scans on the first poll (2 s).
         mainClock.advanceTimeBy(2_500)
-        waitUntil(5_000) { runCatching { onNodeWithTag("channels_add_continue").assertIsEnabled() }.isSuccess }
+        waitUntil(timeoutMillis = 5_000) { runCatching { onNodeWithTag("channels_add_continue").assertIsEnabled() }.isSuccess }
         onNodeWithTag("channels_add_continue").performClick()
-        waitUntil(5_000) { runCatching { onNodeWithTag("channels_pick").assertExists() }.isSuccess }
+        waitUntil(timeoutMillis = 5_000) { runCatching { onNodeWithTag("channels_pick").assertExists() }.isSuccess }
         assertTrue(repo.log.contains("connect whatsapp/linked_number/qr"), repo.log.toString())
         assertTrue(repo.log.any { it.startsWith("patchAccount ") }, repo.log.toString())
     }

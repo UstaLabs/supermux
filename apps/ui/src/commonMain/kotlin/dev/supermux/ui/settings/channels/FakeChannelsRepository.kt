@@ -136,10 +136,10 @@ class FakeChannelsRepository(
     override suspend fun approve(requestId: String) = write("approve $requestId") { s ->
         val q = s.requests.first { it.id == requestId }
         var rooms = s.rooms
-        val lands = q.lands
-        if (lands != null && lands.room_id == null && lands.agent != null) {
+        val newWith = q.lands?.takeIf { it.room_id == null }?.agent
+        if (newWith != null) {
             rooms = rooms + ChannelRoom(
-                id = "r_${seq++}", account_id = q.account_id, name = q.sender.name, kind = "direct", agent = lands.agent,
+                id = "r_${seq++}", account_id = q.account_id, name = q.sender.name, kind = "direct", agent = newWith,
                 looks = "every", may = "ask", who = "everyone",
             )
         }
