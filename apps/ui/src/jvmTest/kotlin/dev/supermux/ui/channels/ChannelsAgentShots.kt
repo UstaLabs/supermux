@@ -77,8 +77,9 @@ class ChannelsAgentShots {
                 val prefs = UiPrefs(dev.supermux.ui.chat.FakeSettingsStore())
                 setContent {
                     PlatformTestProviders(platform, !phone, if (phone) WindowWidthClass.Compact else WindowWidthClass.Expanded, if (phone) InputMode.Touch else InputMode.Pointer, prefs) {
-                        ProvideAppLanguage(lang) {
-                            SupermuxTheme(appearance = if (dark) AppearanceMode.DARK else AppearanceMode.LIGHT) {
+                        SupermuxTheme(appearance = if (dark) AppearanceMode.DARK else AppearanceMode.LIGHT) {
+                            // Inside the theme: the theme provides the app's language itself.
+                            ProvideAppLanguage(lang) {
                                 val repo = remember { FakeChannelsAgentRepo() }
                                 val ui = remember { ChannelsUi(openSettings = {}) }
                                 CompositionLocalProvider(

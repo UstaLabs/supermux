@@ -36,8 +36,16 @@ class ChannelsAgentSideTest {
         ChannelsUi(openSettings = { opened += "settings" }, revealInChat = { s, e -> opened += "$s/$e"; true })
 
     @Composable
-    private fun Providers(repo: ChannelsAgentRepo, ui: ChannelsUi, content: @Composable () -> Unit) {
+    private fun Providers(repo: ChannelsAgentRepo, ui: ChannelsUi, language: dev.supermux.ui.i18n.AppLanguage? = null, content: @Composable () -> Unit) {
         SupermuxTheme {
+            // The theme provides the app's language; a test's own goes inside it.
+            if (language != null) dev.supermux.ui.i18n.ProvideAppLanguage(language) { Locals(repo, ui, content) } else Locals(repo, ui, content)
+        }
+    }
+
+    @Composable
+    private fun Locals(repo: ChannelsAgentRepo, ui: ChannelsUi, content: @Composable () -> Unit) {
+        run {
             CompositionLocalProvider(
                 LocalChannelsAgent provides repo,
                 LocalChannelsUi provides ui,
@@ -201,9 +209,7 @@ class ChannelsAgentSideTest {
         val repo = FakeChannelsAgentRepo()
         val u = ui()
         setPlatformContent {
-            dev.supermux.ui.i18n.ProvideAppLanguage(dev.supermux.ui.i18n.AppLanguage.TURKISH) {
-                Providers(repo, u) { RoomViewPanel(FakeAgents.MISO, "Miso", "r1", null, false, repo, u, phone = false, modifier = Modifier.size(452.dp, 1200.dp)) }
-            }
+            Providers(repo, u, dev.supermux.ui.i18n.AppLanguage.TURKISH) { RoomViewPanel(FakeAgents.MISO, "Miso", "r1", null, false, repo, u, phone = false, modifier = Modifier.size(452.dp, 1200.dp)) }
         }
         waitUntil(timeoutMillis = 10_000) { dev.supermux.ui.i18n.localized(dev.supermux.ui.i18n.Str.chagent_all) == "Tümü" }
         waitForIdle()
