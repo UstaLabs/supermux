@@ -65,12 +65,21 @@ class FakeChannelsAgentRepo(
 
     private val whatsappCaps = ChannelCaps(ChannelWindowCap(true, 900), ChannelWindowCap(true, 2 * 86_400), react = true, reply = true, groups = true, mentions = true)
     private val accounts = listOf(
-        ChannelAccount("c1", "whatsapp", "linked_number", "Personal", "+90 532 ··· 41", own_identity = true, caps = whatsappCaps),
-        ChannelAccount("c2", "whatsapp_business", "business_api", "Shop", "+90 216 ··· 08", scope = "team", caps = ChannelCaps(react = true, reply = true, reply_window_sec = 86_400)),
-        ChannelAccount("c3", "telegram", "bot", "Dev bot", "@acme_helper_bot", caps = ChannelCaps(ChannelWindowCap(true, null), ChannelWindowCap(true, 48 * 3600), react = true, reply = true, groups = true, mentions = true)),
-        ChannelAccount("c4", "email", "imap", "Mail", "you@acme.dev", own_identity = true, caps = ChannelCaps(reply = true, threads = true)),
-        ChannelAccount("c6", "whatsapp", "linked_number", "Miso’s number", "+90 541 ··· 77", caps = whatsappCaps),
-        ChannelAccount("c5", "slack", "bot", "Acme", "acme.slack.com", scope = "team", caps = ChannelCaps(ChannelWindowCap(true, null), ChannelWindowCap(true, null), react = true, reply = true, threads = true, groups = true, mentions = true)),
+        ChannelAccount("c1", "whatsapp", "linked_number", "Personal", "+90 532 ··· 41", own_identity = true),
+        ChannelAccount("c2", "whatsapp_business", "business_api", "Shop", "+90 216 ··· 08", scope = "team"),
+        ChannelAccount("c3", "telegram", "bot", "Dev bot", "@acme_helper_bot"),
+        ChannelAccount("c4", "email", "imap", "Mail", "you@acme.dev", own_identity = true),
+        ChannelAccount("c6", "whatsapp", "linked_number", "Miso’s number", "+90 541 ··· 77"),
+        ChannelAccount("c5", "slack", "bot", "Acme", "acme.slack.com", scope = "team"),
+    )
+
+    private val capabilities = mapOf(
+        "c1" to whatsappCaps,
+        "c2" to ChannelCaps(react = true, reply = true, reply_window_sec = 86_400),
+        "c3" to ChannelCaps(ChannelWindowCap(true, null), ChannelWindowCap(true, 48 * 3600), react = true, reply = true, groups = true, mentions = true),
+        "c4" to ChannelCaps(reply = true, threads = true),
+        "c6" to whatsappCaps,
+        "c5" to ChannelCaps(ChannelWindowCap(true, null), ChannelWindowCap(true, null), react = true, reply = true, threads = true, groups = true, mentions = true),
     )
 
     private fun room(
@@ -194,6 +203,7 @@ class FakeChannelsAgentRepo(
                     lands = ChannelRequestLands(agent = FakeAgents.SAGE, new_direct = true),
                 ),
             ),
+            capabilities = capabilities,
             nextSummary = mapOf("r2" to at(0, 18, 0), "r5" to at(-1, 9, 0), "x2" to at(0, 21, 0), "x3" to at(-1, 9, 0), "x4" to at(-1, 9, 0)),
         ),
     )

@@ -56,7 +56,7 @@ data class AgentChannels(
         requests.filter { it.stateOf == RequestState.Waiting && landsAgent(it) == agent }
     fun landsAgent(q: ChannelRequest): String? =
         q.lands?.agent ?: q.lands?.room_id?.let { room(it)?.agent }
-    fun caps(accountId: String?): ChannelCaps? = account(accountId)?.caps ?: capabilities[accountId]
+    fun caps(accountId: String?): ChannelCaps? = accountId?.let { capabilities[it] }
     fun draft(id: String?): ChannelDraft? = drafts.firstOrNull { it.id == id }
 }
 
@@ -167,7 +167,7 @@ class LiveChannelsAgentRepo(
             rooms = snap.rooms,
             drafts = snap.drafts,
             requests = snap.requests,
-            nextSummary = snap.nextSummary,
+            nextSummary = snap.nextSummary + snap.rooms.mapNotNull { r -> r.next_summary?.let { r.id to it } },
             capabilities = snap.capabilities,
         )
     }
