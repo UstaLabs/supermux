@@ -313,7 +313,10 @@ export class ChannelsCore {
     const sref = senderRef(account, msg.sender.ref)
     if (!room) {
       // Nothing outside a room is read, except a stranger knocking on a bot or business account.
-      if (chat.kind !== "direct" || msg.sender.is_self || (a.how !== "bot" && a.how !== "business_api")) return
+      // A spare linked number is the Agent's own identity, like a bot: a new 1:1 chat knocks. The owner's personal
+      // number never reads a chat he didn't pick.
+      const knocks = a.how === "bot" || a.how === "business_api" || (a.how === "linked_number" && !a.own_identity)
+      if (chat.kind !== "direct" || msg.sender.is_self || !knocks) return
       const anyone = this.store.rooms({ account }).find((r) => r.kind === "anyone")
       if (anyone && this.store.admitted(account, sref)) { room = anyone; convo = chat.ref }
       else { this.knock(a, chat, msg, sref, anyone ?? null); return }
