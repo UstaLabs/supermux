@@ -61,6 +61,7 @@
     <string name="ch_back_channels">Kanallar</string>
     <string name="ch_spare_requests">%1$s numarasına yazan kişiler önce izin ister; içeri siz alırsınız.</string>
     <string name="ch_chat_list_kept">supermux, oda seçebilmeniz için sohbet listenizi (adlar ve saatler, mesajlar değil) saklar.</string>
+    <string name="ch_chat_list_facts">Son 30 günlük etkinlik için, yalnızca bu bilgisayarda tutulur; bağlantıyı kaldırdığınızda ya da hesabı sildiğinizde silinir.</string>
     <string name="ch_rooms">Odalar</string>
     <string name="ch_add_room">Oda ekle</string>
     <string name="ch_account">Hesap</string>
