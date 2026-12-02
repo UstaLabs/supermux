@@ -108,6 +108,9 @@ export interface MessagesResponse {
   older: string | null           // pass as ?before= for the next page
   floor: string                  // joined_at or the retention edge: "nothing older"
   window: { open_until: string } | null
+  /** "anyone" rooms: the reply window of each listed message's conversation, by message id (the composer replies to
+   * one of them); {} elsewhere. */
+  windows: Record<string, { open_until: string }>
 }
 
 /** POST /channels/rooms/:id/send — the owner's composer. Room rules don't bind the owner; the service's do.

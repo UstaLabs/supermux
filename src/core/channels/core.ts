@@ -1103,7 +1103,17 @@ export class ChannelsCore {
     const oldest = rows[0]
     const older = oldest && this.store.messages(id, { before: oldest.id, limit: 1 }).length ? oldest.id : null
     if (q.agentOnly) rows = rows.filter((m) => m.from.agent || m.state === "woke" || m.state === "in_summary" || m.draft_id)
-    return { ok: true, value: { room: this.publicRoom(r), messages: rows.map((m) => this.publicMessage(m)), drafts: this.store.drafts({ room: id, state: "waiting" }), older, floor: this.floorOf(r), window: r.kind === "anyone" ? null : this.windowFor(r, null) } }
+    const windows: Record<string, { open_until: string }> = {}
+    if (r.kind === "anyone") {
+      const byConvo = new Map<string, { open_until: string } | null>()
+      for (const m of rows) {
+        if (!m.chat_ref) continue
+        if (!byConvo.has(m.chat_ref)) byConvo.set(m.chat_ref, this.windowFor(r, m.chat_ref))
+        const w = byConvo.get(m.chat_ref)
+        if (w) windows[m.id] = w
+      }
+    }
+    return { ok: true, value: { room: this.publicRoom(r), messages: rows.map((m) => this.publicMessage(m)), drafts: this.store.drafts({ room: id, state: "waiting" }), older, floor: this.floorOf(r), window: r.kind === "anyone" ? null : this.windowFor(r, null), windows } }
   }
 
   /** The owner's composer. The room's `may` doesn't bind him; the service's limits do. His messages are context for

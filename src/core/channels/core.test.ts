@@ -400,3 +400,24 @@ test("email: only the room Agent's own alias wakes it, and the subject shows in 
   expect(t.wakes).toHaveLength(1)
   expect(t.wakes[0]!.text).toContain("Subject: Invoice\nfor miso")
 })
+
+test("anyone rooms: every listed message carries its own conversation's reply window", async () => {
+  const now = new Date("2026-12-02T10:00:00Z")
+  const t = setup({ now: () => now })
+  await t.core.start({ tickMs: 0 })
+  const acc = await t.core.createAccount({ service: "loopback", how: "loopback", label: "Biz", config: { capabilities: { reply_window_sec: 86400 } } }, OWNER)
+  if (!acc.ok) throw new Error()
+  t.core.store.updateAccount(acc.value.id, { how: "bot" }, OWNER)
+  const r = t.core.createRoom({ account_id: acc.value.id, chat_ref: "*", kind: "anyone", agent: "s-miso" }, OWNER)
+  if (!r.ok) throw new Error()
+  for (const [chat, who, at] of [["c1", "u1", "2026-12-02T08:00:00Z"], ["c2", "u2", "2026-12-02T09:00:00Z"]] as const) {
+    t.lb.addChat(acc.value.id, { chat_ref: chat, name: who, kind: "direct", people_count: 2, last_activity: null })
+    t.lb.inject(acc.value.id, chat, { text: "hi", at, sender: { ref: who, name: who, is_self: false } }); await t.core.idle()
+    const q = t.core.snapshot().requests.at(-1)!
+    await t.core.requestApprove(q.id, undefined, OWNER)
+  }
+  const res = t.core.messagesForOwner(r.value.id, {})
+  if (!res.ok) throw new Error(res.error)
+  const until = res.value.messages.map((m) => res.value.windows[m.id]?.open_until)
+  expect(until).toEqual(["2026-12-03T08:00:00.000Z", "2026-12-03T09:00:00.000Z"])
+})
