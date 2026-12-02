@@ -90,8 +90,9 @@ class ChannelsShots {
                         val repo = if (p.name == "11-empty") FakeChannelsRepository(dev.supermux.proto.ChannelsSnapshot()) else FakeChannelsRepository(scanAfterSec = 0)
                         var sub by mutableStateOf(p.sub)
                         setPlatformContent(widthClass = if (phone) WindowWidthClass.Compact else WindowWidthClass.Expanded, pointer = !phone) {
-                            ProvideAppLanguage(lang) {
-                                SupermuxTheme(appearance = theme) {
+                            // Inside the theme: SupermuxTheme provides the stored language (System) itself.
+                            SupermuxTheme(appearance = theme) {
+                                ProvideAppLanguage(lang) {
                                     Box(Modifier.size(if (phone) 400.dp else 1180.dp, if (phone) 1400.dp else 1250.dp)) {
                                         SettingsHub(
                                             section = SettingsSection.Channels,
