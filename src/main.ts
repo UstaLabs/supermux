@@ -34,6 +34,7 @@ import { builtinConnectors } from "./core/channels/connectors"
 import { WhatsAppBusinessConnector } from "./channels/whatsapp-business/connector"
 import type { Service as ChannelService } from "./core/channels/types"
 import { channelsRoute } from "./core/channels/routes"
+import { channelsHookUrl } from "./channels/web/channels-hook"
 import { LoopbackConnector } from "./core/channels/loopback"
 import { fileVault } from "../packages/supermux-core/src/accounts/vault.js"
 import { ProxyLivenessMonitor, type ProxyStatus } from "./core/proxy/liveness"
@@ -2581,6 +2582,7 @@ const channelsCore = new ChannelsCore(db, {
     path: async (fileId) => { const f = await fileStore.get(fileId); return f ? { path: f.path, name: f.name ?? fileId, ...(f.mime ? { mime: f.mime } : {}) } : null },
   },
   dataDir: CHANNELS_DIR,
+  webhookUrl: (service, account) => { const base = exposedProxyLinksBaseUrl(); return base ? channelsHookUrl(base, service, account) : undefined },
   ownerName: () => "the owner",
   log: { info: (ev, f) => log.info(ev, f), error: (ev, f) => log.error(ev, f) },
 })
@@ -3459,6 +3461,8 @@ if (MUX_WEB_PORT && MUX_WEB_PUBLIC_URL) {
       const adapter = s ? sessionManager.adapterFor(s.id) : undefined
       return adapter?.openRequests?.() ?? []
     },
+    // #79: Meta / Telegram calling an account's connector back (no device auth; the connector checks signatures).
+    channelsWebhook: (service, account, req) => channelsCore.webhook(service, account, req),
     channelsRoute: async (req, path, method, device) => {
       // Throwaway/test brokers only: play "the other people" in a Loopback chat (the manual e2e drives this).
       if (path === "/channels/debug/loopback" && method === "POST" && (process.env.MUX_TEST_BROKER === "1" || process.env.MUX_CHANNELS_LOOPBACK === "1")) {

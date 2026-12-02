@@ -27,6 +27,10 @@ export interface ConnectorCapabilities {
   send_rate: { per_minute: number } | null
   /** Instant (push / IDLE / websocket) or polled every few minutes. */
   instant: boolean
+  /** v2: the service bills per message (WhatsApp Business): the UI says it's a paid channel. */
+  paid?: boolean
+  /** v2: an outside-the-window message must be an approved template (WhatsApp Business). */
+  templates?: boolean
 }
 
 /** What the broker hands a connector for one account. Secrets come from the secret store, never from a DB row. */
@@ -40,6 +44,11 @@ export interface ConnectorAccount {
   secrets: Record<string, string>
   /** A private directory for this account (sidecar session store, IMAP state). 0700. */
   data_dir: string
+  /** v2: the account's public webhook URL (relay origin + /channels/hooks/<service>/<account>), when the broker has a
+   * public origin; Settings shows it ("paste this into Meta"). */
+  webhook_url?: string
+  /** v2: the chat refs that are rooms right now (also sent later through setChats). Read only what's listed. */
+  room_chats?: string[]
 }
 
 /** A message as the service reported it. All refs are the SERVICE's ids, opaque to the broker. */
@@ -59,6 +68,8 @@ export interface InboundRoomMessage {
   /** The message this one replies to / quotes. sender_is_self = the quoted message was sent by this account. */
   reply_to: { ext_id: string; sender_is_self: boolean } | null
   thread: string | null
+  /** v2: email subject (shown in the room view; replies keep "Re: …"). */
+  subject?: string
   files: Array<{ ref: string; kind: FileKind; name?: string; mime?: string; size?: number }>
   /** Email: the plus-alias the mail was addressed to (To/Cc), so the broker can tell which Agent was "mentioned". */
   addressed_to?: string[]
@@ -78,12 +89,21 @@ export type ConnectorEvent =
   | { type: "login"; account: string; step: "pair_code"; code: string; expires_at: string }
   | { type: "login"; account: string; step: "done"; address_masked: string; self_ref: string }
   | { type: "login"; account: string; step: "failed"; error: string }
+  /** v2: what happened to a send after the service accepted it (Meta reports failures asynchronously). Only `failed`
+   * changes anything today: the message turns failed with the error. */
+  | { type: "delivery"; account: string; chat: string; ext_id: string; state: "sent" | "delivered" | "read" | "failed"; at: string; error?: { code: ConnectorErrorCode; message: string } }
+  /** v2: the chat's id changed (Telegram group → supergroup): the broker rewrites the room's chat_ref. */
+  | { type: "chat_moved"; account: string; from: string; to: string }
+  /** v2: the account was removed from / left a chat: its room stops receiving; the owner is told. */
+  | { type: "chat_left"; account: string; chat: string; reason?: string }
 
 export interface ConnectorSend {
   account: string
   chat: string                   // the room's chat_ref (the broker resolved it; Agents never supply one)
   text: string                   // already formatted for the service and signed by the broker
   reply_to?: string              // ext_id
+  /** v2: the raw sender ref of the message replied to (WhatsApp groups need it to quote), when the broker kept it. */
+  reply_to_sender?: string
   thread?: string
   files?: Array<{ path: string; kind: FileKind; name: string; mime?: string }>
   /** Native mentions to make, as refs the connector reported earlier for people in this chat. */
@@ -91,6 +111,10 @@ export interface ConnectorSend {
   /** Email: subject (kept as "Re: …") and the alias to send from. */
   subject?: string
   from_alias?: string
+  /** v2: the Agent this send is for (absent = the owner). Email derives the plus-alias From from it. */
+  agent?: { id: string; name: string }
+  /** v2: an approved template instead of free text (WhatsApp Business, outside the 24 h window). */
+  template?: { name: string; language: string; params?: string[] }
 }
 
 export type ConnectorErrorCode =
@@ -108,8 +132,10 @@ export type ConnectorResult<T = unknown> =
 
 export interface Connector {
   readonly service: Service
-  /** Capabilities for one account (they may differ per how: bot vs Business connection). */
-  capabilities(account: string): ConnectorCapabilities
+  /** Capabilities for one account (they may differ per how: bot vs Business connection), and per chat where the
+   * service differs inside one account (a Telegram Business chat on a bot account). The broker passes the room's
+   * chat_ref whenever it checks a limit for a room. */
+  capabilities(account: string, chat?: string): ConnectorCapabilities
 
   start(): Promise<void>
   stop(): Promise<void>
@@ -125,11 +151,20 @@ export interface Connector {
   /** For the room picker. Owner-only; nothing returned here is stored until a room is picked. */
   listChats(account: string): Promise<ConnectorResult<ChatInfo[]>>
 
-  send(req: ConnectorSend): Promise<ConnectorResult<{ ext_id: string; at: string }>>
+  /** v2: which chat refs are rooms (called after openAccount and whenever a room is created, moved or removed). */
+  setChats?(account: string, chats: string[]): Promise<void>
+  /** v2: the service calling back (GET verify + POST events) at /channels/hooks/<service>/<account>, before device
+   * auth; the connector verifies the service's signature itself. */
+  webhook?(account: string, req: Request): Promise<Response>
+  /** v2: approved templates the owner's composer can send outside the reply window. */
+  templates?(account: string): Promise<ConnectorResult<Array<{ name: string; language: string; category?: string; params: number }>>>
+
+  /** ext_ids: a long text the service splits into several messages (Telegram 4096); ext_id is the first. */
+  send(req: ConnectorSend): Promise<ConnectorResult<{ ext_id: string; at: string; ext_ids?: string[] }>>
   edit(account: string, chat: string, ext_id: string, text: string): Promise<ConnectorResult<{ at: string }>>
   delete(account: string, chat: string, ext_id: string): Promise<ConnectorResult<{ at: string }>>
-  /** emoji "" removes the account's reaction. */
-  react(account: string, chat: string, ext_id: string, emoji: string): Promise<ConnectorResult<void>>
+  /** emoji "" removes the account's reaction. `sender` (v2): the reacted message's raw sender ref, when kept. */
+  react(account: string, chat: string, ext_id: string, emoji: string, sender?: string): Promise<ConnectorResult<void>>
   /** Read receipts; only called when the account's read_receipts setting is on. */
   markRead?(account: string, chat: string, ext_ids: string[]): Promise<ConnectorResult<void>>
   /** Download an inbound file into the broker's file store; returns a local path. */

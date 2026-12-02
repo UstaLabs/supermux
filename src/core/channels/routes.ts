@@ -41,6 +41,7 @@ export async function channelsRoute(core: ChannelsCore | undefined, req: Request
       return r.ok ? json({ ok: true }, 202) : reply(r)
     }
     if (id && b === "chats" && method === "GET") return reply(await core.chats(id), (chats) => ({ chats }))
+    if (id && b === "templates" && method === "GET") return reply(await core.templates(id))
   }
 
   if (a === "rooms") {
