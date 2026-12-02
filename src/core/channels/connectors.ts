@@ -4,6 +4,7 @@
 import type { Connector } from "./connector"
 import { LoopbackConnector } from "./loopback"
 import { createEmailConnector } from "../../channels/email"
+import { whatsappLinkedConnector } from "../../channels/whatsapp-linked"
 
 export interface ConnectorEnv {
   env: Record<string, string | undefined>
@@ -17,6 +18,7 @@ export function builtinConnectors(e: ConnectorEnv): Connector[] {
     // Loopback: tests, demos and throwaway brokers only.
     e.env.MUX_TEST_BROKER === "1" || e.env.MUX_CHANNELS_LOOPBACK === "1" ? new LoopbackConnector() : null,
     createEmailConnector({ log: (msg) => e.log.info("channels_email", { msg }) }),
+    whatsappLinkedConnector(e), // #184 WhatsApp (linked number) on our whatsmeow sidecar; null when no verified binary
   ]
   return out.filter((c): c is Connector => c !== null)
 }

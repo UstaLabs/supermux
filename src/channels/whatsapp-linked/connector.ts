@@ -11,7 +11,7 @@
 // without a re-scan. `config.device_jid` pins the device when a store holds several; otherwise "auto".
 import { mkdirSync, renameSync, rmSync } from "fs"
 import { createHash } from "crypto"
-import { isAbsolute, join } from "path"
+import { dirname, isAbsolute, join } from "path"
 import type {
   Connector,
   ConnectorAccount,
@@ -295,6 +295,18 @@ export function whatsappServiceInfo(c?: WhatsAppConnector): ServiceInfo {
     fields: [],
     risk: "WhatsApp does not allow automating a personal number, and numbers have been banned for it. Use a spare number if you can. supermux never starts a chat, never sends in bulk, asks you first by default and keeps to a slow send rate.",
   }
+}
+
+/** For builtinConnectors(): the connector when this broker has a verified sidecar binary, else null (the core then
+ * lists WhatsApp as not available here). `dataDir` is <STATE_DIR>/channels; runtime assets live under STATE_DIR. */
+export function whatsappLinkedConnector(e: { env: Record<string, string | undefined>; dataDir: string; log: { info(ev: string, f?: Record<string, unknown>): void } }): WhatsAppConnector | null {
+  const stateDir = dirname(e.dataDir)
+  const bin = resolveSidecarBinary(stateDir, e.env)
+  if (!bin.ok) {
+    e.log.info("channels_whatsapp_unavailable", { reason: bin.reason })
+    return null
+  }
+  return new WhatsAppConnector({ stateDir, binary: bin })
 }
 
 /** The registry's factory: one connector (one sidecar process) serves every linked WhatsApp number. */

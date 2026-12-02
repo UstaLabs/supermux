@@ -38,12 +38,12 @@ declare module "*/zmx/embedded/manifest" {
 }
 
 // #184 The WhatsApp sidecar's committed slots (scripts/build-binary.sh fills them).
-declare module "*/whatsapp-linked/embedded/supermux-wa" {
+declare module "*/embedded/supermux-wa" {
   const path: string
   export default path
 }
 
-declare module "*/whatsapp-linked/embedded/manifest" {
+declare module "*/embedded/manifest" {
   const path: string
   export default path
 }
