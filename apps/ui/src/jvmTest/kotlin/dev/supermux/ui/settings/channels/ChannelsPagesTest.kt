@@ -142,6 +142,23 @@ class ChannelsPagesTest {
         onNodeWithTag("channels_warn_own").assertExists()
     }
 
+    @Test fun a_chat_that_starts_while_the_picker_is_open_shows_up_and_becomes_an_every_message_room() = runComposeUiTest {
+        val repo = FakeChannelsRepository(refreshMs = 30_000)
+        show(repo, "add:a_c6")
+        waitUntil(timeoutMillis = 5_000) { runCatching { onNodeWithTag("channels_pick_wa:self").assertExists() }.isSuccess }
+        onNodeWithTag("channels_pick_wa:ahmet").assertDoesNotExist()
+        // The owner writes to the spare number from his own WhatsApp.
+        repo.chatStarts("a_c6", dev.supermux.proto.ChannelChatInfo("wa:ahmet", "Ahmet", "direct", 2, last_activity = "2026-12-02T10:00:00Z"))
+        mainClock.advanceTimeBy(11_000)
+        waitUntil(timeoutMillis = 5_000) { runCatching { onNodeWithTag("channels_pick_wa:ahmet").assertExists() }.isSuccess }
+        onNodeWithTag("channels_pick_wa:ahmet").performClick()
+        waitForIdle()
+        onNodeWithText("Add 1 room").performScrollTo().performClick()
+        waitForIdle()
+        val room = repo.snapshot.rooms.single { it.name == "Ahmet" }
+        assertEquals("every", room.looks)
+    }
+
     @Test fun a_spare_number_has_no_ban_warning_on_its_account_page() = runComposeUiTest {
         show(FakeChannelsRepository(), "account:a_c6")
         onNodeWithTag("channels_account_page").assertIsDisplayed()

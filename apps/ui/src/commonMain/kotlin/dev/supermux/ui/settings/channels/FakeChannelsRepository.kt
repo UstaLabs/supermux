@@ -44,13 +44,22 @@ class FakeChannelsRepository(
     private val refusedSecret: String = "bad",
     /** The broker's public address (the relay); null = none, so a webhook has no callback URL yet. */
     private val publicUrl: String? = "https://h-studio.relay.supermux.dev",
+    /** Re-read period the pages may use; null (the default) keeps tests free of polling loops. */
+    private val refreshMs: Long? = null,
 ) : ChannelsRepository {
     private val _load = MutableStateFlow<ChannelsLoad>(ChannelsLoad.Ready(snapshot))
     override val load: StateFlow<ChannelsLoad> = _load.asStateFlow()
     override val sessions: StateFlow<List<SessionInfo>> = MutableStateFlow(agents)
     private val _frames = MutableSharedFlow<ServerFrame>(replay = 8, extraBufferCapacity = 16)
     override val frames: Flow<ServerFrame> = _frames
-    override val refreshEveryMs: Long? get() = null
+    override val refreshEveryMs: Long? get() = refreshMs
+
+    /** Chats that start on the service after linking (someone writes to the number for the first time). */
+    private val newChats = mutableMapOf<String, MutableList<ChannelChatInfo>>()
+
+    fun chatStarts(accountId: String, chat: ChannelChatInfo) {
+        newChats.getOrPut(accountId) { mutableListOf() } += chat
+    }
 
     /** Every write, in order ("patchRoom r1 looks=schedule"): what a test asserts on. */
     val log = mutableListOf<String>()
@@ -109,7 +118,7 @@ class FakeChannelsRepository(
         failWith?.let { return ChannelsResult.Failed(it, 400) }
         val a = snapshot.accounts.firstOrNull { it.id == accountId } ?: return ChannelsResult.Failed("no such account", 404)
         val rooms = snapshot.roomsOf(accountId)
-        return ChannelsResult.Ok(prototypeChats(a).map { c -> c.copy(room_id = rooms.firstOrNull { it.name == c.name }?.id) })
+        return ChannelsResult.Ok((prototypeChats(a) + newChats[accountId].orEmpty()).map { c -> c.copy(room_id = rooms.firstOrNull { it.name == c.name }?.id) })
     }
 
     override suspend fun addRooms(accountId: String, rooms: List<NewRoom>) = write("addRooms $accountId ${rooms.joinToString { "${it.chat_ref}>${it.agent}" }}") { s ->

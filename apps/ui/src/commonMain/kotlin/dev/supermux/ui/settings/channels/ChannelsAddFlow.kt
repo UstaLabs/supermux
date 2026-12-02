@@ -90,6 +90,9 @@ sealed interface AddStart {
     data class Relink(val accountId: String) : AddStart
 }
 
+/** How often an open room picker reads the account's chats again. */
+private const val PICKER_REFRESH_MS = 10_000L
+
 private fun ServerFrame.ChannelsLogin.stepOf(): ConnectStepKind? = ConnectStepKind.of(step)
 
 /** The flow's state, kept while the page is up (a recreation starts it again: a QR is short-lived anyway). */
@@ -636,6 +639,13 @@ private fun RoomsStep(
                 st.chats = emptyList()
                 st.error = r.message
             }
+        }
+        // A chat that starts while the picker is open (someone writes to a spare number for the first time) shows up
+        // without leaving the page: the list is read again now and then. What is ticked stays ticked.
+        val every = repo.refreshEveryMs?.let { minOf(it, PICKER_REFRESH_MS) } ?: return@LaunchedEffect
+        while (true) {
+            delay(every)
+            (repo.chats(accountId) as? ChannelsResult.Ok)?.let { st.chats = it.value }
         }
     }
     Text(
