@@ -28,6 +28,8 @@ export interface FakeGraphOpts {
 
 export class FakeGraph {
   readonly requests: FakeGraphRequest[] = []
+  /** The wamids the fake handed out for sends, in order. */
+  readonly sentIds: string[] = []
   /** wa_id → last customer message (ms). Seed it, or let deliverInbound() set it. */
   readonly lastInbound = new Map<string, number>()
   private server?: ReturnType<typeof Bun.serve>
@@ -113,7 +115,9 @@ export class FakeGraph {
           return this.err(400, 131047, "Re-engagement message")
         }
       }
-      return Response.json({ messaging_product: "whatsapp", contacts: [{ input: to, wa_id: to }], messages: [{ id: `wamid.FAKE${++this.seq}` }] })
+      const wamid = `wamid.FAKE${++this.seq}`
+      this.sentIds.push(wamid)
+      return Response.json({ messaging_product: "whatsapp", contacts: [{ input: to, wa_id: to }], messages: [{ id: wamid }] })
     }
     return this.err(400, 100, `Unsupported request: ${req.method} ${url.pathname}`)
   }
