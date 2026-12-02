@@ -923,7 +923,9 @@ export class ChannelsCore {
     if (!svc.available) return fail("unsupported", `${SERVICE_NAME[body.service]} ${svc.why_not}`)
     const id = newId("a")
     const secrets = body.secrets ?? {}
-    for (const [k, v] of Object.entries(secrets)) if (typeof v === "string" && v) await this.ports.secrets.put(SECRET_PREFIX(id, k), v)
+    try {
+      for (const [k, v] of Object.entries(secrets)) if (typeof v === "string" && v) await this.ports.secrets.put(SECRET_PREFIX(id, k), v)
+    } catch (err) { return fail("service_error", `could not store the account's secrets: ${(err as Error)?.message ?? err}`) }
     const a = this.store.createAccount({
       id, service: body.service, how: body.how, label: body.label.trim(), address_masked: "", status: "connecting", status_detail: null,
       own_identity: body.how === "linked_number" ? (body.own_identity ?? true) : body.how === "loopback" ? (body.own_identity ?? false) : false, read_receipts: false, sign_replies: true,
@@ -939,7 +941,9 @@ export class ChannelsCore {
     const a = this.store.account(id); if (!a) return fail("not_found", "no such account")
     if (patch.secrets) {
       const keys = new Set((a.config.secret_keys as string[] | undefined) ?? [])
-      for (const [k, v] of Object.entries(patch.secrets)) if (typeof v === "string" && v) { await this.ports.secrets.put(SECRET_PREFIX(id, k), v); keys.add(k) }
+      try {
+        for (const [k, v] of Object.entries(patch.secrets)) if (typeof v === "string" && v) { await this.ports.secrets.put(SECRET_PREFIX(id, k), v); keys.add(k) }
+      } catch (err) { return fail("service_error", `could not store the account's secrets: ${(err as Error)?.message ?? err}`) }
       this.store.updateAccount(id, { config: { ...a.config, secret_keys: [...keys] } }, by)
     }
     this.store.updateAccount(id, {
