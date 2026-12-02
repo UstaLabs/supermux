@@ -5,6 +5,7 @@ import { join } from "node:path"
 import { openDb, runMigrations } from "../storage/db"
 import { MIGRATIONS } from "../storage/migrations"
 import type { RoomCard } from "./api"
+import { assertVaultId } from "../../../packages/supermux-core/src/accounts/vault.js"
 import { ChannelsCore, exitCodeFor, type ChannelsPorts, type SessionInfo } from "./core"
 import { LoopbackConnector } from "./loopback"
 import type { Actor } from "./types"
@@ -36,7 +37,8 @@ function setup(opts: { now?: () => Date } = {}) {
     broadcast: (f) => { frames.push(f) },
     needsYou: (n) => { needs.push(n) },
     clearNeedsYou: (k) => { cleared.push(k) },
-    secrets: { get: async (k) => secrets.get(k), put: async (k, v) => { secrets.set(k, v) }, delete: async (k) => { secrets.delete(k) } },
+    // The real port is fileVault: the same id rule, so a bad key fails here too.
+    secrets: { get: async (k) => secrets.get(k), put: async (k, v) => { assertVaultId(k); secrets.set(k, v) }, delete: async (k) => { secrets.delete(k) } },
     files: {
       put: async (path, meta) => { const id = `f${files.size + 1}`; files.set(id, { path, name: meta.name ?? "file", mime: meta.mime }); return id },
       path: async (id) => files.get(id) ?? null,
