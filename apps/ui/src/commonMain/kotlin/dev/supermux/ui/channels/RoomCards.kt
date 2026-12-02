@@ -79,7 +79,12 @@ fun RoomCardRow(entry: LogEntry, sessionId: String, agentName: String, modifier:
             RoomCardKind.Summary -> SummaryCard(card, entry, service, roomName, title, open)
             RoomCardKind.Request -> {
                 val q = state.requests.firstOrNull { it.id == card.request_id }
-                if (q != null) RequestCard(q, state, repo, agentNameOf = { id -> if (id == sessionId) agentName else id }, compact = false, onError = {})
+                if (q != null) {
+                    RequestCard(q, state, repo, agentNameOf = { id -> if (id == sessionId) agentName else id }, compact = false, onError = {})
+                } else {
+                    // Decided (or gone) since: the note the broker wrote says who it was.
+                    GlyphLabel(ChannelGlyphs.Hand, entry.text.orEmpty(), MaterialTheme.colorScheme.onSurfaceVariant)
+                }
             }
         }
     }
@@ -228,8 +233,10 @@ private fun SummaryCard(card: RoomCard, entry: LogEntry, service: String?, roomN
                 Text(localized(Str.chagent_summary_at, clockOf(entry.ts)), fontSize = 11.5.sp, color = cs.onSurfaceVariant, maxLines = 1)
             }
         }) { open(null) }
-        val text = entry.text.orEmpty()
-        if (text.isNotBlank()) MarkdownBody(text)
+        // The broker puts the card on the summary's wake (inbound, "Summary due · …"): the Agent's summary is its
+        // next reply, drawn as usual. An outbound one carries the summary itself.
+        val text = entry.text.orEmpty().takeIf { entry.direction != "inbound" }
+        if (!text.isNullOrBlank()) MarkdownBody(text)
         val n = card.message_count.takeIf { it > 0 } ?: card.message_ids.size
         if (n > 0) {
             Text(
