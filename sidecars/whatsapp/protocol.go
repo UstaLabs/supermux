@@ -33,7 +33,7 @@ type Params struct {
 
 	// open / close
 	Store     string `json:"store,omitempty"`
-	DeviceJID string `json:"device_jid,omitempty"` // "" = a new, unlinked device; "auto" = adopt the store's one unclaimed device
+	DeviceJID string `json:"device_jid,omitempty"` // "" = a new, unlinked device; "auto" = the store's one unclaimed device, else a new one
 	Forget    bool   `json:"forget,omitempty"`
 
 	// login

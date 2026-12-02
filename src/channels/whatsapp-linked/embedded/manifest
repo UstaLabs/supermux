@@ -1,0 +1,5 @@
+{
+  "schema": 0,
+  "placeholder": true,
+  "why": "Committed slot, not a build output. scripts/build-binary.sh overwrites this file and supermux-wa beside it with the target's sidecar from scripts/build-wa-sidecar.sh before `bun build --compile` embeds them, then restores this stub. A compiled binary whose manifest still says placeholder:true was built with SUPERMUX_SKIP_WA_SIDECAR=1 and has no WhatsApp (linked number) connector."
+}

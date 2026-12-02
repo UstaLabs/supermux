@@ -177,8 +177,9 @@ func (s *sidecar) open(ctx context.Context, p *Params) (any, error) {
 	return map[string]any{"linked": true, "device_jid": dev.ID.String()}, nil
 }
 
-// pickDevice finds the device an account names. "" means a new, unlinked device; "auto" adopts the store's
-// only device that no open account uses (how an existing linked session is taken over without a re-scan).
+// pickDevice finds the device an account names. "" means a new, unlinked device. "auto" takes the store's only
+// device that no open account uses, or a fresh one when there is none: with one store per account that is
+// simply "this account's device", and it is also how an existing linked session is adopted without a re-scan.
 func (s *sidecar) pickDevice(ctx context.Context, st *storeEntry, storePath, want string) (*store.Device, error) {
 	if want == "" {
 		return st.c.NewDevice(), nil
@@ -206,7 +207,7 @@ func (s *sidecar) pickDevice(ctx context.Context, st *storeEntry, storePath, wan
 		case 1:
 			return free[0], nil
 		case 0:
-			return nil, fail(ErrLoggedOut, "the store has no linked device to adopt")
+			return st.c.NewDevice(), nil // nothing linked here yet: a fresh device, ready for login
 		default:
 			return nil, fail(ErrService, fmt.Sprintf("the store has %d unclaimed devices; name one with device_jid", len(free)))
 		}

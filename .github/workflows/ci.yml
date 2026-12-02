@@ -66,6 +66,7 @@ jobs:
       web: ${{ steps.f.outputs.web }}
       wire: ${{ steps.f.outputs.wire }}
       zmx: ${{ steps.f.outputs.zmx }}
+      wa_sidecar: ${{ steps.f.outputs.wa_sidecar }}
       terminal: ${{ steps.f.outputs.terminal }}
       webview: ${{ steps.f.outputs.webview }}
       webview_lib: ${{ steps.f.outputs.webview_lib }}
@@ -138,6 +139,12 @@ jobs:
               - 'src/core/terminal/**'
               - 'tests/integration/zmx-workspace*'
               - 'apps/terminal-core/native/**'
+            # #184 The WhatsApp sidecar (Go, whatsmeow) and the broker code that runs it.
+            wa_sidecar:
+              - 'sidecars/whatsapp/**'
+              - 'scripts/build-wa-sidecar.sh'
+              - 'src/channels/whatsapp-linked/**'
+              - 'src/core/channels/sidecar-protocol.ts'
             # The two published KMP packages: the engine, the shared Compose surface,
             # their native/wasm build inputs and the independent consumer builds.
             terminal:
@@ -337,6 +344,39 @@ jobs:
           # The suite cleans up after itself; this is the belt. Only sockets in
           # the private per-run directories the suite mints are touched.
           rm -rf "${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"/supermux/zmx-it-* || true
+
+  # ── #184 The WhatsApp sidecar: Go tests, every target cross-compiled, and the
+  # broker's side of the protocol run against the REAL binary ──────────────────
+  # Pure Go with CGO off, so all five release targets build on one Linux runner;
+  # a target that stops compiling fails here, not in the release.
+  wa-sidecar:
+    needs: changes
+    if: >-
+      github.event_name == 'pull_request' ||
+      needs.changes.outputs.wa_sidecar == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+      - run: bun install --frozen-lockfile
+      - name: Cache Go modules and builds
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+          key: wa-sidecar-${{ runner.os }}-${{ hashFiles('sidecars/whatsapp/go.sum', 'scripts/build-wa-sidecar.sh') }}
+          restore-keys: wa-sidecar-${{ runner.os }}-
+      - name: Vet, test and build the native sidecar
+        run: bash scripts/build-wa-sidecar.sh --test --out build/wa-sidecar/out-native
+      - name: Cross-compile every release target
+        run: |
+          for t in linux-x64 linux-arm64 macos-x64 macos-arm64 windows-x64; do
+            bash scripts/build-wa-sidecar.sh --target "$t"
+          done
+      - name: Broker side, against the fake and the real binary
+        run: bun test src/channels/whatsapp-linked
 
   # ── The published terminal packages, consumed as a STRANGER would ──────────
   # `kotlin` compiles them as project dependencies, which is exactly the thing that

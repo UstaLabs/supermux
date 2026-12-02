@@ -61,7 +61,7 @@ not json
 	if r := got["6"]; !r.OK {
 		t.Fatalf("ping: %+v", r)
 	}
-	if r := got["7"]; r.OK || r.Error.Code != ErrLoggedOut {
-		t.Fatalf("adopting from an empty store: %+v", r)
+	if r := got["7"]; !r.OK || r.Result.(map[string]any)["linked"] != false {
+		t.Fatalf("auto on an empty store gives a fresh, unlinked device: %+v", r)
 	}
 }
