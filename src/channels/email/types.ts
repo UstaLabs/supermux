@@ -1,6 +1,7 @@
 /**
- * The email connector's own shapes. The broker-facing connector v2 contract
- * lives in src/core/channels/ (Core's); `connector.ts` maps between the two.
+ * The email connector's own shapes. The broker-facing Connector v2 contract
+ * lives in src/core/channels/connector.ts (Core's); `connector.ts` here maps
+ * between the two.
  */
 
 import type { MailAddress } from "./address"
@@ -40,43 +41,22 @@ export interface EmailAccountConfig {
   allowPlaintext?: boolean
 }
 
-/**
- * A room on an email account is a mailbox folder: a Gmail label is a folder
- * over IMAP, and "anyone who writes in" is INBOX. One IMAP connection idles on
- * each watched folder.
- */
-export interface EmailRoomSpec {
-  /** Broker's room id. */
-  id: string
-  accountId: string
-  /** IMAP path, e.g. "INBOX" or "Clients/Acme" or Gmail's "Support". */
-  folder: string
-  /**
-   * The plus-aliases that mention an Agent in this room (normally one: the
-   * room's Agent). A mail with one of these in To/Cc is a native mention, and
-   * the Agent's sends go out From that alias so replies come back to it.
-   */
-  aliases: string[]
-}
-
-export interface EmailAttachmentIn {
-  file_id: string
-  kind: "photo" | "document" | "audio" | "video" | "voice" | "video_note"
-  mime?: string
-  size?: number
+/** One attachment of an inbound mail. `index` is its position among the mail's kept attachments. */
+export interface EmailAttachmentInfo {
+  index: number
+  kind: "photo" | "document" | "audio" | "video"
+  mime: string
+  size: number
   name?: string
-  /** Inline image referenced by the HTML (cid:) rather than a real attachment. */
   inline?: boolean
 }
 
-/** One inbound mail, as the connector hands it to the broker. */
-export interface EmailInbound {
-  accountId: string
-  roomId: string
+/** One inbound mail, parsed. The connector maps it onto the contract's InboundRoomMessage. */
+export interface ParsedEmail {
   folder: string
   uid: number
   uidValidity: string
-  /** The Message-ID header, brackets kept, or a synthetic `<uid.validity@folder>` when the mail has none. */
+  /** The Message-ID header, brackets kept, or a synthetic `<uid.validity@folder.supermux.invalid>` when the mail has none. */
   messageId: string
   threadId: string
   from: MailAddress
@@ -90,31 +70,19 @@ export interface EmailInbound {
   text: string
   /** True when a quoted thread was cut off `text`. */
   quotedCut: boolean
-  attachments: EmailAttachmentIn[]
+  attachments: EmailAttachmentInfo[]
   inReplyTo?: string
   references: string[]
-  /** Native mention: the alias that was in To/Cc, if any. */
-  mentionedAlias?: string
-  /** In-Reply-To (else References) points at a mail this account sent through supermux. */
-  repliesToOwn: boolean
-  /** The sent mail it replies to, when `repliesToOwn`. */
-  repliesToMessageId?: string
-  /** Sent from the account's own mailbox (any alias). The owner writing, or our own copy. */
+  /** Plus-addresses of the account's own mailbox in To/Cc: the broker matches them to Agents' aliases. */
+  addressedTo: string[]
+  /** The mail this one answers, when it is one we sent (In-Reply-To, else References). */
+  repliesToOwn?: string
+  /** In-Reply-To (else the newest Reference): what it replies to, ours or not. */
+  repliesTo?: string
+  /** Sent from the account's own mailbox (any alias): the owner writing from a mail app, or our own copy. */
   fromSelf: boolean
-  /** Auto-Submitted / Precedence / mailing-list markers: the router should not answer these by default. */
+  /** Auto-Submitted / Precedence / mailing-list markers. */
   automated: boolean
-}
-
-export interface EmailSendRequest {
-  accountId: string
-  roomId: string
-  /** The broker-side id of the message being replied to; resolved by the caller to the mail. */
-  replyTo: ReplyParent
-  text: string
-  /** Absolute paths of files to attach (from the file store). */
-  files?: Array<{ path: string; name?: string; mime?: string }>
-  /** Who is sending: an Agent's alias sends From that alias; the owner sends From the account address. */
-  actor: { kind: "agent"; alias: string; name?: string } | { kind: "owner"; name?: string }
 }
 
 /** What the connector needs to know about the mail it is replying to. */
@@ -128,12 +96,25 @@ export interface ReplyParent {
   cc: MailAddress[]
 }
 
+/** A reply the connector is asked to send. */
+export interface EmailSendRequest {
+  parent: ReplyParent
+  text: string
+  /** Absolute paths of files to attach. */
+  files?: Array<{ path: string; name?: string; mime?: string }>
+  /** Send From (and Reply-To) this plus-alias of the account (an Agent); unset = the account address (the owner). */
+  fromAlias?: string
+  fromName?: string
+}
+
 export interface EmailSendResult {
   messageId: string
-  threadRefs: string[]
+  references: string[]
   to: MailAddress[]
   cc: MailAddress[]
+  from: MailAddress
   subject: string
+  at: string
   /** Whether a copy was appended to the Sent folder by us (non-Gmail) or by the server (Gmail). */
   sentCopy: "server" | "appended" | "none"
 }
@@ -147,10 +128,10 @@ export type EmailAccountState =
   | { state: "folder_missing"; folder: string }
   | { state: "stopped" }
 
-/** Where the connector keeps its cursors and its own sent ids. Core may back this with the Channels tables. */
+/** Cursors and our own sent ids (EmailStore implements it). */
 export interface EmailStateStore {
   getCursor(accountId: string, folder: string): { uidValidity: string; lastUid: number } | undefined
   setCursor(accountId: string, folder: string, cursor: { uidValidity: string; lastUid: number }): void
-  rememberSent(accountId: string, messageId: string, meta: { roomId: string; ts: string }): void
+  rememberSent(accountId: string, messageId: string, meta: { ts: string }): void
   wasSent(accountId: string, messageId: string): boolean
 }

@@ -1,36 +1,39 @@
 /**
- * One raw mail (RFC 822 source) → the connector's EmailInbound.
+ * One raw mail (RFC 822 source) → ParsedEmail.
  *
- * Mention and reply come from headers only: an Agent alias in To/Cc, and an
- * In-Reply-To that names a mail this account sent through supermux (References
- * only when In-Reply-To is missing, as some clients omit it). A reply further
- * down a thread the Agent once wrote in is NOT a reply to the Agent: the person
- * answered somebody else.
+ * Mention and reply come from headers only:
+ * - `addressedTo`: every plus-address of the account's own mailbox in To/Cc
+ *   (the broker knows which alias is which Agent's);
+ * - `repliesToOwn`: In-Reply-To names a mail this account sent through
+ *   supermux (References only when In-Reply-To is missing, as some clients omit
+ *   it). A reply further down a thread the Agent once wrote in is NOT a reply to
+ *   the Agent: the person answered somebody else.
+ *
+ * Attachments are listed, not stored: the broker fetches one when it needs it
+ * (fetchFile), which re-reads the mail and takes the same `index`.
  */
 
-import { simpleParser, type AddressObject, type ParsedMail } from "mailparser"
-import { kindFromMime, type AttachmentKind } from "../../core/files/kinds"
-import { isOwnMailbox, mentionedAlias, type MailAddress } from "./address"
+import { simpleParser, type AddressObject, type Attachment, type ParsedMail } from "mailparser"
+import { kindFromMime } from "../../core/files/kinds"
+import { isOwnMailbox, splitAddress, type MailAddress } from "./address"
 import { bodyForAgent } from "./body"
 import { messageIds, threadKey } from "./threading"
-import type { EmailAttachmentIn, EmailInbound } from "./types"
+import type { EmailAttachmentInfo, ParsedEmail } from "./types"
 
-/** Bigger attachments are listed in the text but not stored (they would fill the file store). */
+/** Bigger attachments are named in the text but not offered (they would fill the file store). */
 export const MAX_ATTACHMENT_BYTES = 25 * 1024 * 1024
 
 export interface ParseContext {
-  accountId: string
   accountAddress: string
-  roomId: string
   folder: string
   uid: number
   uidValidity: string
   internalDate?: Date
   gmailThreadId?: string
-  aliases: string[]
   wasSent: (messageId: string) => boolean
-  putFile: (input: { kind: AttachmentKind; mime?: string; name?: string; bytes: Uint8Array }) => Promise<{ file_id: string }>
 }
+
+const PARSE_OPTS = { skipHtmlToText: true, skipTextToHtml: true, skipTextLinks: true } as const
 
 function addresses(obj: AddressObject | AddressObject[] | undefined): MailAddress[] {
   if (!obj) return []
@@ -67,8 +70,19 @@ export function isAutomated(mail: ParsedMail): boolean {
   return false
 }
 
-export async function parseMail(source: Buffer | Uint8Array, ctx: ParseContext): Promise<EmailInbound> {
-  const mail = await simpleParser(Buffer.from(source), { skipHtmlToText: true, skipTextToHtml: true, skipTextLinks: true })
+/**
+ * The attachments an Agent is offered, in a stable order: real attachments,
+ * minus small inline images that only decorate the HTML (logos, signatures).
+ */
+export function offeredAttachments(mail: ParsedMail): Attachment[] {
+  return mail.attachments.filter((a) => {
+    const inline = a.contentDisposition === "inline" && !!a.cid && !a.filename
+    return !(inline && a.contentType.startsWith("image/") && a.size < 64 * 1024)
+  })
+}
+
+export async function parseMail(source: Buffer | Uint8Array, ctx: ParseContext): Promise<ParsedEmail> {
+  const mail = await simpleParser(Buffer.from(source), PARSE_OPTS)
 
   const from = addresses(mail.from)[0] ?? { address: "" }
   const to = addresses(mail.to)
@@ -76,44 +90,40 @@ export async function parseMail(source: Buffer | Uint8Array, ctx: ParseContext):
   const replyTo = addresses(mail.replyTo)
 
   const ownId = messageIds(mail.messageId)[0]
-  const messageId = ownId ?? `<${ctx.uid}.${ctx.uidValidity}@${encodeURIComponent(ctx.folder)}.supermux.invalid>`
+  const messageId = ownId ?? syntheticId(ctx.folder, ctx.uidValidity, ctx.uid)
   const inReplyTo = messageIds(mail.inReplyTo)[0]
   const references = messageIds(mail.references as string | string[] | undefined)
 
-  const replyCandidates = inReplyTo ? [inReplyTo] : [...references].reverse()
-  const repliesToMessageId = replyCandidates.find((id) => ctx.wasSent(id))
+  const candidates = inReplyTo ? [inReplyTo] : [...references].reverse()
+  const repliesToOwn = candidates.find((id) => ctx.wasSent(id))
+  const repliesTo = inReplyTo ?? references.at(-1)
 
   const { text, quoted_cut } = bodyForAgent({ text: mail.text, html: mail.html })
 
-  const attachments: EmailAttachmentIn[] = []
+  const attachments: EmailAttachmentInfo[] = []
   const skipped: string[] = []
-  for (const a of mail.attachments) {
+  offeredAttachments(mail).forEach((a, index) => {
     const name = a.filename ?? undefined
-    const inline = a.contentDisposition === "inline" && !!a.cid && !a.filename
-    // Inline images that only decorate the HTML (signatures, logos) are not the sender's attachment.
-    if (inline && a.contentType.startsWith("image/") && a.size < 64 * 1024) continue
     if (a.size > MAX_ATTACHMENT_BYTES) {
       skipped.push(`${name ?? a.contentType} (${Math.round(a.size / 1024 / 1024)} MB, too big to keep)`)
-      continue
+      return
     }
-    const kind = kindFromMime(a.contentType)
-    const stored = await ctx.putFile({ kind, mime: a.contentType, name, bytes: new Uint8Array(a.content) })
-    attachments.push({
-      file_id: stored.file_id,
-      kind,
-      mime: a.contentType,
-      size: a.size,
-      ...(name ? { name } : {}),
-      ...(inline ? { inline: true } : {}),
-    })
-  }
+    const kind = kindFromMime(a.contentType) as EmailAttachmentInfo["kind"]
+    const inline = a.contentDisposition === "inline" && !!a.cid
+    attachments.push({ index, kind, mime: a.contentType, size: a.size, ...(name ? { name } : {}), ...(inline ? { inline: true } : {}) })
+  })
 
   const note = skipped.length ? `\n\n[Not kept: ${skipped.join(", ")}]` : ""
   const date = mail.date && !Number.isNaN(mail.date.getTime()) ? mail.date : ctx.internalDate ?? new Date()
 
+  // Plus-addresses of our own mailbox; the bare account address is the owner's, not an Agent's.
+  const addressedTo = [...new Set(
+    [...to, ...cc]
+      .filter((a) => isOwnMailbox(a.address, ctx.accountAddress) && splitAddress(a.address)?.tag)
+      .map((a) => a.address),
+  )]
+
   return {
-    accountId: ctx.accountId,
-    roomId: ctx.roomId,
     folder: ctx.folder,
     uid: ctx.uid,
     uidValidity: ctx.uidValidity,
@@ -136,13 +146,22 @@ export async function parseMail(source: Buffer | Uint8Array, ctx: ParseContext):
     attachments,
     ...(inReplyTo ? { inReplyTo } : {}),
     references,
-    ...(() => {
-      const m = mentionedAlias([...to, ...cc], ctx.aliases)
-      return m ? { mentionedAlias: m } : {}
-    })(),
-    repliesToOwn: repliesToMessageId !== undefined,
-    ...(repliesToMessageId ? { repliesToMessageId } : {}),
+    addressedTo,
+    ...(repliesToOwn ? { repliesToOwn } : {}),
+    ...(repliesTo ? { repliesTo } : {}),
     fromSelf: from.address !== "" && isOwnMailbox(from.address, ctx.accountAddress),
     automated: isAutomated(mail),
   }
+}
+
+/** One offered attachment's bytes, by the index parseMail gave it. */
+export async function attachmentAt(source: Buffer | Uint8Array, index: number): Promise<{ bytes: Buffer; mime: string; name?: string } | undefined> {
+  const mail = await simpleParser(Buffer.from(source), PARSE_OPTS)
+  const a = offeredAttachments(mail)[index]
+  if (!a || a.size > MAX_ATTACHMENT_BYTES) return undefined
+  return { bytes: a.content, mime: a.contentType, ...(a.filename ? { name: a.filename } : {}) }
+}
+
+export function syntheticId(folder: string, uidValidity: string, uid: number): string {
+  return `<${uid}.${uidValidity}@${encodeURIComponent(folder).replace(/%/g, "=")}.supermux.invalid>`
 }

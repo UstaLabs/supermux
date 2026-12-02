@@ -5,10 +5,13 @@ import { bodyForAgent, htmlToText, stripQuoted } from "./body"
 import { parseMail, type ParseContext } from "./parse"
 import { EMAIL_PRESETS, presetForAddress } from "./presets"
 import { buildReply, sendReply } from "./sender"
-import { MemoryEmailState } from "./state"
+import { EmailStore } from "./store"
 import { messageIds, parentIds, replyHeaders, replySubject, threadKey } from "./threading"
 import type { EmailAccountConfig, EmailSendRequest } from "./types"
-import { EmailConnector } from "./connector"
+import { configFrom, decodeFileRef, EmailConnector, encodeFileRef, maskAddress, toInbound } from "./connector"
+import { mkdtempSync, rmSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
 import { simpleParser } from "mailparser"
 
 function raw(opts: ConstructorParameters<typeof MailComposer>[0]): Promise<Buffer> {
@@ -25,22 +28,7 @@ const account: EmailAccountConfig = {
 }
 
 function ctx(over: Partial<ParseContext> = {}): ParseContext {
-  const files: unknown[] = []
-  return {
-    accountId: "acc1",
-    accountAddress: account.address,
-    roomId: "room1",
-    folder: "INBOX",
-    uid: 7,
-    uidValidity: "1",
-    aliases: ["ahmet.dok+muxie@gmail.com"],
-    wasSent: () => false,
-    putFile: async (f) => {
-      files.push(f)
-      return { file_id: `f${files.length}` }
-    },
-    ...over,
-  }
+  return { accountAddress: account.address, folder: "INBOX", uid: 7, uidValidity: "1", wasSent: () => false, ...over }
 }
 
 describe("address", () => {
@@ -154,7 +142,7 @@ describe("body", () => {
 })
 
 describe("parseMail", () => {
-  test("mention by alias in Cc, reply to own mail via In-Reply-To, attachment stored, quote cut", async () => {
+  test("alias in Cc is addressed_to, reply to own mail via In-Reply-To, attachment listed, quote cut", async () => {
     const src = await raw({
       from: "Alice <alice@a.com>",
       to: "Bob <bob@b.com>",
@@ -167,13 +155,18 @@ describe("parseMail", () => {
       attachments: [{ filename: "notes.txt", content: "hello", contentType: "text/plain" }],
     })
     const m = await parseMail(src, ctx({ wasSent: (id) => id === "<sm.1@gmail.com>" }))
-    expect(m.mentionedAlias).toBe("ahmet.dok+muxie@gmail.com")
-    expect(m.repliesToOwn).toBe(true)
-    expect(m.repliesToMessageId).toBe("<sm.1@gmail.com>")
+    expect(m.addressedTo).toEqual(["ahmet.dok+muxie@gmail.com"])
+    expect(m.repliesToOwn).toBe("<sm.1@gmail.com>")
     expect(m.threadId).toBe("id:<root@a.com>")
     expect(m.text).toBe("Agreed.")
     expect(m.quotedCut).toBe(true)
-    expect(m.attachments).toEqual([{ file_id: "f1", kind: "document", mime: "text/plain", size: 5, name: "notes.txt" }])
+    expect(m.attachments).toEqual([{ index: 0, kind: "document", mime: "text/plain", size: 5, name: "notes.txt" }])
+    const ev = toInbound(m)
+    expect(ev.addressed_to).toEqual(["ahmet.dok+muxie@gmail.com"])
+    expect(ev.reply_to).toEqual({ ext_id: "<sm.1@gmail.com>", sender_is_self: true })
+    expect(ev.mentions).toEqual([])
+    expect(ev.text).toBe("Subject: Re: plan\n\nAgreed.")
+    expect(decodeFileRef(ev.files[0]!.ref)).toEqual({ folder: "INBOX", uidValidity: "1", uid: 7, index: 0 })
     expect(m.from).toEqual({ address: "alice@a.com", name: "Alice" })
     expect(m.fromSelf).toBe(false)
     expect(m.automated).toBe(false)
@@ -190,19 +183,21 @@ describe("parseMail", () => {
       text: "Muxie, can you look?",
     })
     const m = await parseMail(src, ctx({ wasSent: (id) => id === "<sm.1@gmail.com>" }))
-    expect(m.mentionedAlias).toBeUndefined()
-    expect(m.repliesToOwn).toBe(false)
+    expect(m.addressedTo).toEqual([]) // the bare account address is the owner's, not an Agent's
+    expect(m.repliesToOwn).toBeUndefined()
+    expect(toInbound(m).reply_to).toEqual({ ext_id: "<alice@a.com>", sender_is_self: false })
   })
 
   test("References alone count when In-Reply-To is missing", async () => {
     const src = await raw({ from: "bob@b.com", to: "x@y.z", subject: "s", references: "<root@x> <sm.9@gmail.com>", text: "ok" })
     const m = await parseMail(src, ctx({ wasSent: (id) => id === "<sm.9@gmail.com>" }))
-    expect(m.repliesToOwn).toBe(true)
+    expect(m.repliesToOwn).toBe("<sm.9@gmail.com>")
   })
 
   test("automated mail is flagged; the owner's own mail is fromSelf; Gmail thread id used", async () => {
     const list = await raw({ from: "news@list.org", to: "x@y.z", subject: "digest", text: "x", headers: { "List-Id": "<l.list.org>" } })
     expect((await parseMail(list, ctx())).automated).toBe(true)
+    expect(toInbound(await parseMail(list, ctx())).sender.is_bot).toBe(true)
     const auto = await raw({ from: "a@b.c", to: "x@y.z", subject: "ooo", text: "x", headers: { "Auto-Submitted": "auto-replied" } })
     expect((await parseMail(auto, ctx())).automated).toBe(true)
     const own = await raw({ from: "Ahmet.Dok@gmail.com", to: "z@z.com", subject: "s", text: "x" })
@@ -218,6 +213,7 @@ describe("parseMail", () => {
     const m = await parseMail(src, ctx())
     expect(m.text).toBe("Hi you")
     expect(m.messageId).toBe("<7.1@INBOX.supermux.invalid>")
+    expect(toInbound(m).reply_to).toBeNull()
   })
 })
 
@@ -232,15 +228,14 @@ describe("sender", () => {
     cc: [],
   }
   const req: EmailSendRequest = {
-    accountId: "acc1",
-    roomId: "room1",
-    replyTo: parent,
-    text: "Thursday at 3 works.",
-    actor: { kind: "agent", alias: "ahmet.dok+muxie@gmail.com", name: "Muxie" },
+    parent,
+    text: "Thursday at 3 works.\n\n— Muxie (AI)",
+    fromAlias: "ahmet.dok+muxie@gmail.com",
+    fromName: "Muxie",
   }
 
   test("a reply carries threading headers, the alias as From and Reply-To, and Auto-Submitted", async () => {
-    const built = await buildReply(account, req, { signature: "Muxie · an AI agent" })
+    const built = await buildReply(account, req)
     const p = await simpleParser(built.raw)
     expect(p.inReplyTo).toBe("<m2@a.com>")
     expect(p.references).toEqual(["<root@a.com>", "<m2@a.com>"])
@@ -249,12 +244,12 @@ describe("sender", () => {
     expect(p.replyTo?.value[0]?.address).toBe("ahmet.dok+muxie@gmail.com")
     expect(p.headers.get("auto-submitted")).toBe("auto-replied")
     expect(p.messageId).toBe(built.messageId)
-    expect(p.text).toContain("Thursday at 3 works.\n\n-- \nMuxie · an AI agent")
+    expect(p.text).toContain("Thursday at 3 works.\n\n— Muxie (AI)")
     expect(built.envelope).toEqual({ from: "ahmet.dok@gmail.com", to: ["alice@a.com", "bob@b.com"] })
   })
 
   test("the owner sends From the account address, with no Auto-Submitted", async () => {
-    const built = await buildReply(account, { ...req, actor: { kind: "owner", name: "Ahmet" } })
+    const built = await buildReply(account, { parent, text: "ok" })
     const p = await simpleParser(built.raw)
     expect(p.from?.value[0]?.address).toBe("ahmet.dok@gmail.com")
     expect(p.headers.has("auto-submitted")).toBe(false)
@@ -264,79 +259,112 @@ describe("sender", () => {
     let appended = 0
     const sent: unknown[] = []
     const transport = () => ({ sendMail: async (m: unknown) => void sent.push(m) })
-    const gm = await sendReply(account, req, {}, { transport, appendSent: async () => (appended++, true) })
+    const gm = await sendReply(account, req, { transport, appendSent: async () => (appended++, true) })
     expect(gm.sentCopy).toBe("server")
     expect(appended).toBe(0)
     const fm: EmailAccountConfig = { ...account, preset: "fastmail", address: "me@fastmail.com" }
-    const fmReq = { ...req, actor: { kind: "owner" as const } }
-    expect((await sendReply(fm, fmReq, {}, { transport, appendSent: async () => (appended++, true) })).sentCopy).toBe("appended")
-    expect((await sendReply(fm, fmReq, {}, { transport, appendSent: async () => { throw new Error("x") } })).sentCopy).toBe("none")
+    const fmReq = { parent, text: "x" }
+    expect((await sendReply(fm, fmReq, { transport, appendSent: async () => (appended++, true) })).sentCopy).toBe("appended")
+    expect((await sendReply(fm, fmReq, { transport, appendSent: async () => { throw new Error("x") } })).sentCopy).toBe("none")
     expect(sent.length).toBe(3)
   })
 
   test("nobody to reply to is an error", async () => {
     await expect(
-      buildReply(account, { ...req, replyTo: { ...parent, from: [{ address: "ahmet.dok@gmail.com" }], to: [], cc: [] } }),
+      buildReply(account, { ...req, parent: { ...parent, from: [{ address: "ahmet.dok@gmail.com" }], to: [], cc: [] } }),
     ).rejects.toThrow(/no one to reply to/)
   })
 })
 
 describe("connector", () => {
-  const mk = () => {
-    const store = new MemoryEmailState()
-    const c = new EmailConnector({ store, putFile: async () => ({ file_id: "f" }), onInbound: () => {} })
-    return { c, store }
+  const dirs: string[] = []
+  const acc = (over: Record<string, unknown> = {}, secrets: Record<string, string> = { app_password: "abcd efgh ijkl mnop" }) => {
+    const data_dir = mkdtempSync(join(tmpdir(), "email-unit-"))
+    dirs.push(data_dir)
+    return { id: "a_1", how: "imap" as const, config: { address: "Ahmet.Dok@gmail.com", ...over }, secrets, data_dir }
   }
+  const cleanup = () => dirs.splice(0).forEach((d) => rmSync(d, { recursive: true, force: true }))
 
-  test("capabilities: no edit, delete or react; edit/delete/react report failure", async () => {
-    const { c } = mk()
-    expect(c.capabilities.supportsEdit).toBe(false)
-    expect(c.capabilities.requiresReplyTarget).toBe(true)
-    expect((await c.edit()).ok).toBe(false)
-    expect((await c.delete()).ok).toBe(false)
-    expect((await c.react()).ok).toBe(false)
+  test("config: preset from the domain, password spaces removed, custom needs hosts", () => {
+    const c = configFrom(acc())
+    expect(c.preset).toBe("gmail")
+    expect(c.address).toBe("ahmet.dok@gmail.com")
+    expect(c.password).toBe("abcdefghijklmnop")
+    expect(c.imap).toEqual({ host: "imap.gmail.com", port: 993, secure: true })
+    expect(() => configFrom(acc({ address: "me@acme.io" }))).toThrow(/imap_host/)
+    const custom = configFrom(acc({ address: "me@acme.io", imap_host: "mail.acme.io", imap_port: "993", smtp_host: "mail.acme.io", smtp_port: 587 }))
+    expect(custom.imap.secure).toBe(true)
+    expect(custom.smtp.secure).toBe(false)
+    expect(() => configFrom(acc({ address: "nope" }))).toThrow()
+    cleanup()
   })
 
-  test("Outlook.com is refused up front, and verify explains why", async () => {
-    const { c } = mk()
-    const ol: EmailAccountConfig = { ...account, preset: "outlook", address: "a@outlook.com", imap: EMAIL_PRESETS.outlook.imap, smtp: EMAIL_PRESETS.outlook.smtp }
-    await expect(c.setAccount(ol, [])).rejects.toThrow(/sign-in/)
-    const v = await EmailConnector.verify(ol)
-    expect(v.ok).toBe(false)
+  test("capabilities: no edit, delete or react; those report unsupported", async () => {
+    const c = new EmailConnector()
+    expect(c.capabilities("a_1").edit.supported).toBe(false)
+    expect(c.capabilities("a_1").delete.supported).toBe(false)
+    expect(c.capabilities("a_1").react).toBe(false)
+    expect(await c.edit()).toMatchObject({ ok: false, code: "unsupported" })
+    expect(await c.delete()).toMatchObject({ ok: false, code: "unsupported" })
+    expect(await c.react()).toMatchObject({ ok: false, code: "unsupported" })
+    expect(await c.login("a_1", { kind: "qr" })).toMatchObject({ ok: false, code: "unsupported" })
   })
 
-  test("an Agent can only send from its own room's alias", async () => {
-    const { c } = mk()
-    // No watchers start without rooms.
-    await c.setAccount(account, [])
-    const r = await c.send({
-      accountId: "acc1",
-      roomId: "nope",
-      replyTo: { references: [], subject: "", from: [], replyTo: [], to: [], cc: [] },
-      text: "x",
-      actor: { kind: "agent", alias: "ahmet.dok+muxie@gmail.com" },
-    })
-    expect(r.ok).toBe(false)
+  test("Outlook.com opens as an error explaining the sign-in, and never connects", async () => {
+    const c = new EmailConnector()
+    const events: unknown[] = []
+    c.on("event", (e) => events.push(e))
+    await c.openAccount(acc({ address: "a@outlook.com" }))
+    expect(events).toEqual([{ type: "status", account: "a_1", status: "error", detail: expect.stringContaining("sign-in") }])
     await c.stop()
+    cleanup()
   })
 
-  test("presets", () => {
+  test("send: never a cold mail, unknown parent is not_found, alias must be ours", async () => {
+    const sent: unknown[] = []
+    const c = new EmailConnector({ send: { transport: () => ({ sendMail: async (m) => void sent.push(m) }), appendSent: async () => true } })
+    const a = acc({ chats: [] })
+    // No chats: no watcher, only a background health check that fails quietly here.
+    await c.openAccount({ ...a, config: { ...a.config, imap_host: "127.0.0.1", imap_port: 1 } })
+    expect(await c.send({ account: "a_1", chat: "INBOX", text: "hi" })).toMatchObject({ ok: false, code: "unsupported" })
+    expect(await c.send({ account: "a_1", chat: "INBOX", text: "hi", reply_to: "<nope@x>" })).toMatchObject({ ok: false, code: "not_found" })
+    expect(await c.send({ account: "nope", chat: "INBOX", text: "hi" })).toMatchObject({ ok: false, code: "not_found" })
+    expect(sent.length).toBe(0)
+    await c.stop()
+    cleanup()
+  })
+
+  test("helpers", () => {
     expect(presetForAddress("x@googlemail.com")).toBe("gmail")
     expect(presetForAddress("x@me.com")).toBe("icloud")
     expect(presetForAddress("x@hotmail.com")).toBe("outlook")
     expect(presetForAddress("x@acme.io")).toBe("custom")
+    expect(maskAddress("ahmet.dok@gmail.com")).toBe("ah···@gmail.com")
+    const ref = encodeFileRef({ folder: "Clients/Ä", uidValidity: "42", uid: 9, index: 1 })
+    expect(decodeFileRef(ref)).toEqual({ folder: "Clients/Ä", uidValidity: "42", uid: 9, index: 1 })
+    expect(decodeFileRef("tg:123")).toBeUndefined()
+    expect(decodeFileRef("em1.!!!")).toBeUndefined()
   })
 
-  test("state: sent ids and cursors", () => {
-    const s = new MemoryEmailState()
-    s.rememberSent("a", "<x@y>", { roomId: "r", ts: new Date().toISOString() })
+  test("store: sent ids, cursors, mails by thread, prune", () => {
+    const s = new EmailStore(":memory:")
+    s.rememberSent("a", "<x@y>", { ts: new Date().toISOString() })
     expect(s.wasSent("a", "<x@y>")).toBe(true)
-    expect(s.wasSent("b", "<x@y>")).toBe(false)
-    s.rememberSent("a", "<old@y>", { roomId: "r", ts: "2020-01-01T00:00:00Z" })
-    expect(s.wasSent("a", "<old@y>")).toBe(false)
+    expect(s.wasSent("a", "<z@y>")).toBe(false)
     s.setCursor("a", "INBOX", { uidValidity: "9", lastUid: 4 })
-    expect(s.getCursor("a", "INBOX")).toEqual({ uidValidity: "9", lastUid: 4 })
-    s.dropAccount("a")
-    expect(s.getCursor("a", "INBOX")).toBeUndefined()
+    s.setCursor("a", "INBOX", { uidValidity: "9", lastUid: 5 })
+    expect(s.getCursor("a", "INBOX")).toEqual({ uidValidity: "9", lastUid: 5 })
+    const base = { folder: "INBOX", thread: "id:<r>", subject: "s", from: [{ address: "b@b.com" }], replyTo: [], to: [], cc: [], references: [] }
+    s.rememberMail({ ...base, messageId: "<1>", at: "2026-12-01T10:00:00.500Z" })
+    // Seen later but its Date header is earlier (second precision, clock drift): still the newest.
+    s.rememberMail({ ...base, messageId: "<2>", at: "2026-12-01T10:00:00.000Z" })
+    expect(s.latestInThread("id:<r>")?.messageId).toBe("<2>")
+    expect(s.latestInThread("id:<r>", "Other")).toBeUndefined()
+    expect(s.getMail("<1>")?.from).toEqual([{ address: "b@b.com" }])
+    s.rememberSent("a", "<old@y>", { ts: "2020-01-01T00:00:00Z" })
+    s.prune(Date.parse("2026-12-02T00:00:00Z"))
+    expect(s.wasSent("a", "<old@y>")).toBe(false)
+    expect(s.getMail("<2>")).toBeDefined()
+    s.close()
   })
 })

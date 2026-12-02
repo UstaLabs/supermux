@@ -45,39 +45,41 @@ export interface BuiltMail {
   envelope: { from: string; to: string[] }
   to: MailAddress[]
   cc: MailAddress[]
+  from: MailAddress
   subject: string
   references: string[]
+  at: string
 }
 
 /** Build the reply. Throws when it has nobody to go to. */
-export async function buildReply(cfg: EmailAccountConfig, req: EmailSendRequest, opts: { signature?: string } = {}): Promise<BuiltMail> {
-  const { to, cc } = replyRecipients(req.replyTo, cfg.address)
-  if (to.length === 0 && cc.length === 0) throw new Error("email: this mail has no one to reply to")
+export async function buildReply(cfg: EmailAccountConfig, req: EmailSendRequest): Promise<BuiltMail> {
+  const { to, cc } = replyRecipients(req.parent, cfg.address)
+  if (to.length === 0 && cc.length === 0) throw new Error("this mail has no one to reply to")
 
-  const fromAddress = req.actor.kind === "agent" ? req.actor.alias : cfg.address
-  const fromName = req.actor.kind === "agent" ? req.actor.name : req.actor.name ?? cfg.displayName
-  const from: MailAddress = { address: fromAddress, ...(fromName ? { name: fromName } : {}) }
-  const messageId = newMessageId(fromAddress)
-  const { inReplyTo, references } = replyHeaders(req.replyTo)
-  const subject = replySubject(req.replyTo.subject)
-  const text = opts.signature ? `${req.text.trimEnd()}\n\n-- \n${opts.signature}\n` : req.text
+  const asAgent = !!req.fromAlias
+  const fromName = req.fromName ?? (asAgent ? undefined : cfg.displayName)
+  const from: MailAddress = { address: req.fromAlias ?? cfg.address, ...(fromName ? { name: fromName } : {}) }
+  const messageId = newMessageId(from.address)
+  const { inReplyTo, references } = replyHeaders(req.parent)
+  const subject = replySubject(req.parent.subject)
 
   const headers: Record<string, string> = { "X-Mailer": "supermux" }
   // An Agent's mail is an automatic response (RFC 3834): other auto-responders must not answer it.
-  if (req.actor.kind === "agent") headers["Auto-Submitted"] = "auto-replied"
+  if (asAgent) headers["Auto-Submitted"] = "auto-replied"
 
+  const date = new Date()
   const composer = new MailComposer({
     from: formatAddress(from),
     // Replies come back to the Agent's alias even if the provider rewrites From to the account.
-    ...(req.actor.kind === "agent" ? { replyTo: formatAddress(from) } : {}),
+    ...(asAgent ? { replyTo: formatAddress(from) } : {}),
     to: to.map(formatAddress),
     ...(cc.length ? { cc: cc.map(formatAddress) } : {}),
     subject,
     messageId,
     ...(inReplyTo ? { inReplyTo } : {}),
     ...(references.length ? { references: references.join(" ") } : {}),
-    date: new Date(),
-    text,
+    date,
+    text: req.text,
     headers,
     attachments: (req.files ?? []).map((f) => ({
       path: f.path,
@@ -92,10 +94,12 @@ export async function buildReply(cfg: EmailAccountConfig, req: EmailSendRequest,
     raw,
     messageId,
     envelope: { from: cfg.address, to: [...to, ...cc].map((a) => a.address) },
+    from,
     to,
     cc,
     subject,
-    references: inReplyTo ? references : [],
+    references,
+    at: date.toISOString(),
   }
 }
 
@@ -105,13 +109,8 @@ export interface SendDeps {
   appendSent?: (cfg: EmailAccountConfig, raw: Buffer) => Promise<boolean>
 }
 
-export async function sendReply(
-  cfg: EmailAccountConfig,
-  req: EmailSendRequest,
-  opts: { signature?: string } = {},
-  deps: SendDeps = {},
-): Promise<EmailSendResult> {
-  const built = await buildReply(cfg, req, opts)
+export async function sendReply(cfg: EmailAccountConfig, req: EmailSendRequest, deps: SendDeps = {}): Promise<EmailSendResult> {
+  const built = await buildReply(cfg, req)
   const t = deps.transport ? deps.transport(cfg) : createTransport(smtpOptions(cfg))
   try {
     await t.sendMail({ envelope: built.envelope, raw: built.raw })
@@ -127,7 +126,16 @@ export async function sendReply(
     const ok = await (deps.appendSent ?? appendToSent)(cfg, built.raw).catch(() => false)
     sentCopy = ok ? "appended" : "none"
   }
-  return { messageId: built.messageId, threadRefs: built.references, to: built.to, cc: built.cc, subject: built.subject, sentCopy }
+  return {
+    messageId: built.messageId,
+    references: built.references,
+    from: built.from,
+    to: built.to,
+    cc: built.cc,
+    subject: built.subject,
+    at: built.at,
+    sentCopy,
+  }
 }
 
 /** Append to the folder marked \Sent (RFC 6154), else one named Sent / Sent Items / Sent Messages. */
