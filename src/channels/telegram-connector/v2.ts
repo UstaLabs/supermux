@@ -12,6 +12,7 @@ import type {
   Connector, ConnectorAccount, ConnectorCapabilities, ConnectorErrorCode, ConnectorEvent, ConnectorResult, ConnectorSend,
 } from "../../core/channels/connector"
 import type { AccountStatus, ChatInfo, FileKind } from "../../core/channels/types"
+import type { ServiceInfo } from "../../core/channels/api"
 import { decodeRoomKey, encodeRoomKey } from "./address"
 import { TelegramBots, TgConnectorError, type TgConnectorErrorCode, type TgConnectorOptions, type TgKnownChat } from "./connector"
 import type { TgAttachmentKind, TgEvent, TgMessageEvent } from "./normalize"
@@ -335,3 +336,19 @@ function failFrom(err: unknown) {
   return fail(codeFor(e.code), e.message, e.retryAfterSec)
 }
 
+
+/** The add-account step for Telegram, for GET /channels services. */
+export const TELEGRAM_SERVICE_INFO: ServiceInfo = {
+  service: "telegram",
+  how: "bot",
+  available: true,
+  why_not: null,
+  connect: "secrets",
+  fields: [{ key: "token", label: "Bot token from BotFather", secret: true, placeholder: "123456789:AA…" }],
+  risk: "Use a bot made for Channels. The bot supermux's Telegram remote control uses can't be connected here too.",
+}
+
+/** The factory Channels core calls at boot. `remoteControlToken` reads the frozen remote control's token live. */
+export function createTelegramConnector(opts: TelegramConnectorOptions = {}): TelegramConnector {
+  return new TelegramConnector(opts)
+}
