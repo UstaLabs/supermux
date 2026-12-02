@@ -3,11 +3,13 @@
 # room cards) against a real throwaway broker running Channels with the Loopback connector. The broker runs here on its
 # own state, port and sockets (never the live one); the Compose side runs as a JVM test (ChannelsLiveE2eTest) on a
 # machine that may build Kotlin, reached over SSH with a reverse tunnel to the broker.
-#   scripts/channels-agent-e2e.sh user@mac [remote-checkout]   # the remote checkout must be on this branch
+#   scripts/channels-agent-e2e.sh user@mac [remote-checkout]   # Compose on a Mac (JVM test), over SSH
+#   scripts/channels-agent-e2e.sh web                          # the real web client in headless Chrome, here
+#     (needs the staged client in src/channels/web/static: apps/terminal-core/wasm/build.sh, then :web:stageForBroker)
 # Env: MUX_TEST_KEEP_FIXTURE=1 keeps the fixture dir; E2E_SHOTS_LOCAL=<dir> copies the screenshots back.
 set -eu
 
-REMOTE="${1:?usage: channels-agent-e2e.sh user@host [remote-checkout]}"
+REMOTE="${1:?usage: channels-agent-e2e.sh user@host [remote-checkout] | web}"
 REMOTE_DIR="${2:-work/channels-agent}"
 REPO_ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
 SCRATCH_ROOT="${MUX_E2E_SCRATCH:-$HOME/work}"
@@ -55,7 +57,7 @@ agent_cli() { env -i HOME="$FIXTURE_DIR/home" PATH="$PATH" MUX_SESSION_ID="$AGEN
 
 echo "== seed: a spare number with the family group as Miso's room; chatter; a mention wakes Miso; Miso drafts"
 ACC="$(api POST /channels/accounts '{"service":"loopback","how":"loopback","label":"Miso’s number","own_identity":false,"config":{"chats":[{"chat_ref":"g-ev","name":"Ev 🏠","kind":"group","people_count":5,"last_activity":null}]},"secrets":{"token":"e2e-secret"}}' | jq_ 'v.account.id')"
-api POST /channels/rooms "{\"account_id\":\"$ACC\",\"chat_ref\":\"g-ev\",\"kind\":\"group\",\"name\":\"Ev 🏠\",\"agent\":\"$AGENT\"}" >/dev/null
+ROOM="$(api POST /channels/rooms "{\"account_id\":\"$ACC\",\"chat_ref\":\"g-ev\",\"kind\":\"group\",\"name\":\"Ev 🏠\",\"agent\":\"$AGENT\"}" | jq_ 'v.room.id')"
 api POST /channels/debug/loopback "{\"account\":\"$ACC\",\"chat\":\"g-ev\",\"text\":\"Anyone buying bread?\",\"sender\":{\"ref\":\"ayse\",\"name\":\"Ayşe\",\"is_self\":false}}" >/dev/null
 api POST /channels/debug/loopback "{\"account\":\"$ACC\",\"chat\":\"g-ev\",\"text\":\"@Miso add milk to the list\",\"sender\":{\"ref\":\"ayse\",\"name\":\"Ayşe\",\"is_self\":false},\"mentions\":[{\"ref\":\"self\",\"is_self\":true}]}" >/dev/null
 i=0; until api GET "/sessions/$AGENT/messages?limit=20" | grep -q "Fixture reply: Room message"; do i=$((i+1)); [ "$i" -lt 80 ] || fail "Miso was not woken"; sleep 0.25; done
@@ -63,6 +65,19 @@ MID="$(agent_cli room read ev --peek --json | jq_ 'v.messages.find(m=>m.state===
 agent_cli room send ev --reply "$MID" "Added milk 🥛 The list is now: bread, eggs, milk." --json >/dev/null
 [ "$(api POST /channels/debug/loopback "{\"account\":\"$ACC\"}" | jq_ 'v.sent.length')" = "0" ] || fail "an ask-first send went out"
 echo "seeded: account $ACC, Miso woke, 1 draft waiting"
+
+if [ "$REMOTE" = "web" ]; then
+  [ -f src/channels/web/static/index.html ] || fail "no staged web client in src/channels/web/static"
+  echo "== the web client in headless Chrome"
+  MUX_TEST_BASE_URL="$BASE" MUX_TEST_PAIR_TOKEN="$TOKEN" MUX_TEST_SESSION_ID="$AGENT" MUX_TEST_ROOM_ID="$ROOM" MUX_TEST_ACCOUNT_ID="$ACC" \
+    MUX_TEST_BROWSER_BIN="$(command -v google-chrome || command -v chromium || true)" MUX_E2E_SHOTS="${E2E_SHOTS_LOCAL:-$FIXTURE_DIR/shots}" \
+    bun tests/ui/channels-agent.spec.ts || fail "the web journey failed"
+  echo "== what reached the service (Loopback's sent list)"
+  api POST /channels/debug/loopback "{\"account\":\"$ACC\"}" | jq_ 'v.sent.map(s=>s.text)'
+  api GET "/channels/rooms/$ROOM/messages" | jq_ 'v.messages.map(m=>(m.from.owner?"owner":m.from.agent?"Miso":m.from.name)+": "+m.text+" · "+m.state)'
+  echo; echo "ALL STEPS PASSED"
+  exit 0
+fi
 
 echo "== the app side on $REMOTE (reverse tunnel to :$PORT)"
 ssh -o ExitOnForwardFailure=yes -R "$PORT:127.0.0.1:$PORT" "$REMOTE" \
