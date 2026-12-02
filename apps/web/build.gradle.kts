@@ -354,7 +354,9 @@ val distDir = layout.buildDirectory.dir("dist/wasmJs/productionExecutable")
 // Agent side's own hand-drawn marks (ServiceMarks) were deleted in the same change; one icon set remains.
 // 2026-12-02 train18 (Channels batch = dev + #182/#183 + the WhatsApp sidecar branches): +1 KiB, measured 9455 KiB on
 // run 46864200099 once merged with dev (the branch alone measured 9453). No new feature weight; the merge sums both.
-val maxGzipBytes = 9456L * 1024
+// 2026-12-02 (decision A, Channels App Agent Side): +1 KiB, measured 9456.x KiB on run 46878681904: a request with no
+// Agent opens Settings ▸ Channels at its picker (ChannelsUi.openRequest). Waste check: web-visible UI, a few lines.
+val maxGzipBytes = 9457L * 1024
 
 // THE NATIVE EDITOR'S SYNTAX MODULE IS OUTSIDE THAT CEILING, with a ceiling of its own (M5).
 // `supermux-syntax.wasm` is 7.45 MB raw / 2.69 MB gzipped (editor-syntax/native/README.md): counted
