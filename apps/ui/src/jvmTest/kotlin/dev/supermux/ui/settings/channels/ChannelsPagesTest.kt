@@ -8,6 +8,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -57,6 +58,39 @@ class ChannelsPagesTest {
         onNodeWithTag("channels_request_done_q1").assertIsDisplayed()
         // Sage now has a direct room with them on the bot.
         assertTrue(repo.snapshot.rooms.any { it.account_id == "a_c3" && it.name == "Deniz K." && it.agent == "sage" })
+    }
+
+    private fun unassigned(): FakeChannelsRepository {
+        val snap = FakeChannelsRepository.prototypeSnapshot().let { s ->
+            s.copy(requests = s.requests + dev.supermux.proto.ChannelRequest(
+                "q9", "a_c6", dev.supermux.proto.ChannelSenderRef("s_ahmet", "Ahmet"), "Q9X-1AB", "selam",
+                lands = dev.supermux.proto.ChannelRequestLands(agent = "", new_direct = true),
+            ))
+        }
+        return FakeChannelsRepository(snap)
+    }
+
+    @Test fun a_request_that_names_no_agent_asks_who_answers_before_letting_them_in() = runComposeUiTest {
+        val repo = unassigned()
+        show(repo)
+        onNodeWithText("No Agent has them yet: you pick who answers when you let them in.").assertExists()
+        onAllNodesWithTag("channels_request_let_in")[1].performClick()
+        waitForIdle()
+        onNodeWithTag("channels_request_pick_sheet").assertExists()
+        assertTrue(repo.log.none { it.startsWith("approve q9") })
+        onNodeWithTag("channels_request_pick_nova").performClick()
+        waitForIdle()
+        assertEquals("approve q9 agent=nova", repo.log.last())
+        assertTrue(repo.snapshot.rooms.any { it.name == "Ahmet" && it.agent == "nova" && it.looks == "every" })
+    }
+
+    @Test fun the_notifications_let_them_in_opens_the_app_at_the_agent_picker() = runComposeUiTest {
+        val repo = unassigned()
+        show(repo, "request:q9")
+        onNodeWithTag("channels_request_pick_sheet").assertExists()
+        onNodeWithTag("channels_request_pick_miso").performClick()
+        waitForIdle()
+        assertEquals("approve q9 agent=miso", repo.log.last())
     }
 
     @Test fun no_accounts_shows_the_empty_state_and_opens_the_add_flow() = runComposeUiTest {

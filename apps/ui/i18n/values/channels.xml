@@ -264,6 +264,10 @@
     <string name="ch_req_lands_room">They join %1$s with %2$s · %3$s</string>
     <string name="ch_req_lands_new">They get a new direct room with %1$s · every message · ask first</string>
     <string name="ch_req_lands_none">No Agent has a room on this account yet; letting them in makes a room you can give to one.</string>
+    <string name="ch_req_lands_pick">No Agent has them yet: you pick who answers when you let them in.</string>
+    <string name="ch_req_note_unpicked">Only you see this. No Agent has read their message.</string>
+    <string name="ch_req_pick_title">Who answers %1$s?</string>
+    <string name="ch_req_pick_text">They get a direct room with the Agent you pick · every message · ask first.</string>
     <string name="ch_req_let_in">Let them in</string>
     <string name="ch_req_let_in_to">Let them in → %1$s</string>
     <string name="ch_req_ignore">Ignore</string>

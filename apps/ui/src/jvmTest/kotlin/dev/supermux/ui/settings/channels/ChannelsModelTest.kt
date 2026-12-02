@@ -122,4 +122,13 @@ class ChannelsModelTest {
         assertEquals("Ev 🏠", roomNameFor("Ev 🏠"))
         assertEquals("Room 2026", roomNameFor("Room 2026"))
     }
+
+    @Test fun a_request_that_names_no_agent_is_no_agents_never_a_guess_from_other_rooms() {
+        val snap = FakeChannelsRepository.prototypeSnapshot()
+        // a_c1 has rooms (Miso's) but no "anyone" room: an empty Agent stays unassigned.
+        val q = ChannelRequest("q", "a_c1", lands = ChannelRequestLands(agent = "", new_direct = true))
+        assertEquals(RequestLanding.Nowhere, snap.landingOf(q))
+        assertEquals(null, RequestLanding.Nowhere.agent())
+        assertEquals(ChannelsPlace.Request("q_1"), ChannelsPlace.of("request:q_1"))
+    }
 }
