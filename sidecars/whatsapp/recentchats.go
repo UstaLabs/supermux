@@ -9,9 +9,10 @@ package main
 // names and everything else in the blob are dropped unread. After that, every message seen keeps the list current
 // (id, push name, time; never its content). The list lives in this account's own session store, next to the keys.
 //
-// That is for a SPARE number, which is the Agent's own identity. On the owner's OWN number ("Mine") a list of who
-// writes to him, kept with no room picked, would break "nothing outside a room is read": there the link-time history
-// is not downloaded at all and the list is this run's memory only (sidecar.go, account.recentList).
+// Decision (Tally, 2 Dec 2026), for spare and own numbers alike: the chat LIST is kept because the picker needs it and
+// WhatsApp Web shows the same; "nothing outside a room is read" is about message content, which is never stored or
+// read. Conditions: no content, no address book, local only (the account's 0600 session store), only chats active in
+// the last 30 days, wiped when the account is unlinked or removed.
 
 import (
 	"context"
@@ -25,7 +26,8 @@ import (
 )
 
 const (
-	recentChatsKept   = 300 // per device; older ones are pruned
+	recentChatsKept   = 300                 // per device; older ones are pruned
+	recentChatsMaxAge = 30 * 24 * time.Hour // a chat quiet for longer drops off the list
 	recentChatsListed = 100 // one-to-one chats offered in the picker
 )
 
@@ -95,8 +97,9 @@ func (r *recentChats) prune(device string) {
 	if r == nil {
 		return
 	}
-	_, _ = r.db.Exec(`DELETE FROM supermux_recent_chats WHERE device_jid = ? AND chat_jid NOT IN (
-		SELECT chat_jid FROM supermux_recent_chats WHERE device_jid = ? ORDER BY last_activity DESC LIMIT ?)`, device, device, recentChatsKept)
+	_, _ = r.db.Exec(`DELETE FROM supermux_recent_chats WHERE device_jid = ? AND (last_activity < ? OR chat_jid NOT IN (
+		SELECT chat_jid FROM supermux_recent_chats WHERE device_jid = ? ORDER BY last_activity DESC LIMIT ?))`,
+		device, time.Now().Add(-recentChatsMaxAge).Unix(), device, recentChatsKept)
 }
 
 func (r *recentChats) forget(device string) {
@@ -119,6 +122,7 @@ func (r *recentChats) list(device string) ([]recentRow, error) {
 	if r == nil {
 		return nil, nil
 	}
+	r.prune(device) // the 30-day trim happens on every read, so nothing older is ever offered or kept
 	rows, err := r.db.Query(`SELECT chat_jid, name, last_activity FROM supermux_recent_chats WHERE device_jid = ? ORDER BY last_activity DESC`, device)
 	if err != nil {
 		return nil, err
