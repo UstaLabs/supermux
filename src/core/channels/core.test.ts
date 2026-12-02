@@ -374,3 +374,17 @@ test("account scope: Only me / Team, and its rooms follow", async () => {
   expect(r.ok && r.value.scope).toBe("team")
   expect(t.core.store.room(room.id)!.scope).toBe("team")
 })
+
+test("email: an Agent's send goes From its plus-alias; the owner's doesn't", async () => {
+  const t = setup()
+  const { account, room } = await withRoom(t, { may: "send" })
+  t.core.store.updateAccount(account, { service: "email" as any, config: { address: "ahmet@example.com" } }, OWNER)
+  ;(t.core as any).connectors.set("email", t.lb)
+  const seen: any[] = []
+  const orig = t.lb.send.bind(t.lb); t.lb.send = async (req) => { seen.push(req); return orig(req) }
+  expect((await t.core.agentOp("s-miso", "room_send", { room: "ev", text: "hi" })).ok).toBe(true)
+  await t.core.ownerSend(room.id, { text: "me" }, OWNER)
+  expect(seen[0].from_alias).toBe("ahmet+miso@example.com")
+  expect(seen[0].agent).toEqual({ id: "s-miso", name: "Miso" })
+  expect(seen[1].from_alias).toBeUndefined()
+})

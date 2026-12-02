@@ -8,6 +8,7 @@ import type { ChannelsFrame, ChannelsSnapshot, CreateAccountBody, CreateRoomBody
 import type { Connector, ConnectorAccount, ConnectorCapabilities, ConnectorErrorCode, ConnectorEvent, InboundRoomMessage } from "./connector"
 import { draftResultText, LOOKS_TEXT, MAY_TEXT, roomLsHuman, roomReadHuman, SERVICE_NAME, summaryText, wakeText, type RoomLsRow, type WakeRoomInfo } from "./format"
 import { checkChangeWindow, decideSend, decideWake, defaultTriggerWord, isValidTime, makeHandle, nextSummaryAt, SendRateLimiter } from "./rules"
+import { plusAlias } from "../../channels/email/address"
 import { ChannelsStore, newId, senderRef, type AccountRow, type MessageRow, type RequestRow, type RoomRow } from "./store"
 import {
   CONTEXT_BUFFER, DEFAULT_RETENTION_DAYS, DRAFT_TTL_MS, OWNER_USER, REQUEST_CODE_TTL_MS, defaultRoomRules,
@@ -561,6 +562,7 @@ export class ChannelsCore {
         ...(op.reply_to?.subject ? { subject: /^re:/i.test(op.reply_to.subject) ? op.reply_to.subject : `Re: ${op.reply_to.subject}` } : {}),
         ...(files.length ? { files } : {}),
         ...(agentInfo ? { agent: agentInfo } : {}),
+        ...(agentInfo && a.service === "email" ? emailAlias(String(a.config.address ?? ""), agentInfo.name) : {}),
         ...(op.template ? { template: op.template } : {}),
       })
         .catch((err) => ({ ok: false as const, code: "service_error" as const, message: String(err?.message ?? err) }))
@@ -1255,4 +1257,9 @@ export async function handleRoomOp(core: ChannelsCore, sessionId: string | null,
   const r = sessionId === null ? await core.ownerOp(name, a, owner) : await core.agentOp(sessionId, name, a)
   if (r.ok) return { ok: true, value: r.value }
   return { ok: false, error: r.error, code: r.code, ...(r.hint ? { hint: r.hint } : {}), ...(r.retry_after_sec ? { value: { retry_after_sec: r.retry_after_sec } } : {}) }
+}
+
+/** Email: an Agent's mail goes out From its plus-alias (you+miso@…), so replies come back as its mention. */
+function emailAlias(address: string, agentName: string): { from_alias?: string } {
+  try { return address ? { from_alias: plusAlias(address, agentName) } : {} } catch { return {} }
 }
