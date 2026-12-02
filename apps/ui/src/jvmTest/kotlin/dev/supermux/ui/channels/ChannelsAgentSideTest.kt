@@ -1,0 +1,210 @@
+package dev.supermux.ui.channels
+
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.runComposeUiTest
+import androidx.compose.ui.unit.dp
+import dev.supermux.proto.MessageState
+import dev.supermux.ui.chat.setPlatformContent
+import dev.supermux.ui.theme.SupermuxTheme
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+
+/**
+ * #183: the Agent side against the prototype's data ([FakeChannelsAgentRepo]): Agent details (approach D), the room
+ * view with its lines and filter, the draft's Send · Edit · Drop, the owner's composer, and the room cards.
+ */
+@OptIn(ExperimentalTestApi::class)
+class ChannelsAgentSideTest {
+    private fun ui(opened: MutableList<String> = mutableListOf()) =
+        ChannelsUi(openSettings = { opened += "settings" }, revealInChat = { s, e -> opened += "$s/$e"; true })
+
+    @Composable
+    private fun Providers(repo: ChannelsAgentRepo, ui: ChannelsUi, content: @Composable () -> Unit) {
+        SupermuxTheme {
+            CompositionLocalProvider(
+                LocalChannelsAgent provides repo,
+                LocalChannelsUi provides ui,
+                LocalChannelsChatSession provides ChannelsChatSession(FakeAgents.MISO, "Miso"),
+            ) { content() }
+        }
+    }
+
+    @Test fun details_groupRoomsByAccount_andConnectOpensSettings() = runComposeUiTest {
+        val repo = FakeChannelsAgentRepo()
+        val opened = mutableListOf<String>()
+        val u = ui(opened)
+        setPlatformContent {
+            Providers(repo, u) { AgentDetailsPanel(FakeAgents.MISO, "Miso", "Claude · ~/agents/miso", repo, u, phone = false, modifier = Modifier.size(452.dp, 900.dp)) }
+        }
+        for (r in listOf("r1", "r2", "r5", "r7")) onNodeWithTag("room_row_$r").assertExists()
+        onNodeWithTag("room_row_r4").assertDoesNotExist() // Sage's
+        onNodeWithTag("request_card_q1").assertDoesNotExist() // lands with Sage
+        onNodeWithText("1 draft", substring = true).assertExists()
+        onNodeWithTag("rooms_connect").performClick()
+        assertEquals(listOf("settings"), opened)
+    }
+
+    @Test fun details_requestShowsForTheAgentItWouldReach() = runComposeUiTest {
+        val repo = FakeChannelsAgentRepo()
+        val u = ui()
+        setPlatformContent {
+            Providers(repo, u) { AgentDetailsPanel(FakeAgents.SAGE, "Sage", "", repo, u, phone = false, modifier = Modifier.size(452.dp, 900.dp)) }
+        }
+        onNodeWithTag("request_card_q1").assertExists()
+        onNodeWithTag("request_let_in").performClick()
+        waitForIdle()
+        assertEquals("approved", repo.state.value.requests.single().state)
+        onNodeWithTag("request_done_q1").assertExists()
+    }
+
+    @Test fun details_withNoRooms_offerTheFirstOne() = runComposeUiTest {
+        val repo = FakeChannelsAgentRepo(rooms = "none")
+        val u = ui()
+        setPlatformContent {
+            Providers(repo, u) { AgentDetailsPanel(FakeAgents.MISO, "Miso", "", repo, u, phone = true, modifier = Modifier.size(390.dp, 800.dp)) }
+        }
+        onNodeWithTag("rooms_empty").assertExists()
+        onNodeWithText("No rooms yet").assertExists()
+    }
+
+    @Test fun roomView_draftSendFromAboveTheComposer() = runComposeUiTest {
+        val repo = FakeChannelsAgentRepo()
+        val u = ui()
+        setPlatformContent {
+            Providers(repo, u) { RoomViewPanel(FakeAgents.MISO, "Miso", "r1", null, false, repo, u, phone = false, modifier = Modifier.size(452.dp, 900.dp)) }
+        }
+        waitForIdle()
+        onNodeWithTag("composer_draft").assertExists()
+        onNodeWithTag("composer_draft_send").performClick()
+        waitForIdle()
+        assertTrue(repo.state.value.draftsIn("r1").isEmpty())
+        val a8 = repo.page("r1").value.messages.first { it.id == "a8" }
+        assertEquals(MessageState.Sent, a8.stateOf)
+        onNodeWithTag("composer_draft").assertDoesNotExist()
+    }
+
+    @Test fun roomView_editTheDraft_sendsTheOwnersVersion() = runComposeUiTest {
+        val repo = FakeChannelsAgentRepo()
+        val u = ui()
+        setPlatformContent {
+            Providers(repo, u) { RoomViewPanel(FakeAgents.MISO, "Miso", "r1", null, false, repo, u, phone = false, modifier = Modifier.size(452.dp, 900.dp)) }
+        }
+        waitForIdle()
+        onNodeWithTag("composer_draft_edit").performClick()
+        onNodeWithTag("composer_target").assertExists()
+        onNodeWithTag("composer_input").performTextInput(" And bread.")
+        onNodeWithTag("composer_send").performClick()
+        waitForIdle()
+        val a8 = repo.page("r1").value.messages.first { it.id == "a8" }
+        assertEquals(MessageState.Sent, a8.stateOf)
+        assertTrue(a8.text.endsWith("And bread."), a8.text)
+    }
+
+    @Test fun roomView_agentsPart_hidesTheChatter() = runComposeUiTest {
+        val repo = FakeChannelsAgentRepo()
+        val u = ui()
+        setPlatformContent {
+            Providers(repo, u) { RoomViewPanel(FakeAgents.MISO, "Miso", "r1", null, false, repo, u, phone = false, modifier = Modifier.size(452.dp, 2000.dp)) }
+        }
+        waitForIdle()
+        onNodeWithTag("room_msg_a1").assertExists()
+        onNodeWithTag("room_joined").assertExists()
+        onNodeWithTag("room_filter_part").performClick()
+        waitForIdle()
+        onNodeWithTag("room_msg_a1").assertDoesNotExist() // Mom's question: context only
+        onNodeWithTag("room_msg_a3").assertExists() // woke Miso
+        onNodeWithTag("room_msg_a9").assertExists() // not allowed, but Miso told the owner
+    }
+
+    @Test fun composer_aMentionWakesTheAgent_andItsReplyIsADraft() = runComposeUiTest {
+        val repo = FakeChannelsAgentRepo()
+        val u = ui()
+        setPlatformContent {
+            Providers(repo, u) { RoomViewPanel(FakeAgents.MISO, "Miso", "r1", null, false, repo, u, phone = false, modifier = Modifier.size(452.dp, 900.dp)) }
+        }
+        waitForIdle()
+        onNodeWithTag("composer_input").performTextInput("@Miso is the market open today?")
+        onNodeWithTag("composer_send").performClick()
+        waitForIdle()
+        val mine = repo.page("r1").value.messages.first { it.id == "u1" }
+        assertEquals(MessageState.Woke, mine.stateOf)
+        assertTrue(repo.state.value.draftsIn("r1").any { it.reply_to == "u1" })
+        // Without a mention it is only context.
+        onNodeWithTag("composer_input").performTextInput("see you at 8")
+        onNodeWithTag("composer_send").performClick()
+        waitForIdle()
+        assertEquals(MessageState.Sent, repo.page("r1").value.messages.last { it.from.owner }.stateOf)
+    }
+
+    @Test fun roomView_lineJumpsToTheAgentsChat() = runComposeUiTest {
+        val repo = FakeChannelsAgentRepo()
+        val opened = mutableListOf<String>()
+        val u = ui(opened)
+        u.indexChat(FakeAgents.MISO, repo.agentChat(FakeAgents.MISO).map { dev.supermux.chat.TimelineItem.Msg(it) })
+        setPlatformContent {
+            Providers(repo, u) { RoomViewPanel(FakeAgents.MISO, "Miso", "r1", "a3", false, repo, u, phone = false, modifier = Modifier.size(452.dp, 2000.dp)) }
+        }
+        waitForIdle()
+        onNodeWithTag("room_ann_a3").performClick()
+        assertEquals(listOf("miso/t1"), opened)
+    }
+
+    @Test fun cards_drawEveryKind_andTheDraftCardSends() = runComposeUiTest {
+        val repo = FakeChannelsAgentRepo()
+        val u = ui()
+        val entries = repo.agentChat(FakeAgents.MISO)
+        setPlatformContent {
+            Providers(repo, u) {
+                Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+                    for (e in entries) if (isRoomCard(e)) RoomCardRow(e, FakeAgents.MISO, "Miso")
+                }
+            }
+        }
+        waitForIdle()
+        onNodeWithTag("room_card_woke", useUnmergedTree = true).assertExists()
+        onNodeWithTag("room_card_summary", useUnmergedTree = true).assertExists()
+        onNodeWithTag("card_draft_send").performClick()
+        waitForIdle()
+        assertTrue(repo.state.value.draftsIn("r1").isEmpty())
+    }
+
+    @Test fun header_tagSaysWhatWaits() = runComposeUiTest {
+        val repo = FakeChannelsAgentRepo()
+        val u = ui()
+        setPlatformContent {
+            Providers(repo, u) { AgentWaitingTag(FakeAgents.SAGE) { u.openDetails(FakeAgents.SAGE) } }
+        }
+        onNodeWithTag("chat_header_waiting").assertIsDisplayed()
+        onNodeWithText("1 request").assertExists()
+        onNodeWithTag("chat_header_waiting").performClick()
+        assertEquals(ChannelsPanel.Details, u.panel(FakeAgents.SAGE))
+    }
+
+    @Test fun panels_backFromARoomOpenedInTheDetails_returnsToThem() {
+        val u = ChannelsUi()
+        u.openDetails("a")
+        u.openRoom("a", "r1")
+        assertEquals(ChannelsPanel.Room("r1", null, fromDetails = true), u.panel("a"))
+        u.back("a")
+        assertEquals(ChannelsPanel.Details, u.panel("a"))
+        u.back("a")
+        assertEquals(null, u.panel("a"))
+        u.openRoom("a", "r2", "m1") // from a card: back closes
+        u.back("a")
+        assertEquals(null, u.panel("a"))
+    }
+}
