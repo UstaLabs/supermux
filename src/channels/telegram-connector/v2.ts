@@ -6,7 +6,8 @@
 //   - native mentions from entities, replies from reply_to_message (normalize.ts);
 //   - poller state → account `status` events; a revoked token → logged_out;
 //   - a token whose bot the frozen remote control polls is refused at login and at open.
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from "fs"
+import { readFileSync, renameSync } from "fs"
+import { files as pfiles } from "@supermux/platform"
 import { join } from "path"
 import type {
   Connector, ConnectorAccount, ConnectorCapabilities, ConnectorErrorCode, ConnectorEvent, ConnectorResult, ConnectorSend,
@@ -114,7 +115,7 @@ export class TelegramConnector implements Connector {
     this.accounts.delete(account)
     this.lastStatus.delete(account)
     if (opts.forget && acc) {
-      try { writeFileSync(join(acc.data_dir, "chats.json"), "[]", { mode: 0o600 }) } catch { /* the broker deletes the dir */ }
+      try { pfiles.writePrivate(join(acc.data_dir, "chats.json"), "[]") } catch { /* the broker deletes the dir */ }
     }
   }
 
@@ -254,10 +255,24 @@ export class TelegramConnector implements Connector {
         for (const emoji of ev.added) this.emit({ type: "reaction", account, chat: ev.roomKey, ext_id: ev.messageId, emoji, sender, at: ev.ts })
         return
       }
-      case "membership":
       case "migrated":
+        // A group became a supergroup: its id changed, so the room's chat_ref must follow.
+        this.emit({ type: "chat_moved", account, from: ev.fromRoomKey, to: ev.toRoomKey })
+        this.saveChats(account)
+        return
+      case "membership":
+        if (ev.status === "left" || ev.status === "kicked") {
+          this.emit({ type: "chat_left", account, chat: ev.roomKey, reason: ev.status === "kicked" ? `${ev.by.name || "Someone"} removed the bot from ${ev.chatTitle}.` : `The bot left ${ev.chatTitle}.` })
+        }
+        this.saveChats(account)
+        return
       case "business_connection":
-        // The room picker reads these through listChats; persist so a restart keeps them.
+        if (!ev.enabled) {
+          // The owner disconnected the bot in Telegram Business: every chat of that connection is gone.
+          for (const c of this.bots.knownChats(account)) {
+            if (c.room.businessConnectionId === ev.connectionId) this.emit({ type: "chat_left", account, chat: c.roomKey, reason: "Telegram Business was disconnected from this bot." })
+          }
+        }
         this.saveChats(account)
         return
     }
@@ -278,11 +293,11 @@ export class TelegramConnector implements Connector {
     const acc = this.accounts.get(account)
     if (!acc) return
     try {
-      mkdirSync(acc.data_dir, { recursive: true, mode: 0o700 })
+      pfiles.mkdirPrivate(acc.data_dir)
       const f = this.chatsFile(acc)
       // Only what the room picker shows: ids, titles, kind, membership, last activity. Never message content.
       const chats = this.bots.knownChats(account).map(({ roomKey, room, title, chatType, botStatus, lastSeen, businessOwnerId }) => ({ roomKey, room, title, chatType, botStatus, lastSeen, ...(businessOwnerId ? { businessOwnerId } : {}) }))
-      writeFileSync(`${f}.tmp`, JSON.stringify(chats), { mode: 0o600 })
+      pfiles.writePrivate(`${f}.tmp`, JSON.stringify(chats))
       renameSync(`${f}.tmp`, f)
     } catch { /* best effort; the picker refills as messages arrive */ }
   }

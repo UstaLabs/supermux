@@ -923,7 +923,9 @@ export class ChannelsCore {
     if (!svc.available) return fail("unsupported", `${SERVICE_NAME[body.service]} ${svc.why_not}`)
     const id = newId("a")
     const secrets = body.secrets ?? {}
-    for (const [k, v] of Object.entries(secrets)) if (typeof v === "string" && v) await this.ports.secrets.put(SECRET_PREFIX(id, k), v)
+    try {
+      for (const [k, v] of Object.entries(secrets)) if (typeof v === "string" && v) await this.ports.secrets.put(SECRET_PREFIX(id, k), v)
+    } catch (err) { return fail("service_error", `could not store the account's secrets: ${(err as Error)?.message ?? err}`) }
     const a = this.store.createAccount({
       id, service: body.service, how: body.how, label: body.label.trim(), address_masked: "", status: "connecting", status_detail: null,
       own_identity: body.how === "linked_number" ? (body.own_identity ?? true) : body.how === "loopback" ? (body.own_identity ?? false) : false, read_receipts: false, sign_replies: true,
@@ -939,16 +941,22 @@ export class ChannelsCore {
     const a = this.store.account(id); if (!a) return fail("not_found", "no such account")
     if (patch.secrets) {
       const keys = new Set((a.config.secret_keys as string[] | undefined) ?? [])
-      for (const [k, v] of Object.entries(patch.secrets)) if (typeof v === "string" && v) { await this.ports.secrets.put(SECRET_PREFIX(id, k), v); keys.add(k) }
+      try {
+        for (const [k, v] of Object.entries(patch.secrets)) if (typeof v === "string" && v) { await this.ports.secrets.put(SECRET_PREFIX(id, k), v); keys.add(k) }
+      } catch (err) { return fail("service_error", `could not store the account's secrets: ${(err as Error)?.message ?? err}`) }
       this.store.updateAccount(id, { config: { ...a.config, secret_keys: [...keys] } }, by)
     }
     this.store.updateAccount(id, {
       ...(typeof patch.label === "string" && patch.label.trim() ? { label: patch.label.trim() } : {}),
       ...(typeof patch.read_receipts === "boolean" ? { read_receipts: patch.read_receipts } : {}),
       ...(typeof patch.sign_replies === "boolean" ? { sign_replies: patch.sign_replies } : {}),
+      ...(patch.scope === "private" || patch.scope === "team" ? { scope: patch.scope } : {}),
       // Only a linked number can be the owner's own identity; a bot, a business number or a mailbox alias never is.
       ...(typeof patch.own_identity === "boolean" && (a.how === "linked_number" || a.how === "loopback") ? { own_identity: patch.own_identity } : {}),
     }, by)
+    if ((patch.scope === "private" || patch.scope === "team") && patch.scope !== a.scope) {
+      for (const r of this.store.rooms({ account: id })) { this.store.updateRoom(r.id, { scope: patch.scope }, by); this.broadcastRoom(r.id) }
+    }
     const c = this.connectors.get(a.service)
     if (patch.disabled === true && a.status !== "disabled") {
       this.store.updateAccount(id, { status: "disabled", status_detail: null }, by)

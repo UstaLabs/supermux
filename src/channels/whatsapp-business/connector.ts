@@ -18,7 +18,8 @@
  * The connector knows nothing about Agents or rooms. It never reports success for work it did not do.
  */
 import { randomBytes } from "crypto"
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from "fs"
+import { readFileSync, renameSync } from "fs"
+import { files as pfiles } from "@supermux/platform"
 import { join } from "path"
 import type {
   Connector, ConnectorAccount, ConnectorCapabilities, ConnectorEvent, ConnectorResult, ConnectorSend, InboundRoomMessage,
@@ -62,23 +63,12 @@ export const CAPABILITIES: ConnectorCapabilities = {
   read_receipts: true,
   send_rate: null,
   instant: true,
+  paid: true,
+  templates: true,
 }
 
-/** Template send, until the contract carries it on ConnectorSend (asked of Core). */
-export interface TemplateRequest { name: string; language: string; params?: string[] }
-
-/** A delivery update for one of our sends (Meta reports failures asynchronously). */
-export interface DeliveryEvent {
-  type: "delivery"
-  account: string
-  chat: string
-  ext_id: string
-  state: "sent" | "delivered" | "read" | "failed"
-  at: string
-  error?: { code: "window_closed" | "rate_limited" | "service_error" | "logged_out" | "not_found"; message: string }
-}
-
-export type WabConnectorEvent = ConnectorEvent | DeliveryEvent
+/** A delivery update for one of our sends (contract v2; Meta reports failures asynchronously). */
+export type DeliveryEvent = Extract<ConnectorEvent, { type: "delivery" }>
 
 interface Served {
   acc: ConnectorAccount
@@ -133,7 +123,7 @@ export class WhatsAppBusinessConnector implements Connector {
   /** Narrows a registry entry to this connector (main.ts wires the webhook and public origin with it). */
   static is(c: unknown): c is WhatsAppBusinessConnector { return c instanceof WhatsAppBusinessConnector }
   private readonly accounts = new Map<string, Served>()
-  private readonly handlers: Array<(ev: WabConnectorEvent) => void> = []
+  private readonly handlers: Array<(ev: ConnectorEvent) => void> = []
   private readonly now: () => number
 
   constructor(private opts: WhatsAppBusinessConnectorOpts = {}) {
@@ -148,10 +138,9 @@ export class WhatsAppBusinessConnector implements Connector {
   async start(): Promise<void> {}
   async stop(): Promise<void> { for (const id of [...this.accounts.keys()]) await this.closeAccount(id) }
 
-  /** `delivery` events are emitted too; the contract adds them (asked of Core), until then handlers may ignore them. */
-  on(_event: "event", handler: (ev: ConnectorEvent) => void): void { this.handlers.push(handler as (ev: WabConnectorEvent) => void) }
+  on(_event: "event", handler: (ev: ConnectorEvent) => void): void { this.handlers.push(handler) }
 
-  private emit(ev: WabConnectorEvent): void {
+  private emit(ev: ConnectorEvent): void {
     for (const h of this.handlers) {
       try { h(ev) } catch (err: any) { log.error("handler_threw", { err: err?.message ?? String(err) }) }
     }
@@ -169,7 +158,7 @@ export class WhatsAppBusinessConnector implements Connector {
       this.emit({ type: "status", account: acc.id, status: "error", detail: `Missing ${missing.join(", ")}` })
       return
     }
-    mkdirSync(acc.data_dir, { recursive: true, mode: 0o700 })
+    pfiles.mkdirPrivate(acc.data_dir)
     const state = this.loadState(acc.data_dir)
     // Meta's verify token only proves the subscription is ours; one per account, made here unless the owner gave one.
     const verifyToken = acc.secrets.verify_token || state.verifyToken || randomBytes(18).toString("base64url")
@@ -240,7 +229,8 @@ export class WhatsAppBusinessConnector implements Connector {
     const s = this.accounts.get(account)
     if (!s) return undefined
     const origin = this.opts.publicOrigin?.()
-    return { callback_url: origin ? channelsHookUrl(origin, this.service, account) : undefined, verify_token: s.verifyToken, fields: ["messages"] }
+    const callback = s.acc.webhook_url ?? (origin ? channelsHookUrl(origin, this.service, account) : undefined)
+    return { callback_url: callback, verify_token: s.verifyToken, fields: ["messages"] }
   }
 
   /** The window for one customer, for the composer ("closes in 3 h") and the room's `window`. */
@@ -251,7 +241,7 @@ export class WhatsAppBusinessConnector implements Connector {
 
   // ── outbound ────────────────────────────────────────────────────────────
 
-  async send(req: ConnectorSend & { template?: TemplateRequest }): Promise<ConnectorResult<{ ext_id: string; at: string }>> {
+  async send(req: ConnectorSend): Promise<ConnectorResult<{ ext_id: string; at: string }>> {
     const s = this.accounts.get(req.account)
     if (!s) return { ok: false, code: "logged_out", message: "this WhatsApp Business account is not connected" }
     const to = req.chat
@@ -353,11 +343,11 @@ export class WhatsAppBusinessConnector implements Connector {
     try {
       const { bytes, mime } = await s.client.downloadMedia(ref)
       const dir = join(s.acc.data_dir, "media")
-      mkdirSync(dir, { recursive: true, mode: 0o700 })
+      pfiles.mkdirPrivate(dir)
       const ext = extFromMime(mime?.split(";")[0]?.trim())
       const name = `${ref.replace(/[^A-Za-z0-9_-]/g, "_")}.${ext}`
       const path = join(dir, name)
-      writeFileSync(path, bytes, { mode: 0o600 })
+      pfiles.writePrivate(path, bytes)
       return { ok: true, value: { path, mime, name } }
     } catch (err) {
       // Webhook media ids live 7 days; after that Meta answers 404/400.
@@ -496,7 +486,7 @@ export class WhatsAppBusinessConnector implements Connector {
     const tmp = `${p}.${process.pid}.tmp`
     try {
       const keep = [...s.sent].slice(-1000)
-      writeFileSync(tmp, JSON.stringify({ windows: s.windows.snapshot(), names: s.names, sent: keep, selfNumber: s.selfNumber, verifyToken: s.verifyToken }), { mode: 0o600 })
+      pfiles.writePrivate(tmp, JSON.stringify({ windows: s.windows.snapshot(), names: s.names, sent: keep, selfNumber: s.selfNumber, verifyToken: s.verifyToken }))
       renameSync(tmp, p)
     } catch (err: any) {
       log.error("state_save_failed", { account: s.acc.id, err: err?.message ?? String(err) })

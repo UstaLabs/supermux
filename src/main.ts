@@ -2585,7 +2585,7 @@ const channelsCore = new ChannelsCore(db, {
   ownerName: () => "the owner",
   log: { info: (ev, f) => log.info(ev, f), error: (ev, f) => log.error(ev, f) },
 })
-for (const c of builtinConnectors({ env: process.env, dataDir: CHANNELS_DIR, log: { info: (ev, f) => log.info(ev, f), error: (ev, f) => log.error(ev, f) } })) channelsCore.register(c)
+for (const c of builtinConnectors({ env: process.env, dataDir: CHANNELS_DIR, log: { info: (ev, f) => log.info(ev, f), error: (ev, f) => log.error(ev, f) }, telegramRemoteControlToken: () => TG_TOKEN })) channelsCore.register(c)
 // #185: WhatsApp Business shows Meta a callback URL on this broker's public origin (the relay URL can change).
 { const wab = channelsCore.connector("whatsapp_business"); if (WhatsAppBusinessConnector.is(wab)) wab.setPublicOrigin(() => exposedProxyLinksBaseUrl()) }
 

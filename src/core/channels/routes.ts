@@ -21,6 +21,12 @@ async function body(req: Request): Promise<Record<string, any>> {
 }
 
 export async function channelsRoute(core: ChannelsCore | undefined, req: Request, path: string, method: string, by: Actor): Promise<Response | null> {
+  try { return await route(core, req, path, method, by) } catch (err) {
+    return json({ error: (err as Error)?.message ?? String(err), code: "service_error" }, 500)
+  }
+}
+
+async function route(core: ChannelsCore | undefined, req: Request, path: string, method: string, by: Actor): Promise<Response | null> {
   if (path !== "/channels" && !path.startsWith("/channels/")) return null
   if (!core) return json({ error: "Channels isn't running on this broker" }, 503)
   const url = new URL(req.url)

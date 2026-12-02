@@ -131,7 +131,7 @@ export class TgApi {
   }
 
   async downloadFile(file_path: string): Promise<Buffer> {
-    if (file_path.startsWith("/") || file_path.split("/").includes("..")) throw new Error(`invalid file_path from telegram: ${JSON.stringify(file_path)}`)
+    if (file_path.startsWith("/") || file_path.split("/").includes("..")) throw new Error(`invalid file_path from telegram: ${JSON.stringify(file_path)}`) // platform-ok: url
     const res = await this.fetchImpl(`${this.apiRoot}/file/bot${this.token}/${file_path}`)
     if (!res.ok) throw new TgApiError("downloadFile", res.status, res.statusText || "file fetch failed")
     return Buffer.from(await res.arrayBuffer())

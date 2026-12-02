@@ -14,6 +14,7 @@ import { join, resolve as resolvePath } from "path"
 import { IS_COMPILED } from "../../shared/build-info"
 import { materializeAsset } from "../../core/runtime-assets"
 import { SIDECAR_PROTOCOL_VERSION } from "../../core/channels/sidecar-protocol"
+import { host } from "@supermux/platform"
 
 // The ONLY importer of these two files (bun dedupes modules by specifier and ignores import attributes).
 import sidecarEmbedded from "./embedded/supermux-wa" with { type: "file" }
@@ -35,7 +36,7 @@ export type SidecarBinary =
   | { ok: true; path: string; manifest: SidecarManifest | null }
   | { ok: false; reason: string }
 
-const EXE = process.platform === "win32" ? ".exe" : ""
+const EXE = host.windows() ? ".exe" : ""
 const REPO_ROOT = resolvePath(import.meta.dirname, "..", "..", "..")
 
 export function sha256File(path: string): string {

@@ -7,7 +7,7 @@
 //
 // It never touches the frozen remote-control channel (../telegram). A token whose bot the remote control polls is
 // refused, because two getUpdates pollers on one bot make Telegram answer 409 to both.
-import { mkdirSync, writeFileSync } from "fs"
+import { files as pfiles } from "@supermux/platform"
 import { extname, join } from "path"
 import { randomBytes } from "crypto"
 import { TgApi, TgApiError, TG_CAPTION_LIMIT, TG_TEXT_LIMIT, redact, type TgBotInfo, type TgInputFile, type TgUpdate } from "./api"
@@ -361,10 +361,10 @@ export class TelegramBots {
       const meta = await acc.api.getFile(ref)
       if (!meta.file_path) throw new TgConnectorError("not_found", "Telegram has no file for this attachment (bots can fetch files up to 20 MB).")
       const bytes = await acc.api.downloadFile(meta.file_path)
-      mkdirSync(dir, { recursive: true, mode: 0o700 })
+      pfiles.mkdirPrivate(dir)
       const ext = extname(hint.name ?? meta.file_path) || ""
       const path = join(dir, `${Date.now()}-${randomBytes(6).toString("hex")}${ext}`)
-      writeFileSync(path, bytes, { mode: 0o600 })
+      pfiles.writePrivate(path, bytes)
       return { path, size: bytes.length }
     } catch (err) {
       throw this.mapError(err, acc.cfg.token, "download")
