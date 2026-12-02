@@ -6,7 +6,8 @@
 //   - native mentions from entities, replies from reply_to_message (normalize.ts);
 //   - poller state → account `status` events; a revoked token → logged_out;
 //   - a token whose bot the frozen remote control polls is refused at login and at open.
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from "fs"
+import { readFileSync, renameSync } from "fs"
+import { files as pfiles } from "@supermux/platform"
 import { join } from "path"
 import type {
   Connector, ConnectorAccount, ConnectorCapabilities, ConnectorErrorCode, ConnectorEvent, ConnectorResult, ConnectorSend,
@@ -114,7 +115,7 @@ export class TelegramConnector implements Connector {
     this.accounts.delete(account)
     this.lastStatus.delete(account)
     if (opts.forget && acc) {
-      try { writeFileSync(join(acc.data_dir, "chats.json"), "[]", { mode: 0o600 }) } catch { /* the broker deletes the dir */ }
+      try { pfiles.writePrivate(join(acc.data_dir, "chats.json"), "[]") } catch { /* the broker deletes the dir */ }
     }
   }
 
@@ -278,11 +279,11 @@ export class TelegramConnector implements Connector {
     const acc = this.accounts.get(account)
     if (!acc) return
     try {
-      mkdirSync(acc.data_dir, { recursive: true, mode: 0o700 })
+      pfiles.mkdirPrivate(acc.data_dir)
       const f = this.chatsFile(acc)
       // Only what the room picker shows: ids, titles, kind, membership, last activity. Never message content.
       const chats = this.bots.knownChats(account).map(({ roomKey, room, title, chatType, botStatus, lastSeen, businessOwnerId }) => ({ roomKey, room, title, chatType, botStatus, lastSeen, ...(businessOwnerId ? { businessOwnerId } : {}) }))
-      writeFileSync(`${f}.tmp`, JSON.stringify(chats), { mode: 0o600 })
+      pfiles.writePrivate(`${f}.tmp`, JSON.stringify(chats))
       renameSync(`${f}.tmp`, f)
     } catch { /* best effort; the picker refills as messages arrive */ }
   }
