@@ -374,3 +374,29 @@ test("account scope: Only me / Team, and its rooms follow", async () => {
   expect(r.ok && r.value.scope).toBe("team")
   expect(t.core.store.room(room.id)!.scope).toBe("team")
 })
+
+test("email: an Agent's send goes From its plus-alias; the owner's doesn't", async () => {
+  const t = setup()
+  const { account, room } = await withRoom(t, { may: "send" })
+  t.core.store.updateAccount(account, { service: "email" as any, config: { address: "ahmet@example.com" } }, OWNER)
+  ;(t.core as any).connectors.set("email", t.lb)
+  const seen: any[] = []
+  const orig = t.lb.send.bind(t.lb); t.lb.send = async (req) => { seen.push(req); return orig(req) }
+  expect((await t.core.agentOp("s-miso", "room_send", { room: "ev", text: "hi" })).ok).toBe(true)
+  await t.core.ownerSend(room.id, { text: "me" }, OWNER)
+  expect(seen[0].from_alias).toBe("ahmet+miso@example.com")
+  expect(seen[0].agent).toEqual({ id: "s-miso", name: "Miso" })
+  expect(seen[1].from_alias).toBeUndefined()
+})
+
+test("email: only the room Agent's own alias wakes it, and the subject shows in the wake turn", async () => {
+  const t = setup()
+  const { account } = await withRoom(t)
+  t.core.store.updateAccount(account, { service: "email" as any, config: { address: "ahmet@example.com" } }, OWNER)
+  ;(t.core as any).connectors.set("email", t.lb)
+  t.lb.inject(account, "g1", { text: "for nova", subject: "Invoice", sender: { ref: "x@y", name: "X", is_self: false }, mentions: [{ ref: "ahmet+nova@example.com", is_self: true }] })
+  t.lb.inject(account, "g1", { text: "for miso", subject: "Invoice", sender: { ref: "x@y", name: "X", is_self: false }, mentions: [{ ref: "Ahmet+Miso@example.com", is_self: true }] })
+  await t.core.idle()
+  expect(t.wakes).toHaveLength(1)
+  expect(t.wakes[0]!.text).toContain("Subject: Invoice\nfor miso")
+})

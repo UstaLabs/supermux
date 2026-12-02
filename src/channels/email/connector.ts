@@ -457,7 +457,6 @@ function chatOf(ref: string): { ref: string; name: string; kind: "anyone" | "lab
 }
 
 export function toInbound(mail: ParsedEmail): Extract<ConnectorEvent, { type: "message" }>["message"] {
-  const subjectLine = mail.subject ? `Subject: ${mail.subject}\n\n` : ""
   return {
     ext_id: mail.messageId,
     at: mail.ts,
@@ -467,7 +466,8 @@ export function toInbound(mail: ParsedEmail): Extract<ConnectorEvent, { type: "m
       is_self: mail.fromSelf,
       ...(mail.automated ? { is_bot: true } : {}),
     },
-    text: subjectLine + mail.text,
+    // The subject travels in its own field; the core shows it in the wake turn and room read.
+    text: mail.text,
     // The Agent's plus-alias in To/Cc is the native mention on email (Core: is_self = true; a room has one Agent,
     // and an alias is that Agent's own address, never the owner's).
     mentions: mail.addressedTo.map((ref) => ({ ref, is_self: true })),

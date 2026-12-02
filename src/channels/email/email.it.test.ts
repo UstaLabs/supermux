@@ -228,7 +228,8 @@ run("email connector against a real IMAP/SMTP server", () => {
     expect(first.addressed_to).toEqual([alias])
     expect(first.mentions).toEqual([{ ref: alias, is_self: true }])
     expect(first.reply_to).toBeNull()
-    expect(first.text).toBe("Subject: Lunch on Thursday?\n\nCan we do lunch on Thursday?")
+    expect(first.text).toBe("Can we do lunch on Thursday?")
+    expect(first.subject).toBe("Lunch on Thursday?")
     expect(first.sender).toEqual({ ref: aliceAddr, name: "Alice", is_self: false })
     expect(first.files.length).toBe(1)
     const f = await connector.fetchFile("a_it", first.files[0]!.ref)
@@ -293,7 +294,7 @@ run("email connector against a real IMAP/SMTP server", () => {
     expect(m.addressed_to).toBeUndefined()
     expect(m.mentions).toEqual([])
     expect(m.thread).toBe(first.thread)
-    expect(m.text).toBe("Subject: Re: Lunch on Thursday?\n\n12:30 is perfect.")
+    expect(m.text).toBe("12:30 is perfect.")
 
     const res = await connector.send({ account: "a_it", chat: "INBOX", thread: first.thread!, text: "See you then.", from_alias: alias })
     if (!res.ok) throw new Error(res.message)

@@ -61,8 +61,8 @@ try {
   if (seed.exitCode !== 0 || !token) throw new Error(`seed failed: ${seed.stderr.toString()}`)
 
   // The Agent's CLI is a stub that answers nothing: this e2e is about the connector, not the wake.
+  // (No terminal-multiplexer stub: the broker starts without one.)
   writeFileSync(join(stub, "claude"), "#!/bin/sh\nexit 0\n"); chmodSync(join(stub, "claude"), 0o755)
-  writeFileSync(join(stub, "tmux"), "#!/bin/sh\ncase \"$1\" in -V) echo 'tmux 3.4';; esac\nexit 0\n"); chmodSync(join(stub, "tmux"), 0o755)
 
   const port = (() => { const l = Bun.listen({ hostname: "127.0.0.1", port: 0, socket: { data() {} } }); const p = l.port; l.stop(true); return p })()
   if (port === 9898) throw new Error("refusing the live broker port")
@@ -101,6 +101,10 @@ try {
   step("account connected after Graph checked the token", a1?.status === "connected", a1)
   step("masked number, never the full one", typeof a1?.address_masked === "string" && !a1.address_masked.includes("0783"), a1?.address_masked)
   step("Graph saw the phone-number lookup with our bearer", fake.requests.some((r) => r.method === "GET" && r.path.startsWith(`/v27.0/${PN}?`) && r.auth === `Bearer ${TOKEN}`))
+
+  // 1b. What Settings shows for Meta: the callback URL on the public origin and the verify token.
+  const setup = await api("GET", `/channels/accounts/${acc}/setup`)
+  step("setup gives the callback URL and verify token to paste into Meta", setup.json?.setup?.callback_url === `${url}/channels/hooks/whatsapp_business/${acc}` && setup.json?.setup?.verify_token === VERIFY && setup.json?.setup?.fields?.[0] === "messages", setup)
 
   // 2. Meta's handshake, through the broker's public route (no device auth).
   const hook = `${url}/channels/hooks/whatsapp_business/${acc}`

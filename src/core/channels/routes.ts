@@ -30,7 +30,7 @@ async function route(core: ChannelsCore | undefined, req: Request, path: string,
   if (path !== "/channels" && !path.startsWith("/channels/")) return null
   if (!core) return json({ error: "Channels isn't running on this broker" }, 503)
   const url = new URL(req.url)
-  const seg = path.split("/").filter(Boolean).slice(1) // after "channels"
+  const seg = path.split("/").filter(Boolean).slice(1) // platform-ok: url (the request path, after "/channels")
   const [a, id, b] = seg
 
   if (seg.length === 0 && method === "GET") return json(core.snapshot())
@@ -48,6 +48,7 @@ async function route(core: ChannelsCore | undefined, req: Request, path: string,
     }
     if (id && b === "chats" && method === "GET") return reply(await core.chats(id), (chats) => ({ chats }))
     if (id && b === "templates" && method === "GET") return reply(await core.templates(id))
+    if (id && b === "setup" && method === "GET") return reply(await core.setupInfo(id))
   }
 
   if (a === "rooms") {

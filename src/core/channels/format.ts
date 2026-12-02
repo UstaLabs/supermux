@@ -27,7 +27,8 @@ export function wakeText(room: WakeRoomInfo, woke: RoomMessage[], before: RoomMe
   const lines = woke.map((m) => {
     const via = m.wakes ? VIA_TEXT[m.wakes.via] : ""
     const files = m.files.length ? ` [${m.files.map((f) => `${f.kind} ${f.file_id}`).join(", ")}]` : ""
-    return `${m.from.owner ? "You (the owner)" : m.from.name} (${hhmm(m.at)}, ${m.id}${via ? `, ${via}` : ""}): ${m.text}${files}`
+    const subj = m.subject ? `Subject: ${m.subject}\n` : ""
+    return `${m.from.owner ? "You (the owner)" : m.from.name} (${hhmm(m.at)}, ${m.id}${via ? `, ${via}` : ""}): ${subj}${m.text}${files}`
   })
   const ctx = before.length ? `Before it: ${before.slice(-5).map((m) => `${m.from.name} (${hhmm(m.at)}): ${oneLine(m.text, 80)}`).join(" · ")}` : ""
   const last = woke[woke.length - 1]!
@@ -90,7 +91,7 @@ export function roomReadHuman(header: string, msgs: RoomMessage[], older: string
     const d = new Date(m.at).toDateString()
     if (d !== day) { day = d; out.push(`— ${d === new Date().toDateString() ? "Today" : d} —`) }
     const who = m.from.agent ? "you" : m.from.owner ? (m.from.name === "the owner" ? "owner" : `${m.from.name} (owner)`) : m.from.name
-    const text = m.deleted ? "This message was deleted" : m.text
+    const text = m.deleted ? "This message was deleted" : m.subject ? `[${m.subject}] ${m.text}` : m.text
     const extra = [m.draft_id && m.state === "draft" ? m.draft_id : "", m.edited ? "edited" : "", m.reply_to ? `↩ ${m.reply_to}` : "",
       ...m.files.map((f) => `${f.kind} ${f.file_id}`)].filter(Boolean).join(" · ")
     out.push(`${hhmm(m.at)}  ${who}  ${oneLine(text, 400)}  ${m.id}${extra ? ` · ${extra}` : ""} · ${STATE_TEXT[m.state]}`)

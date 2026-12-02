@@ -2,12 +2,13 @@
 // the broker-owned summary schedule. Connectors report; this decides. Ports keep it free of main.ts so it is tested
 // on Loopback with fakes, and the broker wires the real wake chain, push, files and secrets.
 
-import { join } from "node:path"
+import { basename, join } from "node:path"
 import { statSync } from "node:fs"
 import type { ChannelsFrame, ChannelsSnapshot, CreateAccountBody, CreateRoomBody, AccountPatch, MessagesResponse, OwnerSendBody, RoomCard, RoomCounts, RoomPatch, ServiceInfo } from "./api"
 import type { Connector, ConnectorAccount, ConnectorCapabilities, ConnectorErrorCode, ConnectorEvent, InboundRoomMessage } from "./connector"
 import { draftResultText, LOOKS_TEXT, MAY_TEXT, roomLsHuman, roomReadHuman, SERVICE_NAME, summaryText, wakeText, type RoomLsRow, type WakeRoomInfo } from "./format"
 import { checkChangeWindow, decideSend, decideWake, defaultTriggerWord, isValidTime, makeHandle, nextSummaryAt, SendRateLimiter } from "./rules"
+import { plusAlias } from "../../channels/email/address"
 import { ChannelsStore, newId, senderRef, type AccountRow, type MessageRow, type RequestRow, type RoomRow } from "./store"
 import {
   CONTEXT_BUFFER, DEFAULT_RETENTION_DAYS, DRAFT_TTL_MS, OWNER_USER, REQUEST_CODE_TTL_MS, defaultRoomRules,
@@ -331,6 +332,11 @@ export class ChannelsCore {
       replyRow = this.store.messageByExt(room.id, msg.reply_to.ext_id)
       replyTo = replyRow ? (replyRow.from.agent ? "agent" : replyRow.from.owner ? "owner" : "other") : msg.reply_to.sender_is_self ? "unknown_self" : "other"
     }
+    // Email: only the room Agent's own plus-alias is a mention of it (a mailbox may hold several Agents' aliases).
+    if (a.service === "email" && agent) {
+      const mine = emailAlias(String(a.config.address ?? ""), agent.name).from_alias?.toLowerCase()
+      msg = { ...msg, mentions: msg.mentions.map((m) => (m.is_self && mine && m.ref.toLowerCase() !== mine ? { ...m, is_self: false } : m)) }
+    }
     const decision = decideWake({ room, account: a, agentName: agent?.name ?? "Agent", msg, senderRef: sref, fromOwner, replyTo })
     const files: RoomFile[] = []
     for (const f of msg.files) files.push(await this.fetchInboundFile(a, f))
@@ -561,6 +567,7 @@ export class ChannelsCore {
         ...(op.reply_to?.subject ? { subject: /^re:/i.test(op.reply_to.subject) ? op.reply_to.subject : `Re: ${op.reply_to.subject}` } : {}),
         ...(files.length ? { files } : {}),
         ...(agentInfo ? { agent: agentInfo } : {}),
+        ...(agentInfo && a.service === "email" ? emailAlias(String(a.config.address ?? ""), agentInfo.name) : {}),
         ...(op.template ? { template: op.template } : {}),
       })
         .catch((err) => ({ ok: false as const, code: "service_error" as const, message: String(err?.message ?? err) }))
@@ -835,7 +842,7 @@ export class ChannelsCore {
     const ids: string[] = []
     for (const p of args.paths.map(String)) {
       try { statSync(p) } catch { return fail("not_found", `no file ${p}`) }
-      ids.push(await this.ports.files.put(p, { name: p.split(/[\\/]/).pop() }))
+      ids.push(await this.ports.files.put(p, { name: basename(p) }))
     }
     const { paths: _p, ...rest } = args
     return { ok: true, value: { ...rest, files: [...(Array.isArray(args.files) ? args.files.map(String) : []), ...ids] } }
@@ -1009,6 +1016,12 @@ export class ChannelsCore {
     if (!c?.templates) return fail("unsupported", `${SERVICE_NAME[a.service]} has no templates`)
     const r = await c.templates(id)
     return r.ok ? { ok: true, value: { templates: r.value } } : { ok: false, code: r.code, error: r.message }
+  }
+
+  async setupInfo(id: string): Promise<OpResult<{ setup: object | null }>> {
+    const a = this.store.account(id); if (!a) return fail("not_found", "no such account")
+    const c = this.connectors.get(a.service)
+    return { ok: true, value: { setup: c?.setupInfo ? (await c.setupInfo(id)) ?? null : null } }
   }
 
   /** The public webhook of an account (no device auth; the connector verifies the service's signature). */
@@ -1255,4 +1268,9 @@ export async function handleRoomOp(core: ChannelsCore, sessionId: string | null,
   const r = sessionId === null ? await core.ownerOp(name, a, owner) : await core.agentOp(sessionId, name, a)
   if (r.ok) return { ok: true, value: r.value }
   return { ok: false, error: r.error, code: r.code, ...(r.hint ? { hint: r.hint } : {}), ...(r.retry_after_sec ? { value: { retry_after_sec: r.retry_after_sec } } : {}) }
+}
+
+/** Email: an Agent's mail goes out From its plus-alias (you+miso@…), so replies come back as its mention. */
+function emailAlias(address: string, agentName: string): { from_alias?: string } {
+  try { return address ? { from_alias: plusAlias(address, agentName) } : {} } catch { return {} }
 }

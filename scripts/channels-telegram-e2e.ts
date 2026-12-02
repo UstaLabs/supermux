@@ -53,8 +53,7 @@ new Registry(db).register({ id: AGENT_ID, name: "Miso", agent: "claude", workdir
 db.close()
 const { token: DEVICE } = new DeviceStore(join(STATE, "devices.json")).mint("e2e")
 writeFileSync(join(BIN, "claude"), `#!/bin/sh\nMODE=echo EXPECT_DEFAULT_DENY=0 exec bun "${REPO}/packages/supermux-core/tests/fixtures/claude-agent.mjs" "$@"\n`)
-writeFileSync(join(BIN, "tmux"), `#!/bin/sh\ncase "$1" in -V) echo "tmux 3.4";; esac\nexit 0\n`)
-chmodSync(join(BIN, "claude"), 0o755); chmodSync(join(BIN, "tmux"), 0o755)
+chmodSync(join(BIN, "claude"), 0o755)
 
 // ── fake Bot API + broker ───────────────────────────────────────────────────
 const fake = new FakeBotApi()

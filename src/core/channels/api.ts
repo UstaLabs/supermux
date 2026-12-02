@@ -123,6 +123,9 @@ export interface OwnerSendBody {
   template?: { name: string; language: string; params?: string[] }
 }
 
+/** GET /channels/accounts/:id/setup → { setup } (what to paste into the service's console, e.g. Meta's callback URL +
+ * verify token; null when the service needs none). */
+
 /** GET /channels/accounts/:id/templates → { templates } (WhatsApp Business; 422 unsupported elsewhere). */
 export interface TemplatesResponse { templates: Array<{ name: string; language: string; category?: string; params: number }> }
 
