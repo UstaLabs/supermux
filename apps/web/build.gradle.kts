@@ -360,7 +360,11 @@ val distDir = layout.buildDirectory.dir("dist/wasmJs/productionExecutable")
 // Settings' Agent picker for a request no Agent has (AgentPickSheet, the request:<id> place) and the push "open" route
 // (pushOpenPlace + the web tab's navigate hook). Waste check: all of it runs on the web (the web picks Agents and takes
 // notification taps); no native-only code reaches the bundle.
-val maxGzipBytes = 9459L * 1024
+// 2026-12-03 (#190 Notification Sync): +2 KiB, measured 9459.x KiB on run 47125103603 (mux/notification-sync-190):
+// an open tab closes notifications seen on another device and the ones its chats were read past (NotificationSyncEffect,
+// WebPushRegistrar.clearKeys/reconcile with one getNotifications() pass in JS, the notifications_cleared frame). Waste
+// check: all of it runs on the web; nothing native-only reaches the bundle. Measured + 1 from the rounded-up figure.
+val maxGzipBytes = 9461L * 1024
 
 // THE NATIVE EDITOR'S SYNTAX MODULE IS OUTSIDE THAT CEILING, with a ceiling of its own (M5).
 // `supermux-syntax.wasm` is 7.45 MB raw / 2.69 MB gzipped (editor-syntax/native/README.md): counted
