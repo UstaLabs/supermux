@@ -284,8 +284,12 @@ final class PushManager: NSObject {
         switch Self.route(plaintext) {
         case .widget(let applet, let hostId):
             // #165: an applet's widget changed: fetch it now so WidgetKit redraws without waiting for its own reload.
-            guard let host = hostId ?? AppletSnapshot.active()?.hostId else { return .noData }
-            return await WidgetHostAccess.refresh(host: host, applet: applet) ? .newData : .failed
+            let hosts = AppletSnapshot.hosts().map { (id: $0.hostId, applets: $0.applets.map(\.name)) }
+            let targets = Self.widgetTargets(applet: applet, hostId: hostId, hosts: hosts, active: AppletSnapshot.active()?.hostId)
+            if targets.isEmpty { return .noData }
+            var any = false
+            for host in targets where await WidgetHostAccess.refresh(host: host, applet: applet) { any = true }
+            return any ? .newData : .failed
         case .clear(let keys):
             // #190: seen on another device. Best-effort: iOS rations these and never wakes a force-quit app; the open
             // app's frame and its foreground reconcile are what always work.
@@ -333,6 +337,16 @@ final class PushManager: NSObject {
         /// #190: `{clear: [keys], hostId?, ts}` (ClearPayload): these were seen on another device.
         case clear(keys: [String])
         case none
+    }
+
+    /// Which of this phone's hosts to refresh for a "widget changed". The broker names ITSELF in `hostId` (its host
+    /// identity), while the app keys each paired host by its own record id, so that id only matches when they happen
+    /// to agree. Otherwise every paired host whose snapshot has an applet of that name is refreshed, the active one
+    /// first (a host that isn't the sender just answers with the same widget).
+    static func widgetTargets(applet: String, hostId: String?, hosts: [(id: String, applets: [String])], active: String?) -> [String] {
+        if let hostId, hosts.contains(where: { $0.id == hostId }) { return [hostId] }
+        let having = hosts.filter { $0.applets.contains(applet) }.map(\.id)
+        return having.filter { $0 == active } + having.filter { $0 != active }
     }
 
     /// Routes an opened background push by its JSON (pure, so it is tested without APNs).

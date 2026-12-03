@@ -26,4 +26,14 @@ final class BackgroundPushTests: XCTestCase {
         // A blob sealed for ANOTHER key: no plaintext, no crash.
         XCTAssertNil(PushManager.openBackground(["data": blob]))
     }
+
+    func testAWidgetPushRefreshesThePairedHostsThatHaveTheApplet() {
+        let hosts: [(id: String, applets: [String])] = [(id: "REC-1", applets: ["calendar", "issues"]), (id: "REC-2", applets: ["issues"])]
+        // The broker sends its own host identity, which the phone doesn't key by: every host with the applet, active first.
+        XCTAssertEqual(PushManager.widgetTargets(applet: "issues", hostId: "zfl7xyrau", hosts: hosts, active: "REC-2"), ["REC-2", "REC-1"])
+        XCTAssertEqual(PushManager.widgetTargets(applet: "calendar", hostId: nil, hosts: hosts, active: "REC-2"), ["REC-1"])
+        // An id the phone does know is used as it is.
+        XCTAssertEqual(PushManager.widgetTargets(applet: "issues", hostId: "REC-1", hosts: hosts, active: "REC-2"), ["REC-1"])
+        XCTAssertEqual(PushManager.widgetTargets(applet: "nope", hostId: nil, hosts: hosts, active: nil), [])
+    }
 }
