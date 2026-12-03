@@ -14,12 +14,17 @@ import SwiftUI
 
 struct W3When {
     var minW, maxW, minH, maxH: Double?
+    /// Section 9: the node exists while `from ≤ now < until`.
+    var from, until: Date?
 
-    func ok(_ w: CGFloat, _ h: CGFloat) -> Bool {
+    /// [now] is the moment drawn: a widget's timeline entry date, never the wall clock while laying out.
+    func ok(_ w: CGFloat, _ h: CGFloat, at now: Date) -> Bool {
         if let v = minW, Double(w) < v { return false }
         if let v = maxW, Double(w) > v { return false }
         if let v = minH, Double(h) < v { return false }
         if let v = maxH, Double(h) > v { return false }
+        if let v = from, now < v { return false }
+        if let v = until, now >= v { return false }
         return true
     }
 }
@@ -218,6 +223,17 @@ struct W3Doc {
     var lockCircular: W3Node?
     var lockRectangular: W3Node?
     var lockInline: String?
+    /// Section 9: every `from`/`until` in the document, sorted (the broker keeps at most 48).
+    var changes: [Date] = []
+
+    /// Section 9, iPhone: the timeline's entry dates. One for [now], then one for each change after it within the
+    /// next 24 hours, in order (at most 48). WidgetKit switches at exactly those times, with no reload.
+    static func entryDates(changes: [Date], now: Date) -> [Date] {
+        let end = now.addingTimeInterval(24 * 3600)
+        return [now] + Array(Set(changes.filter { $0 > now && $0 <= end }).sorted().prefix(48))
+    }
+
+    func entryDates(now: Date) -> [Date] { W3Doc.entryDates(changes: changes, now: now) }
 
     /// The layout of a size class; the broker fills all six, the chain is only for a doc from an older broker.
     func layout(_ cls: String) -> W3Node? {
@@ -250,7 +266,8 @@ struct W3Doc {
             layouts: layouts,
             lockCircular: lock?["circular"].flatMap(p.node),
             lockRectangular: lock?["rectangular"].flatMap(p.node),
-            lockInline: lock?["inline"]?.str ?? v["label"]?.str ?? v["title"]?.str
+            lockInline: lock?["inline"]?.str ?? v["label"]?.str ?? v["title"]?.str,
+            changes: (v["changes"]?.arr ?? []).compactMap { W3Parser.date($0.str) }.sorted()
         )
     }
 }
@@ -262,7 +279,7 @@ extension W3Node {
     /// later node in document order. A node that can't make the layout shorter (a row's or a stack's child that is
     /// not its tallest, an item of a one-line legend) is left out: it matches the reference's "hide the first one
     /// whose removal actually helps". Such nodes drop for width instead, inside their row (W3RowStack, the legend).
-    func dropOrder(w: CGFloat, h: CGFloat) -> [Int] {
+    func dropOrder(w: CGFloat, h: CGFloat, at now: Date) -> [Int] {
         var out: [(pri: Double, order: Int, id: Int)] = []
         var order = 0
         func add(_ pri: Double, _ id: Int, _ shadowed: Bool) {
@@ -270,7 +287,7 @@ extension W3Node {
             order += 1
         }
         func walk(_ n: W3Node, _ shadowed: Bool) {
-            if let wh = n.when, !wh.ok(w, h) { return }
+            if let wh = n.when, !wh.ok(w, h, at: now) { return }
             if let p = n.priority { add(p, n.id, shadowed) } else { order += 1 }
             switch n.kind {
             case .list:
@@ -280,7 +297,7 @@ extension W3Node {
                 for (i, id) in n.legendItemIds.enumerated() { add((n.priority ?? 2) - Double(i) * 0.01, id, shadowed || n.legend != "stack") }
             default: break
             }
-            let kids = n.children.filter { $0.when?.ok(w, h) ?? true }
+            let kids = n.children.filter { $0.when?.ok(w, h, at: now) ?? true }
             if n.kind == .row || n.kind == .stack {
                 let tallest = kids.map(\.estimatedHeight).max() ?? 0
                 for c in kids { walk(c, shadowed || c.estimatedHeight < tallest - 0.5) }
@@ -368,7 +385,8 @@ final class W3Parser {
         var n = W3Node(id: id(), kind: kind)
         n.priority = v["priority"]?.num
         if let w = v["when"], case .object = w {
-            n.when = W3When(minW: w["minW"]?.num, maxW: w["maxW"]?.num, minH: w["minH"]?.num, maxH: w["maxH"]?.num)
+            n.when = W3When(minW: w["minW"]?.num, maxW: w["maxW"]?.num, minH: w["minH"]?.num, maxH: w["maxH"]?.num,
+                           from: W3Parser.date(w["from"]?.str), until: W3Parser.date(w["until"]?.str))
         }
         n.tint = v["tint"]?.str == "accent"
         if let p = v["pad"] {

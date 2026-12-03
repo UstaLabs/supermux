@@ -37,6 +37,8 @@ struct W3Ctx {
     /// The content box (for `when`).
     var boxW: CGFloat
     var boxH: CGFloat
+    /// The moment drawn (for `when.from` / `when.until`): the timeline entry's date.
+    var now: Date
     /// The droppable ids hidden in this variant.
     var hidden: Set<Int> = []
     /// Inside a `tint: "accent"` subtree.
@@ -47,7 +49,7 @@ struct W3Ctx {
     var availW: CGFloat
 
     func paint(_ p: String?, _ role: W3Theme.Role = .fg) -> Color { theme.paint(p, accent: accent, role: role) }
-    func shows(_ n: W3Node) -> Bool { !hidden.contains(n.id) && (n.when?.ok(boxW, boxH) ?? true) }
+    func shows(_ n: W3Node) -> Bool { !hidden.contains(n.id) && (n.when?.ok(boxW, boxH, at: now) ?? true) }
     func with(_ f: (inout W3Ctx) -> Void) -> W3Ctx { var c = self; f(&c); return c }
 }
 
@@ -59,6 +61,17 @@ extension View {
 
 // MARK: - The widget
 
+private struct W3NowKey: EnvironmentKey { static let defaultValue: Date? = nil }
+
+extension EnvironmentValues {
+    /// Section 9: the moment a v3 widget is drawn for. A widget sets its timeline entry's date; nil (the app's own
+    /// previews) means the wall clock when the view is built.
+    var w3Now: Date? {
+        get { self[W3NowKey.self] }
+        set { self[W3NowKey.self] = newValue }
+    }
+}
+
 /// One v3 layout drawn into the space it is given, fitted by priority.
 @available(iOS 18.0, *)
 struct W3LayoutView: View {
@@ -69,13 +82,15 @@ struct W3LayoutView: View {
     var padding: CGFloat? = nil
     var alignment: Alignment = .topLeading
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.w3Now) private var entryDate
 
     var body: some View {
+        let now = entryDate ?? Date()
         GeometryReader { g in
             let pad = padding ?? (root.bleed ? 0 : (g.size.width > 300 && g.size.height > 300 ? 16 : 15))
             let bw = max(0, g.size.width - 2 * pad), bh = max(0, g.size.height - 2 * pad)
-            let order = root.dropOrder(w: bw, h: bh)
-            let base = W3Ctx(theme: theme, target: target, scale: w3TextScale(typeSize), boxW: bw, boxH: bh, availW: bw)
+            let order = root.dropOrder(w: bw, h: bh, at: now)
+            let base = W3Ctx(theme: theme, target: target, scale: w3TextScale(typeSize), boxW: bw, boxH: bh, now: now, availW: bw)
             let last = min(order.count, 15)
             ViewThatFits(in: .vertical) {
                 ForEach(0...last, id: \.self) { k in
