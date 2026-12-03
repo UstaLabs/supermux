@@ -803,7 +803,7 @@
       },
       {
        "type": "col",
-       "pad": 14,
+       "pad": 12,
        "children": [
         {
          "type": "row",
@@ -811,61 +811,46 @@
           {
            "type": "icon",
            "name": "bike",
-           "size": 15,
+           "size": 14,
            "color": "#ffffff"
-          },
-          {
-           "type": "text",
-           "role": "headline",
-           "color": "#ffffff",
-           "text": "Rides"
-          },
-          {
-           "type": "spacer"
-          },
-          {
-           "type": "chip",
-           "text": "Goal 200 km",
-           "icon": "flame",
-           "color": "#ffffff"
-          }
-         ],
-         "gap": 6
-        },
-        {
-         "type": "spacer"
-        },
-        {
-         "type": "row",
-         "children": [
-          {
-           "type": "text",
-           "runs": [
-            {
-             "text": "142",
-             "role": "display",
-             "color": "#ffffff"
-            },
-            {
-             "text": " km this week",
-             "role": "title",
-             "color": "#ffffff/0.8"
-            }
-           ]
           },
           {
            "type": "spacer"
           },
           {
            "type": "gauge",
+           "priority": 2,
            "value": 0.71,
            "text": "71%",
-           "size": 50,
-           "stroke": 5,
+           "size": 40,
+           "stroke": 4,
            "color": "#ffffff"
           }
-         ],
-         "align": "end"
+         ]
+        },
+        {
+         "type": "spacer"
+        },
+        {
+         "type": "text",
+         "runs": [
+          {
+           "text": "142",
+           "role": "display",
+           "color": "#ffffff"
+          },
+          {
+           "text": " km",
+           "role": "title",
+           "color": "#ffffff/0.8"
+          }
+         ]
+        },
+        {
+         "type": "text",
+         "role": "caption",
+         "color": "#ffffff/0.8",
+         "text": "this week"
         }
        ]
       }
@@ -884,6 +869,7 @@
       },
       {
        "type": "text",
+       "priority": 1,
        "role": "caption",
        "text": "↑ 1,840 m"
       }

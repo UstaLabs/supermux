@@ -155,7 +155,8 @@ private fun AppletIconImage(context: Context, a: WidgetApplet, icon: android.gra
  * launcher gives it (2×1 … 4×4); an older broker's summary is drawn as before, in large type.
  */
 class AppletWidget : GlanceAppWidget() {
-    override val sizeMode = SizeMode.Responsive(WIDGET_SHAPES.keys)
+    // Exact: the real size, which v3 lays out and fits to (v2 maps it to its shapes, as it did with Responsive).
+    override val sizeMode = SizeMode.Exact
     override val stateDefinition: GlanceStateDefinition<*> = PreferencesGlanceStateDefinition
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
@@ -173,9 +174,12 @@ class AppletWidget : GlanceAppWidget() {
                     hostId == null || name == null -> Message(localized(Str.applets_widget_choose), chooseApplet(context, appWidgetId))
                     a == null -> Message(localized(Str.applets_widget_gone), chooseApplet(context, appWidgetId))
                     else -> {
+                        val doc3 = androidx.compose.runtime.remember(drawn, a.widget3) { dev.supermux.net.W3Doc.parse(a.widget3) }
                         val doc = androidx.compose.runtime.remember(drawn, a.widget) { WidgetDoc.parse(a.widget) }
                         val dark = (context.resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) == android.content.res.Configuration.UI_MODE_NIGHT_YES
-                        if (doc != null) DocWidget(context, hostId, a, doc, AppletWidgetStore.icon(context, hostId, a.name), dark)
+                        // Widgets v3 (docs/applets/widgets-v3.md) draws instead of v2 when the applet sends it.
+                        if (doc3 != null) V3Widget(context, hostId, a, doc3, dark)
+                        else if (doc != null) DocWidget(context, hostId, a, doc, AppletWidgetStore.icon(context, hostId, a.name), dark)
                         else OneApplet(context, hostId, a, AppletWidgetStore.icon(context, hostId, a.name))
                     }
                 }

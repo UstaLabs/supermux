@@ -304,5 +304,5 @@ An unknown name draws `sparkle`. On Android the icons are vector drawables in th
 | draw | `Canvas` with `GraphicsContext` (`Path`, `.linearGradient`, `.radialGradient`, clip, transform) | A bitmap via `android.graphics.Canvas` (`Path`, `LinearGradient`, `RadialGradient`) |
 | fitting | `ViewThatFits` over the variants | Measure the variants, pick the first that fits |
 
-**The Android bitmap budget.** All bitmaps in one update together must stay under 6 × screen pixels × 4 bytes
-divided by the number of sizes sent. Draw at the device's density, capped to 2×, and use RGB_565 only when opaque.
+**The Android bitmap budget.** All bitmaps in one update together must stay under 6 bytes × screen pixels
+(1.5 full screens of ARGB) divided by the number of sizes sent. Draw at the device's density, capped to 2×, and use RGB_565 only when opaque.
