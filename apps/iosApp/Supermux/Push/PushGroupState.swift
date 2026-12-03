@@ -74,7 +74,8 @@ enum PushGroupState {
             let actions = buttons.enumerated().map { i, b in
                 UNNotificationAction(identifier: appletActionPrefix + String(i), title: b.title, options: b.confirm ? [.foreground] : [])
             }
-            let category = UNNotificationCategory(identifier: id, actions: actions, intentIdentifiers: [], options: [])
+            // customDismissAction: a swipe-away reaches the app too, so it can clear the notice on his other devices (#190).
+            let category = UNNotificationCategory(identifier: id, actions: actions, intentIdentifiers: [], options: [.customDismissAction])
             center.setNotificationCategories(others.union(applets).union([category]))
             // Read back: setNotificationCategories applies asynchronously, and a notification delivered before it does
             // shows no buttons.
