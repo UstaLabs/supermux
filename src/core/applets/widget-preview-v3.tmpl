@@ -1,0 +1,68 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Widget preview</title>
+<style>
+:root { --font: -apple-system, "SF Pro Text", system-ui, "Segoe UI", Roboto, sans-serif; }
+body { margin: 0; font-family: var(--font); background: #101115; color: #e8e8ee; }
+main { padding: 20px; }
+h1 { font-size: 20px; margin: 0 0 6px; }
+.ok { color: #6fd38a; font-size: 13px; } .probs { color: #ffb86b; font-size: 13px; margin: 6px 0 14px; padding-left: 18px; }
+.controls { display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: center; margin: 10px 0 14px; font-size: 13px; }
+.controls button { background: #23252d; color: #c9cad3; border: 1px solid #343743; border-radius: 8px; padding: 5px 10px; font: 600 12px var(--font); cursor: pointer; }
+.controls button.on { background: #e8e8ee; color: #101115; }
+h2 { font-size: 13px; font-weight: 600; margin: 18px 0 8px; color: #b9bac4; }
+.wall { border-radius: 14px; padding: 20px; display: flex; flex-wrap: wrap; gap: 22px 20px; align-items: flex-start; }
+.wall.ios { background: linear-gradient(135deg, #7da2d8, #4a5f9e 55%, #2a3360); } .wall.android { background: linear-gradient(135deg, #a7c4a0, #4d6b55 55%, #263b30); }
+.wall.dark.ios { background: linear-gradient(135deg, #24304f, #141a2e 60%, #0b0e19); } .wall.dark.android { background: linear-gradient(135deg, #22302a, #131c17 60%, #0a0f0c); }
+.wall.tinted { background: linear-gradient(135deg, #4b3a2a, #2a2230 60%, #15121b); } .wall.lockw { background: linear-gradient(135deg, #24304f, #0b0e19); }
+.cell { display: flex; flex-direction: column; align-items: center; gap: 6px; } .cap { font: 600 11px ui-monospace, monospace; color: rgba(255,255,255,.8); text-align: center; } .cap .drop { color: #ffd27d; }
+#toast { position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%); background: #000; color: #fff; padding: 8px 12px; border-radius: 10px; font-size: 12px; opacity: 0; transition: opacity .2s; }
+#toast.on { opacity: 1; }
+.img { display: block; }
+/*__CSS__*/
+</style></head><body><main>
+<h1 id="title"></h1><div id="problems"></div>
+<div class="controls"><span id="plat"></span><span id="look"></span><label>Text size <input type="range" id="scale" min="0.85" max="1.35" step="0.05" value="1"></label><label><input type="checkbox" id="xray"> X-ray (tap areas, what each size dropped)</label></div>
+<div id="out"></div></main><div id="toast"></div>
+<script>
+const DATA = /*__DATA__*/null;
+window.W3_BASE = DATA.base || '';
+/*__JS__*/
+</script>
+<script>
+const S = { platform: 'ios', look: 'light', scale: 1, xray: false }
+let tt; window.toast = (t) => { const e = document.getElementById('toast'); e.textContent = t; e.classList.add('on'); clearTimeout(tt); tt = setTimeout(() => e.classList.remove('on'), 2400) }
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]))
+document.getElementById('title').textContent = DATA.title + ' widget'
+document.getElementById('problems').innerHTML = DATA.problems.length ? '<ul class="probs">' + DATA.problems.map((p) => '<li>' + esc(p) + '</li>').join('') + '</ul>' : '<div class="ok">No problems found.</div>'
+function segs(id, key, opts) {
+  const box = document.getElementById(id)
+  box.innerHTML = opts.map(([v, l]) => `<button data-v="${v}" class="${S[key] === v ? 'on' : ''}">${l}</button>`).join(' ')
+  box.onclick = (e) => { const b = e.target.closest('button'); if (!b) return; S[key] = b.dataset.v; segs(id, key, opts); draw() }
+}
+segs('plat', 'platform', [['ios', 'iPhone / iPad'], ['android', 'Android']])
+segs('look', 'look', [['light', 'Light'], ['dark', 'Dark'], ['tinted', 'Tinted / Clear']])
+document.getElementById('scale').oninput = (e) => { S.scale = parseFloat(e.target.value); draw() }
+document.getElementById('xray').onchange = (e) => { S.xray = e.target.checked; draw() }
+function draw() {
+  const out = document.getElementById('out'); out.innerHTML = ''
+  const h = document.createElement('h2'); h.textContent = 'Home Screen'; out.appendChild(h)
+  const wall = document.createElement('div'); wall.className = `wall ${S.platform} ${S.look}`; out.appendChild(wall)
+  for (const [name, w, hh] of W3.SIZES[S.platform]) {
+    const cell = document.createElement('div'); cell.className = 'cell'; wall.appendChild(cell)
+    const r = W3.renderWidget(DATA.doc, cell, { ...S, w, h: hh, name })
+    const cap = document.createElement('div'); cap.className = 'cap'
+    cap.innerHTML = `${name} · ${w}×${hh}<br>layout “${r.pick.used}”${r.dropped.length ? ` · <span class="drop">dropped ${r.dropped.length}</span>` : ''}`
+    cell.appendChild(cap)
+  }
+  if (S.platform === 'ios') {
+    const h2 = document.createElement('h2'); h2.textContent = 'Lock Screen'; out.appendChild(h2)
+    const lw = document.createElement('div'); lw.className = 'wall lockw'; out.appendChild(lw)
+    for (const [kind, w, hh] of [['circular', 76, 76], ['rectangular', 172, 76]]) {
+      const cell = document.createElement('div'); cell.className = 'cell'; lw.appendChild(cell)
+      W3.renderWidget(DATA.doc, cell, { ...S, w, h: hh, lock: kind })
+      const cap = document.createElement('div'); cap.className = 'cap'; cap.textContent = kind; cell.appendChild(cap)
+    }
+    const cell = document.createElement('div'); cell.className = 'cell'; cell.innerHTML = `<div style="color:#fff;font:600 15px var(--font);padding:8px 4px">${esc(DATA.doc.lock.inline)}</div><div class="cap">inline</div>`; lw.appendChild(cell)
+  }
+}
+if (document.fonts && document.fonts.ready) document.fonts.ready.then(draw); else draw()
+</script></body></html>

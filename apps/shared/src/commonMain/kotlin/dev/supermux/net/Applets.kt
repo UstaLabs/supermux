@@ -31,6 +31,8 @@ data class AppletDto(
     val summary: AppletSummaryDto? = null,
     /** #165: its whole widget, every size laid out ([WidgetDoc.parse]); null on an older broker or with no widget. */
     val widgetDoc: JsonObject? = null,
+    /** Widgets v3: the same widget as a layout tree (docs/applets/widgets-v3.md); null on an older broker. Preferred over [widgetDoc]. */
+    val widgetDoc3: JsonObject? = null,
     /** Its picture page, relative to the host ("/a/<name>/widget.html"), or null. */
     val widgetHtml: String? = null,
     val widgetAccent: String? = null,

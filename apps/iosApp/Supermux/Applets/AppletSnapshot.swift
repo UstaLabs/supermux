@@ -29,6 +29,8 @@ struct WidgetApplet: Codable, Hashable {
     var iconFile: String?
     /// #165: its widget document (AppletWidgetDoc.swift); nil: the widget draws [summary] as before.
     var widget: JSONValue?
+    /// Widgets v3 (docs/applets/widgets-v3.md): drawn instead of [widget] when present (WidgetV3*.swift).
+    var widget3: JSONValue?
     /// Its picture page, relative to the host; the app draws its pictures from it.
     var widgetHtml: String?
     var accent: String?
@@ -40,12 +42,13 @@ struct WidgetApplet: Codable, Hashable {
     var widgetError: String?
 
     init(name: String, title: String, needs: Bool? = nil, pin: Int? = nil, summary: AppletSummary? = nil, iconFile: String? = nil,
-         widget: JSONValue? = nil, widgetHtml: String? = nil, accent: String? = nil, confirm: [String]? = nil, pictures: [String: String]? = nil) {
+         widget: JSONValue? = nil, widget3: JSONValue? = nil, widgetHtml: String? = nil, accent: String? = nil, confirm: [String]? = nil, pictures: [String: String]? = nil) {
         self.name = name; self.title = title; self.needs = needs; self.pin = pin; self.summary = summary; self.iconFile = iconFile
-        self.widget = widget; self.widgetHtml = widgetHtml; self.accent = accent; self.confirm = confirm; self.pictures = pictures
+        self.widget = widget; self.widget3 = widget3; self.widgetHtml = widgetHtml; self.accent = accent; self.confirm = confirm; self.pictures = pictures
     }
 
     var doc: WidgetDoc? { WidgetDoc.parse(widget) }
+    var doc3: W3Doc? { W3Doc.parse(widget3) }
 }
 
 struct WidgetHost: Codable {
@@ -134,6 +137,12 @@ enum AppletSnapshot {
     static func putWidget(host: String, applet: String, doc: JSONValue) {
         guard let data = try? JSONEncoder().encode(doc), let obj = try? JSONSerialization.jsonObject(with: data) else { return }
         update(host: host, applet: applet) { $0["widget"] = obj }
+    }
+
+    /// An action's answer in v3: the applet's new layout tree.
+    static func putWidget3(host: String, applet: String, doc: JSONValue) {
+        guard let data = try? JSONEncoder().encode(doc), let obj = try? JSONSerialization.jsonObject(with: data) else { return }
+        update(host: host, applet: applet) { $0["widget3"] = obj }
     }
 }
 

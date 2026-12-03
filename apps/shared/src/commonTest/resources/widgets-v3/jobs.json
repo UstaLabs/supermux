@@ -1,0 +1,1064 @@
+{
+ "v": 3,
+ "title": "Job Hunt",
+ "href": "/",
+ "theme": {
+  "accent": "#0f9d8a",
+  "surface": "plain"
+ },
+ "layouts": {
+  "slim": {
+   "type": "col",
+   "children": [
+    {
+     "type": "row",
+     "children": [
+      {
+       "type": "icon",
+       "tint": "accent",
+       "name": "briefcase",
+       "size": 14,
+       "color": "accent"
+      },
+      {
+       "type": "text",
+       "tint": "accent",
+       "role": "headline",
+       "color": "accent",
+       "text": "Job Hunt"
+      },
+      {
+       "type": "spacer"
+      },
+      {
+       "type": "chip",
+       "priority": 1,
+       "text": "14 no",
+       "icon": "x",
+       "color": "bad"
+      }
+     ],
+     "gap": 6
+    },
+    {
+     "type": "spacer"
+    },
+    {
+     "type": "text",
+     "role": "display",
+     "text": "33"
+    },
+    {
+     "type": "text",
+     "role": "sub",
+     "text": "waiting to hear"
+    },
+    {
+     "type": "spacer",
+     "size": 6
+    },
+    {
+     "type": "bar",
+     "segments": [
+      {
+       "value": 33,
+       "label": "waiting",
+       "color": "accent"
+      },
+      {
+       "value": 14,
+       "label": "no",
+       "color": "bad"
+      }
+     ],
+     "total": 47,
+     "thick": 6
+    }
+   ],
+   "gap": 3
+  },
+  "small": {
+   "type": "col",
+   "children": [
+    {
+     "type": "row",
+     "children": [
+      {
+       "type": "icon",
+       "tint": "accent",
+       "name": "briefcase",
+       "size": 14,
+       "color": "accent"
+      },
+      {
+       "type": "text",
+       "tint": "accent",
+       "role": "headline",
+       "color": "accent",
+       "text": "Job Hunt"
+      },
+      {
+       "type": "spacer"
+      },
+      {
+       "type": "chip",
+       "priority": 1,
+       "text": "14 no",
+       "icon": "x",
+       "color": "bad"
+      }
+     ],
+     "gap": 6
+    },
+    {
+     "type": "spacer"
+    },
+    {
+     "type": "text",
+     "role": "display",
+     "text": "33"
+    },
+    {
+     "type": "text",
+     "role": "sub",
+     "text": "waiting to hear"
+    },
+    {
+     "type": "spacer",
+     "size": 6
+    },
+    {
+     "type": "bar",
+     "segments": [
+      {
+       "value": 33,
+       "label": "waiting",
+       "color": "accent"
+      },
+      {
+       "value": 14,
+       "label": "no",
+       "color": "bad"
+      }
+     ],
+     "total": 47,
+     "thick": 6
+    }
+   ],
+   "gap": 3
+  },
+  "medium": {
+   "type": "row",
+   "children": [
+    {
+     "type": "col",
+     "w": 126,
+     "children": [
+      {
+       "type": "row",
+       "children": [
+        {
+         "type": "icon",
+         "tint": "accent",
+         "name": "briefcase",
+         "size": 14,
+         "color": "accent"
+        },
+        {
+         "type": "text",
+         "tint": "accent",
+         "role": "headline",
+         "color": "accent",
+         "text": "Job Hunt"
+        },
+        {
+         "type": "spacer"
+        },
+        {
+         "type": "chip",
+         "priority": 1,
+         "text": "14 no",
+         "icon": "x",
+         "color": "bad"
+        }
+       ],
+       "gap": 6
+      },
+      {
+       "type": "spacer"
+      },
+      {
+       "type": "draw",
+       "h": 46,
+       "label": "Funnel: 47 applied, 33 waiting, 0 interviews",
+       "view": [
+        300,
+        64
+       ],
+       "fit": "stretch",
+       "ops": [
+        {
+         "path": "M0 2 L100 9 L200 30 L300 30 L300 34 L200 34 L100 55 L0 62 Z",
+         "fill": {
+          "linear": [
+           0,
+           0,
+           300,
+           0
+          ],
+          "stops": [
+           [
+            0,
+            "accent"
+           ],
+           [
+            1,
+            "accent/0.35"
+           ]
+          ]
+         },
+         "tint": "accent"
+        },
+        {
+         "line": [
+          100,
+          0,
+          100,
+          64
+         ],
+         "stroke": "surface",
+         "w": 2
+        },
+        {
+         "line": [
+          200,
+          0,
+          200,
+          64
+         ],
+         "stroke": "surface",
+         "w": 2
+        }
+       ]
+      },
+      {
+       "type": "row",
+       "children": [
+        {
+         "type": "col",
+         "grow": true,
+         "children": [
+          {
+           "type": "text",
+           "role": "title",
+           "text": "47"
+          },
+          {
+           "type": "text",
+           "role": "caption",
+           "text": "applied"
+          }
+         ]
+        },
+        {
+         "type": "col",
+         "grow": true,
+         "children": [
+          {
+           "type": "text",
+           "role": "title",
+           "text": "33"
+          },
+          {
+           "type": "text",
+           "role": "caption",
+           "text": "waiting"
+          }
+         ]
+        },
+        {
+         "type": "col",
+         "grow": true,
+         "children": [
+          {
+           "type": "text",
+           "role": "title",
+           "text": "0"
+          },
+          {
+           "type": "text",
+           "role": "caption",
+           "text": "interviews"
+          }
+         ]
+        }
+       ]
+      }
+     ],
+     "gap": 3
+    },
+    {
+     "type": "list",
+     "grow": true,
+     "rows": [
+      {
+       "lead": {
+        "avatar": "88",
+        "color": "text2"
+       },
+       "title": "886 Studios",
+       "sub": "Launchpad Spring 2027 · $100K for 8%",
+       "chip": {
+        "text": "Submitted",
+        "color": "text2"
+       },
+       "href": "/#88"
+      },
+      {
+       "lead": {
+        "avatar": "An",
+        "color": "accent"
+       },
+       "title": "Antler",
+       "sub": "Residency Korea · Cospeak",
+       "chip": {
+        "text": "Received",
+        "color": "accent"
+       },
+       "href": "/#An"
+      },
+      {
+       "lead": {
+        "avatar": "CP",
+        "color": "text2"
+       },
+       "title": "CoFound Partners",
+       "sub": "Solo fellowship · $500K for 10%",
+       "chip": {
+        "text": "Submitted",
+        "color": "text2"
+       },
+       "href": "/#CP"
+      },
+      {
+       "lead": {
+        "avatar": "Ts",
+        "color": "text2"
+       },
+       "title": "Techstars",
+       "sub": "Accelerator · Supermux, NYC",
+       "chip": {
+        "text": "Submitted",
+        "color": "text2"
+       },
+       "href": "/#Ts"
+      },
+      {
+       "lead": {
+        "avatar": "Sb",
+        "color": "accent"
+       },
+       "title": "Supabase",
+       "sub": "Software Engineer, AI Tooling",
+       "chip": {
+        "text": "Received",
+        "color": "accent"
+       },
+       "href": "/#Sb"
+      }
+     ],
+     "subs": false,
+     "dense": true
+    }
+   ],
+   "gap": 16,
+   "align": "stretch"
+  },
+  "tall": {
+   "type": "col",
+   "children": [
+    {
+     "type": "row",
+     "children": [
+      {
+       "type": "icon",
+       "tint": "accent",
+       "name": "briefcase",
+       "size": 14,
+       "color": "accent"
+      },
+      {
+       "type": "text",
+       "tint": "accent",
+       "role": "headline",
+       "color": "accent",
+       "text": "Job Hunt"
+      },
+      {
+       "type": "spacer"
+      },
+      {
+       "type": "chip",
+       "priority": 1,
+       "text": "14 no",
+       "icon": "x",
+       "color": "bad"
+      }
+     ],
+     "gap": 6
+    },
+    {
+     "type": "draw",
+     "h": 46,
+     "label": "Funnel: 47 applied, 33 waiting, 0 interviews",
+     "view": [
+      300,
+      64
+     ],
+     "fit": "stretch",
+     "ops": [
+      {
+       "path": "M0 2 L100 9 L200 30 L300 30 L300 34 L200 34 L100 55 L0 62 Z",
+       "fill": {
+        "linear": [
+         0,
+         0,
+         300,
+         0
+        ],
+        "stops": [
+         [
+          0,
+          "accent"
+         ],
+         [
+          1,
+          "accent/0.35"
+         ]
+        ]
+       },
+       "tint": "accent"
+      },
+      {
+       "line": [
+        100,
+        0,
+        100,
+        64
+       ],
+       "stroke": "surface",
+       "w": 2
+      },
+      {
+       "line": [
+        200,
+        0,
+        200,
+        64
+       ],
+       "stroke": "surface",
+       "w": 2
+      }
+     ]
+    },
+    {
+     "type": "row",
+     "children": [
+      {
+       "type": "col",
+       "grow": true,
+       "children": [
+        {
+         "type": "text",
+         "role": "title",
+         "text": "47"
+        },
+        {
+         "type": "text",
+         "role": "caption",
+         "text": "applied"
+        }
+       ]
+      },
+      {
+       "type": "col",
+       "grow": true,
+       "children": [
+        {
+         "type": "text",
+         "role": "title",
+         "text": "33"
+        },
+        {
+         "type": "text",
+         "role": "caption",
+         "text": "waiting"
+        }
+       ]
+      },
+      {
+       "type": "col",
+       "grow": true,
+       "children": [
+        {
+         "type": "text",
+         "role": "title",
+         "text": "0"
+        },
+        {
+         "type": "text",
+         "role": "caption",
+         "text": "interviews"
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "type": "divider"
+    },
+    {
+     "type": "list",
+     "rows": [
+      {
+       "lead": {
+        "avatar": "88",
+        "color": "text2"
+       },
+       "title": "886 Studios",
+       "sub": "Launchpad Spring 2027 · $100K for 8%",
+       "chip": {
+        "text": "Submitted",
+        "color": "text2"
+       },
+       "href": "/#88"
+      },
+      {
+       "lead": {
+        "avatar": "An",
+        "color": "accent"
+       },
+       "title": "Antler",
+       "sub": "Residency Korea · Cospeak",
+       "chip": {
+        "text": "Received",
+        "color": "accent"
+       },
+       "href": "/#An"
+      },
+      {
+       "lead": {
+        "avatar": "CP",
+        "color": "text2"
+       },
+       "title": "CoFound Partners",
+       "sub": "Solo fellowship · $500K for 10%",
+       "chip": {
+        "text": "Submitted",
+        "color": "text2"
+       },
+       "href": "/#CP"
+      },
+      {
+       "lead": {
+        "avatar": "Ts",
+        "color": "text2"
+       },
+       "title": "Techstars",
+       "sub": "Accelerator · Supermux, NYC",
+       "chip": {
+        "text": "Submitted",
+        "color": "text2"
+       },
+       "href": "/#Ts"
+      },
+      {
+       "lead": {
+        "avatar": "Sb",
+        "color": "accent"
+       },
+       "title": "Supabase",
+       "sub": "Software Engineer, AI Tooling",
+       "chip": {
+        "text": "Received",
+        "color": "accent"
+       },
+       "href": "/#Sb"
+      }
+     ],
+     "dense": true,
+     "dividers": false
+    }
+   ],
+   "gap": 10
+  },
+  "large": {
+   "type": "col",
+   "children": [
+    {
+     "type": "row",
+     "children": [
+      {
+       "type": "icon",
+       "tint": "accent",
+       "name": "briefcase",
+       "size": 14,
+       "color": "accent"
+      },
+      {
+       "type": "text",
+       "tint": "accent",
+       "role": "headline",
+       "color": "accent",
+       "text": "Job Hunt"
+      },
+      {
+       "type": "spacer"
+      },
+      {
+       "type": "chip",
+       "priority": 1,
+       "text": "14 no",
+       "icon": "x",
+       "color": "bad"
+      }
+     ],
+     "gap": 6
+    },
+    {
+     "type": "draw",
+     "h": 46,
+     "label": "Funnel: 47 applied, 33 waiting, 0 interviews",
+     "view": [
+      300,
+      64
+     ],
+     "fit": "stretch",
+     "ops": [
+      {
+       "path": "M0 2 L100 9 L200 30 L300 30 L300 34 L200 34 L100 55 L0 62 Z",
+       "fill": {
+        "linear": [
+         0,
+         0,
+         300,
+         0
+        ],
+        "stops": [
+         [
+          0,
+          "accent"
+         ],
+         [
+          1,
+          "accent/0.35"
+         ]
+        ]
+       },
+       "tint": "accent"
+      },
+      {
+       "line": [
+        100,
+        0,
+        100,
+        64
+       ],
+       "stroke": "surface",
+       "w": 2
+      },
+      {
+       "line": [
+        200,
+        0,
+        200,
+        64
+       ],
+       "stroke": "surface",
+       "w": 2
+      }
+     ]
+    },
+    {
+     "type": "row",
+     "children": [
+      {
+       "type": "col",
+       "grow": true,
+       "children": [
+        {
+         "type": "text",
+         "role": "title",
+         "text": "47"
+        },
+        {
+         "type": "text",
+         "role": "caption",
+         "text": "applied"
+        }
+       ]
+      },
+      {
+       "type": "col",
+       "grow": true,
+       "children": [
+        {
+         "type": "text",
+         "role": "title",
+         "text": "33"
+        },
+        {
+         "type": "text",
+         "role": "caption",
+         "text": "waiting"
+        }
+       ]
+      },
+      {
+       "type": "col",
+       "grow": true,
+       "children": [
+        {
+         "type": "text",
+         "role": "title",
+         "text": "0"
+        },
+        {
+         "type": "text",
+         "role": "caption",
+         "text": "interviews"
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "type": "divider"
+    },
+    {
+     "type": "list",
+     "rows": [
+      {
+       "lead": {
+        "avatar": "88",
+        "color": "text2"
+       },
+       "title": "886 Studios",
+       "sub": "Launchpad Spring 2027 · $100K for 8%",
+       "chip": {
+        "text": "Submitted",
+        "color": "text2"
+       },
+       "href": "/#88"
+      },
+      {
+       "lead": {
+        "avatar": "An",
+        "color": "accent"
+       },
+       "title": "Antler",
+       "sub": "Residency Korea · Cospeak",
+       "chip": {
+        "text": "Received",
+        "color": "accent"
+       },
+       "href": "/#An"
+      },
+      {
+       "lead": {
+        "avatar": "CP",
+        "color": "text2"
+       },
+       "title": "CoFound Partners",
+       "sub": "Solo fellowship · $500K for 10%",
+       "chip": {
+        "text": "Submitted",
+        "color": "text2"
+       },
+       "href": "/#CP"
+      },
+      {
+       "lead": {
+        "avatar": "Ts",
+        "color": "text2"
+       },
+       "title": "Techstars",
+       "sub": "Accelerator · Supermux, NYC",
+       "chip": {
+        "text": "Submitted",
+        "color": "text2"
+       },
+       "href": "/#Ts"
+      },
+      {
+       "lead": {
+        "avatar": "Sb",
+        "color": "accent"
+       },
+       "title": "Supabase",
+       "sub": "Software Engineer, AI Tooling",
+       "chip": {
+        "text": "Received",
+        "color": "accent"
+       },
+       "href": "/#Sb"
+      }
+     ],
+     "dense": true,
+     "dividers": false
+    }
+   ],
+   "gap": 10
+  },
+  "xlarge": {
+   "type": "col",
+   "children": [
+    {
+     "type": "row",
+     "children": [
+      {
+       "type": "icon",
+       "tint": "accent",
+       "name": "briefcase",
+       "size": 14,
+       "color": "accent"
+      },
+      {
+       "type": "text",
+       "tint": "accent",
+       "role": "headline",
+       "color": "accent",
+       "text": "Job Hunt"
+      },
+      {
+       "type": "spacer"
+      },
+      {
+       "type": "chip",
+       "priority": 1,
+       "text": "14 no",
+       "icon": "x",
+       "color": "bad"
+      }
+     ],
+     "gap": 6
+    },
+    {
+     "type": "draw",
+     "h": 46,
+     "label": "Funnel: 47 applied, 33 waiting, 0 interviews",
+     "view": [
+      300,
+      64
+     ],
+     "fit": "stretch",
+     "ops": [
+      {
+       "path": "M0 2 L100 9 L200 30 L300 30 L300 34 L200 34 L100 55 L0 62 Z",
+       "fill": {
+        "linear": [
+         0,
+         0,
+         300,
+         0
+        ],
+        "stops": [
+         [
+          0,
+          "accent"
+         ],
+         [
+          1,
+          "accent/0.35"
+         ]
+        ]
+       },
+       "tint": "accent"
+      },
+      {
+       "line": [
+        100,
+        0,
+        100,
+        64
+       ],
+       "stroke": "surface",
+       "w": 2
+      },
+      {
+       "line": [
+        200,
+        0,
+        200,
+        64
+       ],
+       "stroke": "surface",
+       "w": 2
+      }
+     ]
+    },
+    {
+     "type": "row",
+     "children": [
+      {
+       "type": "col",
+       "grow": true,
+       "children": [
+        {
+         "type": "text",
+         "role": "title",
+         "text": "47"
+        },
+        {
+         "type": "text",
+         "role": "caption",
+         "text": "applied"
+        }
+       ]
+      },
+      {
+       "type": "col",
+       "grow": true,
+       "children": [
+        {
+         "type": "text",
+         "role": "title",
+         "text": "33"
+        },
+        {
+         "type": "text",
+         "role": "caption",
+         "text": "waiting"
+        }
+       ]
+      },
+      {
+       "type": "col",
+       "grow": true,
+       "children": [
+        {
+         "type": "text",
+         "role": "title",
+         "text": "0"
+        },
+        {
+         "type": "text",
+         "role": "caption",
+         "text": "interviews"
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "type": "divider"
+    },
+    {
+     "type": "list",
+     "rows": [
+      {
+       "lead": {
+        "avatar": "88",
+        "color": "text2"
+       },
+       "title": "886 Studios",
+       "sub": "Launchpad Spring 2027 · $100K for 8%",
+       "chip": {
+        "text": "Submitted",
+        "color": "text2"
+       },
+       "href": "/#88"
+      },
+      {
+       "lead": {
+        "avatar": "An",
+        "color": "accent"
+       },
+       "title": "Antler",
+       "sub": "Residency Korea · Cospeak",
+       "chip": {
+        "text": "Received",
+        "color": "accent"
+       },
+       "href": "/#An"
+      },
+      {
+       "lead": {
+        "avatar": "CP",
+        "color": "text2"
+       },
+       "title": "CoFound Partners",
+       "sub": "Solo fellowship · $500K for 10%",
+       "chip": {
+        "text": "Submitted",
+        "color": "text2"
+       },
+       "href": "/#CP"
+      },
+      {
+       "lead": {
+        "avatar": "Ts",
+        "color": "text2"
+       },
+       "title": "Techstars",
+       "sub": "Accelerator · Supermux, NYC",
+       "chip": {
+        "text": "Submitted",
+        "color": "text2"
+       },
+       "href": "/#Ts"
+      },
+      {
+       "lead": {
+        "avatar": "Sb",
+        "color": "accent"
+       },
+       "title": "Supabase",
+       "sub": "Software Engineer, AI Tooling",
+       "chip": {
+        "text": "Received",
+        "color": "accent"
+       },
+       "href": "/#Sb"
+      }
+     ],
+     "dense": true,
+     "dividers": false
+    }
+   ],
+   "gap": 10
+  }
+ },
+ "lock": {
+  "circular": {
+   "type": "gauge",
+   "value": 0.7021276595744681,
+   "text": "33",
+   "sub": "waiting",
+   "size": 68,
+   "stroke": 5
+  },
+  "rectangular": {
+   "type": "col",
+   "children": [
+    {
+     "type": "text",
+     "role": "headline",
+     "text": "Job Hunt"
+    },
+    {
+     "type": "text",
+     "role": "caption",
+     "text": "33 waiting · 0 interviews"
+    },
+    {
+     "type": "text",
+     "role": "caption",
+     "text": "Latest: Antler · Received"
+    }
+   ],
+   "gap": 1
+  },
+  "inline": "33 waiting to hear · Job Hunt"
+ }
+}

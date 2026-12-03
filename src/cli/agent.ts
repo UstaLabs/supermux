@@ -150,48 +150,42 @@ X-Supermux-Applet-Token: $SUPERMUX_APPLET_TOKEN and {"title": "…", "body": "�
 Phone widget (Home Screen, Lock Screen, StandBy; iPhone, iPad, Android). Do it well or not at all:
   1. ONE JOB: the one thing the user glances at (what waits for them, today's progress). Most people keep only
      0-2 widgets: one good widget beats one of every size.
-  2. NATIVE FIRST: numbers, words, rows, toggles and buttons are native blocks the phone draws (crisp, dark mode,
-     VoiceOver, larger text). A picture from widget.html only for a graphic blocks can't draw (a heat map, a
-     board), never for text that matters, and always with a "label" (what VoiceOver says).
+  2. NATIVE FIRST: words and numbers are real text the phone draws (crisp, dark mode, VoiceOver, larger text).
+     Draw only what text can't say (a chart, a funnel, a scene), and give every drawing a "label".
   3. BIGGER SIZES ADD DETAIL, never padding: small = one number; medium = the number + the items; large = + a
      chart. Never a whole app in a widget.
   4. Every row opens its item ("href": "/#164"); a button does a real action, not "open the app". Anything hard to
      undo gets "confirm": true (the tap opens the applet to confirm instead).
   5. Look before you ship: supermux applet widget show APPLET, then check.
-  applet.json: "widget": { "data": "/widget.json", "html": "/widget.html", "accent": "#2f9e8c",
+  applet.json: "widget": { "data": "/widget.json", "accent": "#2f9e8c",
       "actions": { "tested": { "title": "Tested", "path": "/api/issues/{id}/tested" } } }
     An action is a POST (or "method": "PUT"/"DELETE") to your server, {id} filled from the button's args, body
     {"action", "args"}, with X-Mux-Via: supermux:widget-action (signed like any X-Mux-Via) and X-Mux-Actor.
     Answer 204, or 200 with your new widget document so the phone redraws at once. Static applets can't have actions.
-  /widget.json (a file in public/, or your server's route; re-read every 15 minutes and after every action):
-    { "v": 2, "href": "/#board",
-      "layouts": {
-        "small":  [ {"type": "header"}, {"type": "stat", "value": "2", "label": "to test", "tone": "warn"} ],
-        "medium": [ {"type": "columns", "w": [0.4, 0.6], "cols": [ [ …small… ],
-                    [ {"type": "list", "title": "Waiting for you", "rows": [ {"title": "#164 Resize is jumpy",
-                       "sub": "bug · high", "color": "#ff9500", "href": "/#164",
-                       "button": {"title": "Tested", "action": "tested", "args": {"id": 164}}} ]} ] ]} ],
-        "large": […], "xlarge": […] (iPad), "wide": […] (4×1), "tall": […] (2×4), "slim": […] (2×1),
-        "circular": {"text": "2", "ring": 0.5, "label": "test", "action": {"action": "tested", "args": {"id": 164}}},
-        "rectangular": {"lines": ["Issues", "2 waiting"], "button": {"title": "Tested #164", "action": "tested", "args": {"id": 164}}},
-        "inline": "2 to test · 7 in progress" },
-      "timeline": [ {"at": "2026-11-27T00:00:00+03:00", "layouts": {"small": […]}} ] }
-    A size you leave out borrows the nearest one. Lock Screen widgets (circular, rectangular, inline) are always
-    native and one colour; their buttons work once the phone is unlocked.
-    Blocks: header {title?, sub?} · stat {value, label?, trend?, tone? up|down|warn|bad|ok, size? sm|lg} ·
-    stats {items: [{value, label?, tone?}]} (≤4) · progress {value 0-1, label?, right?} · ring {value 0-1, text?, sub?} ·
-    chart {kind: bars|line, points: [n…], labels?, label?} · list {title?, rows: [{title, sub?, value?, color?, href?,
-    button?}]} (≤8) · toggles {items: [{title, on, action, args?, sub?}], grid?} · buttons {items: [{title, action,
-    args?, style?: "fill"}]} (≤3) · image {src, label?} · text {text} · columns {cols: [[blocks]…], w?} · gap · grow ·
-    html {part, height, label, caption?, alt} (a picture: graphics only; "alt" is a native block shown until it's drawn).
-  /widget.html: ONE self-contained file (styles, scripts, fonts and images inline or as data: URLs): the phone
-    loads it with no network at all. It is opened as …/widget.html?size=medium&w=364&h=170&scale=3&theme=dark
-    &platform=ios&part=chart and pictured at exactly w×h CSS px, once light and once dark: read the look from
-    ?theme=, and draw the ?part= asked for. No scrolling, no animation; text at 11 px or more. Call
-    window.supermux?.widgetReady?.() when drawn (otherwise the picture is taken 2 s after load).
-  Escape hatch, flagged by check: {"v": 2, "snapshot": "full", "label": "…"} makes the whole widget one picture
-  (VoiceOver hears only the label, its text doesn't grow, it goes grey in the clear and tinted looks).
-  The old {"value": "3", "label": "open", "lines": ["…"]} still works.
+  /widget.json (a file in public/, or your server's route; re-read every 15 minutes and after every action) is a
+  LAYOUT TREE (format 3; the full reference is docs/applets/widgets-v3.md in the supermux repo):
+    { "v": 3, "href": "/#board", "label": "2 issues to test",
+      "theme": { "accent": "#5b6ee1", "surface": "plain" },        surface: plain | tint | accent | gradient (+ "gradient": ["#a", "#b"])
+      "body": NODE,                                                  one layout for every size, or per size:
+      "layouts": { "small": NODE, "medium": NODE, "large": NODE, "xlarge": NODE (iPad), "slim": NODE (2×1/4×1), "tall": NODE (2×4) },
+      "lock": { "circular": NODE, "rectangular": NODE, "inline": "2 to test" } }
+    Layout: col / row {children, gap?, align?, justify?} · stack {children} (layers) · spacer {size?} · divider.
+    Content: text {text | runs: [{text, role?, color?}] | time: {to, style: relative|timer|clock}, role?, color?, lines?} ·
+    icon {name, color?, circle?} · chip {text, icon?, color?} · bar {segments: [{value, label, color}], legend?} ·
+    gauge {value 0-1, text?, sub?, icon?} · chart {kind: bars|line|area, values: [n…], labels?, highlight?: "last"} ·
+    list {rows: [{lead?: {icon|avatar|time|dot}, tag?, title, sub?, value?, chip?, button?, href?}], lines?, more?: "+{n} more", total?} (≤8) ·
+    button {title?, icon?, action, args?, style?: tint|fill|plain} · toggle {title, on, action, args?} · image {src} ·
+    draw {view: [w, h], ops: [{path|rect|circle|line|text|group …, fill?, stroke?, w?}], label} (gradients:
+    {"linear": [x1,y1,x2,y2], "stops": ["accent", "accent/0.2"]}) · svg {svg: "<svg…>", label} (turned into a drawing).
+    Every node may have: priority (dropped first, lowest first, when the size is too small: give a priority to
+    everything that is nice-to-have), when {minW, maxW, minH, maxH}, grow, w, h, pad, bg, radius, href, action, args,
+    tint: "accent" (what takes the colour in the phone's tinted and clear looks), label.
+    Text roles: display (the one big number) · big · title · headline · body · sub · caption · label (small caps) · mono.
+    Colours: accent text text2 text3 fill sep good bad warn surface, or #rrggbb, each with an optional /0.3.
+    Icons: tray question flask play check clock eye heart film briefcase send x bolt bike mountain flame calendar up
+    down chevron sparkle timer star bell person chart dot.
+    Lists fill the room they have and drop rows from the bottom; "more" says how many are hidden.
+  The older formats still work: {"v": 2, "layouts": {…blocks…}} and {"value": "3", "label": "open", "lines": ["…"]}.
   After a change: supermux applet widget changed APPLET, or POST $SUPERMUX_URL/applet-api/widget with the
   X-Supermux-Applet-Token header, so widgets update now.
 

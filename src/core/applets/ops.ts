@@ -1,6 +1,9 @@
 import { isAbsolute, join } from "path"
 import { mkdirSync, writeFileSync } from "fs"
 import previewTemplate from "./widget-preview.tmpl" with { type: "text" }
+import previewV3Template from "./widget-preview-v3.tmpl" with { type: "text" }
+import rendererV3 from "./widget-v3-render.js.tmpl" with { type: "text" }
+import rendererV3Css from "./widget-v3-render.css.tmpl" with { type: "text" }
 import type { AppletService, AppletView } from "./service"
 
 /**
@@ -160,7 +163,7 @@ export async function handleAppletOp(svc: AppletService, name: string, args: Rec
       }
       const c = await svc.checkWidget(n)
       if (!c.ok) return { ok: false, error: c.error }
-      if (what === "check") return { ok: true, value: { name: n, problems: c.problems, sizes: c.doc ? Object.keys(c.doc.layouts) : [] } }
+      if (what === "check") return { ok: true, value: { name: n, problems: c.problems, sizes: c.doc3 ? Object.keys(c.doc3.layouts) : c.doc ? Object.keys(c.doc.layouts) : [], ...(c.doc3 ? { format: 3 } : {}) } }
       if (what !== "show") return { ok: false, code: "usage", error: `unknown: ${what} (show, check, changed, run)` }
       if (!c.doc) return { ok: false, error: c.problems.join("\n") }
       const cfg = v.manifest!.widget!
@@ -173,7 +176,14 @@ export async function handleAppletOp(svc: AppletService, name: string, args: Rec
       }
       mkdirSync(svc.previewDir(), { recursive: true })
       const file = join(svc.previewDir(), `${n}.html`)
-      writeFileSync(file, previewTemplate.replace("/*__DATA__*/null", () => JSON.stringify(data).replace(/</g, "\\u003c")))
+      if (c.doc3) {
+        // v3: the reference renderer, the same rules the phones follow (docs/applets/widgets-v3.md).
+        const d3 = { title: v.row.title, doc: c.doc3, problems: c.problems, base }
+        writeFileSync(file, previewV3Template
+          .replace("/*__CSS__*/", () => rendererV3Css)
+          .replace("/*__JS__*/", () => rendererV3.replace(/<\/script/gi, "<\\/script"))
+          .replace("/*__DATA__*/null", () => JSON.stringify(d3).replace(/</g, "\\u003c")))
+      } else writeFileSync(file, previewTemplate.replace("/*__DATA__*/null", () => JSON.stringify(data).replace(/</g, "\\u003c")))
       return { ok: true, value: { name: n, file, problems: c.problems, note: "open it in a browser, or screenshot it, to see every size in light and dark as the phones draw them" } }
     }
     default:

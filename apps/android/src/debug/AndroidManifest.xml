@@ -12,5 +12,8 @@
         <activity
             android:name=".debug.ChatPreviewActivity"
             android:exported="true" />
+        <activity
+            android:name=".debug.WidgetPreviewActivity"
+            android:exported="true" />
     </application>
 </manifest>

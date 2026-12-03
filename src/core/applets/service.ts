@@ -13,6 +13,7 @@ import { JobRunner, type JobRun, type JobTarget } from "./jobs"
 import { AppletBackups, nightlyDue, type BackupInfo } from "./backups"
 import { AppletDataApi } from "./data-api"
 import { actionPath, parseWidget, type WidgetDoc, type WidgetSummary } from "./widget"
+import { parseWidget3, type WidgetDoc3 } from "./widget-v3"
 export { parseWidgetSummary, type WidgetSummary } from "./widget"
 
 /** How long a deleted applet (row, folder, backups) is kept before it is gone for good. */
@@ -82,7 +83,15 @@ export interface AppletServiceDeps {
 export const MAX_PINS = 9
 
 /** #165: an applet's widget as last read: the v2 document phones draw, the v1 summary older apps show, and what was wrong. */
-export interface WidgetState { doc: WidgetDoc; summary: WidgetSummary | null; problems: string[]; at: string }
+export interface WidgetState {
+  doc: WidgetDoc
+  /** Widgets v3 (docs/applets/widgets-v3.md); [doc] is then derived from it for older apps. */
+  doc3?: WidgetDoc3
+  summary: WidgetSummary | null
+  problems: string[]
+  at: string
+}
+const widgetKey = (w: WidgetState | undefined) => JSON.stringify(w ? [w.doc, w.doc3 ?? null] : null)
 const PINS_KEY = "applets.pins"
 
 export type Result<T> = ({ ok: true } & T) | { ok: false; error: string }
@@ -215,7 +224,7 @@ export class AppletService {
    * the applet's server, signed as supermux:widget-action and naming who tapped; the server may answer its new widget
    * document, otherwise it is read again. The tapping device gets the new widget in the reply, the others a push.
    */
-  async runWidgetAction(name: string, action: string, args: unknown, by: string, device?: string): Promise<Result<{ widget: WidgetDoc | null }>> {
+  async runWidgetAction(name: string, action: string, args: unknown, by: string, device?: string): Promise<Result<{ widget: WidgetDoc | null; widget3: WidgetDoc3 | null }>> {
     const v = this.get(name)
     if (!v) return { ok: false, error: `no applet named "${name}"` }
     const def = v.manifest?.widget?.actions[action]
@@ -247,12 +256,12 @@ export class AppletService {
       return { ok: false, error: `${v.row.title} didn't answer: ${(err as Error).message}` }
     }
     log.info("applet_widget_action", { applet: v.row.name, action, by })
-    const before = JSON.stringify(this.widgets.get(v.row.id)?.doc ?? null)
-    const fromAnswer = answered && typeof answered === "object" && ("layouts" in (answered as object) || "value" in (answered as object))
+    const before = widgetKey(this.widgets.get(v.row.id))
+    const fromAnswer = answered && typeof answered === "object" && ("layouts" in (answered as object) || "body" in (answered as object) || "value" in (answered as object))
     if (fromAnswer) this.setWidget(v, answered)
     else await this.readWidget(v)
-    if (JSON.stringify(this.widgets.get(v.row.id)?.doc ?? null) !== before) this.widgetMoved(v, device)
-    return { ok: true, widget: this.widgets.get(v.row.id)?.doc ?? null }
+    if (widgetKey(this.widgets.get(v.row.id)) !== before) this.widgetMoved(v, device)
+    return { ok: true, widget: this.widgets.get(v.row.id)?.doc ?? null, widget3: this.widgets.get(v.row.id)?.doc3 ?? null }
   }
 
   /** Where the preview of `supermux applet widget show` is written. */
@@ -262,7 +271,7 @@ export class AppletService {
    * #165: what an agent should fix in its widget: the document's own problems plus its picture page's. Reads the
    * widget again first, so the answer is about the files as they are now.
    */
-  async checkWidget(name: string): Promise<Result<{ problems: string[]; doc: WidgetDoc | null; html: string | null }>> {
+  async checkWidget(name: string): Promise<Result<{ problems: string[]; doc: WidgetDoc | null; doc3: WidgetDoc3 | null; html: string | null }>> {
     const v = this.get(name)
     if (!v) return { ok: false, error: `no applet named "${name}"` }
     const cfg = v.manifest?.widget
@@ -270,7 +279,7 @@ export class AppletService {
     await this.refreshWidget(name)
     const w = this.widgets.get(v.row.id)
     const problems = [...(w?.problems ?? [])]
-    if (!w) problems.unshift(`${cfg.data} didn't answer a widget (v2 {"v": 2, "layouts": {…}} or v1 {"value", "label", "lines"})`)
+    if (!w) problems.unshift(`${cfg.data} didn't answer a widget (v3 {"v": 3, "body" or "layouts": {…}}, see supermux applet --help)`)
     const usesPictures = !!w && (w.doc.snapshot === "full" || JSON.stringify(w.doc.layouts).includes('"type":"html"'))
     let page: string | null = null
     if (cfg.html) {
@@ -300,16 +309,26 @@ export class AppletService {
     for (const [k, a] of Object.entries(cfg.actions)) {
       if (!v.manifest?.run) problems.push(`action "${k}" can't run: a static applet has no server for ${a.path}`)
     }
-    return { ok: true, problems, doc: w?.doc ?? null, html: page }
+    return { ok: true, problems, doc: w?.doc ?? null, doc3: w?.doc3 ?? null, html: page }
   }
 
   /** Keeps what [raw] says as [v]'s widget (or forgets it). True when the document moved. */
   private setWidget(v: AppletView, raw: unknown): boolean {
-    const before = JSON.stringify(this.widgets.get(v.row.id)?.doc ?? null)
-    const parsed = parseWidget(raw, { title: v.row.title, actions: Object.keys(v.manifest?.widget?.actions ?? {}) })
-    if (parsed) this.widgets.set(v.row.id, { ...parsed, at: this.now().toISOString() })
+    const before = widgetKey(this.widgets.get(v.row.id))
+    const actions = Object.keys(v.manifest?.widget?.actions ?? {})
+    let next: WidgetState | undefined
+    const v3 = parseWidget3(raw, { title: v.row.title, actions, accent: v.manifest?.widget?.accent })
+    if (v3) {
+      // Older apps get a v2 widget made from the v3 one's summary (its big number, label and first rows).
+      const v2 = parseWidget(v3.summary ?? { label: v3.doc.title }, { title: v.row.title })
+      if (v2) next = { doc: v2.doc, doc3: v3.doc, summary: v3.summary, problems: v3.problems, at: this.now().toISOString() }
+    } else {
+      const parsed = parseWidget(raw, { title: v.row.title, actions })
+      if (parsed) next = { ...parsed, at: this.now().toISOString() }
+    }
+    if (next) this.widgets.set(v.row.id, next)
     else this.widgets.delete(v.row.id)
-    return JSON.stringify(parsed?.doc ?? null) !== before
+    return widgetKey(next) !== before
   }
 
   /** Reads [v]'s widget: a file under public/ for a static applet, a GET to its server otherwise. True when it moved. */
@@ -902,6 +921,8 @@ export function appletPayload(v: AppletView, needsYou: SecretStatus[] = [], pin:
     summary: summary ?? null,
     /** #165: the whole widget (v2: every size laid out), its picture page and its actions; null when it has none. */
     widgetDoc: widget?.doc ?? null,
+    /** Widgets v3: the layout tree (docs/applets/widgets-v3.md); apps that know it draw this instead of [widgetDoc]. */
+    widgetDoc3: widget?.doc3 ?? null,
     ...(widget && m?.widget ? {
       widgetHtml: m.widget.html ? `/a/${v.row.name}${m.widget.html}` : null,
       widgetAccent: m.widget.accent ?? null,

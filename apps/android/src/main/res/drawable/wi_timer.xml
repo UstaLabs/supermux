@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Applet widgets v3 icon "timer" (docs/applets/widgets-v3.md section 7), tinted by the widget. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
+    <path android:strokeColor="#FF000000" android:strokeWidth="2" android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="M4 13a8 8 0 1 0 16 0a8 8 0 1 0 -16 0 M12 9v4l2.5 1.5 M9.5 2.5h5"/>
+</vector>
