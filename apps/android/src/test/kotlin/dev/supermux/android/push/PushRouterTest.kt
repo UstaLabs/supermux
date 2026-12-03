@@ -146,4 +146,20 @@ class PushRouterTest {
         // An older broker sends no key: the chat's.
         assertEquals("chat:s3", PushRouter.parseNotification("""{"session":"a","sessionId":"s3","ts":"x"}""")?.key)
     }
+
+    @Test
+    fun parseNotification_readsAnAppletsButtons() {
+        val n = PushRouter.parseNotification(
+            "{\"session\":\"Issues\",\"text\":\"#164 waits\",\"ts\":\"x\",\"applet\":\"issues\",\"open\":\"/a/issues/#card/164\"," +
+                "\"hostId\":\"h1\",\"actions\":[{\"action\":\"tested\",\"title\":\"Tested\",\"args\":{\"id\":164}},{\"action\":\"drop\",\"title\":\"Drop\",\"confirm\":true}]}",
+        )!!
+        assertEquals(
+            listOf(
+                PushRouter.AppletAction("tested", "Tested", "{\"id\":164}", false),
+                PushRouter.AppletAction("drop", "Drop", null, true),
+            ),
+            n.actions,
+        )
+        assertEquals("/a/issues/#card/164", n.open)
+    }
 }

@@ -706,6 +706,13 @@ class FleetStore(
     )
     val notificationsCleared: SharedFlow<List<String>> = _notificationsCleared.asSharedFlow()
 
+    /** #189: every host's applet notices, with the record of the host that sent each. */
+    private val _appletNotices = MutableSharedFlow<Pair<String, dev.supermux.proto.ServerFrame.AppletNotice>>(
+        extraBufferCapacity = 16,
+        onBufferOverflow = BufferOverflow.DROP_OLDEST,
+    )
+    val appletNotices: SharedFlow<Pair<String, dev.supermux.proto.ServerFrame.AppletNotice>> = _appletNotices.asSharedFlow()
+
     init {
         _activeHost.value = store.list().firstOrNull()?.recordId
         publishing { pub ->
@@ -784,6 +791,7 @@ class FleetStore(
         conn.jobs += fleetScope.launch { app.lastRead.collect { onHostLastRead(recordId, it) } }
         conn.jobs += fleetScope.launch { app.agentReplies.collect { _agentReplies.tryEmit(it) } }
         conn.jobs += fleetScope.launch { app.notificationsCleared.collect { _notificationsCleared.tryEmit(it) } }
+        conn.jobs += fleetScope.launch { app.appletNotices.collect { _appletNotices.tryEmit(recordId to it) } }
         conn.jobs += fleetScope.launch { app.archivedSessions.collect { onHostArchived(recordId, it) } }
         conn.jobs += fleetScope.launch { app.projects.collect { onHostProjects(recordId, it) } }
         conn.jobs += fleetScope.launch { app.workspaces.collect { onHostWorkspaces(recordId, it) } }

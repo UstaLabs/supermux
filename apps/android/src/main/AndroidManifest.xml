@@ -169,6 +169,10 @@
         <receiver
             android:name=".push.NotificationSeenReceiver"
             android:exported="false" />
+        <!-- #189: a button on an applet's notification (push/AppletActionReceiver.kt). -->
+        <receiver
+            android:name=".push.AppletActionReceiver"
+            android:exported="false" />
         <!-- The assistant overlay's windows (overlay/AssistantOverlayService.kt). specialUse: a chat
              head the user turned on; microphone: hold-to-talk while another app is in front;
              mediaProjection: your screen with hold-to-talk, once Android has asked. -->

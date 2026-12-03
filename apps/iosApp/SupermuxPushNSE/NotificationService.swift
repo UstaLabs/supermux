@@ -70,6 +70,30 @@ class NotificationService: UNNotificationServiceExtension {
         do {
             // #79: a notification about a place, not a chat (a stranger's request no Agent has yet), carries the app
             // route its tap opens; every path below starts from `best.userInfo`, so it rides along.
+            // #189: an applet's notification (`open` = `/a/<applet>/<place>`) opens that applet on the host that sent it;
+            // its buttons run the applet's actions. The app reads these keys (PushManager).
+            if let applet = note.applet, !applet.isEmpty, let open = note.open, open.hasPrefix("/a/") {
+                var info = best.userInfo
+                info["sm_applet"] = applet
+                info["sm_applet_open"] = open
+                if let host = note.hostId { info["sm_host_id"] = host }
+                best.userInfo = info
+                best.title = note.title
+                best.body = note.body
+                Self.recordLastDelivered(title: note.title, body: note.body)
+                guard !note.buttons.isEmpty else { deliver(best); return }
+                info["sm_actions"] = note.buttons.map { b -> [String: Any] in
+                    var d: [String: Any] = ["action": b.action, "title": b.title, "confirm": b.confirm]
+                    if let a = b.args { d["args"] = a }
+                    return d
+                }
+                best.userInfo = info
+                PushGroupState.registerAppletCategory(note.buttons) { category in
+                    best.categoryIdentifier = category
+                    self.deliver(best)
+                }
+                return
+            }
             if let open = note.open, !open.isEmpty {
                 var info = best.userInfo
                 info["sm_open"] = open
@@ -203,7 +227,9 @@ class NotificationService: UNNotificationServiceExtension {
         let title: String; let body: String; let sessionId: String?; var prompt: ParsedPrompt? = nil; var open: String? = nil
         /// #190: what it is about (the push's `key`, else its chat's), the moment it is about (`ts`), its host, and
         /// the notifications seen elsewhere since the last push.
-        var key: String? = nil; var at: String? = nil; var hostId: String? = nil; var clear: [String] = []
+        var key: String? = nil; var at: String? = nil; var clear: [String] = []
+        /// #189: the applet that sent it, the host it came from and its buttons.
+        var applet: String? = nil; var hostId: String? = nil; var buttons: [PushGroupState.AppletButton] = []
     }
 
     /// Parse the decrypted broker `PushPayload` JSON `{session, sessionId?, text?, kind?}`
@@ -221,8 +247,20 @@ class NotificationService: UNNotificationServiceExtension {
                                   prompt: parsePrompt(obj["request"] as? [String: Any]),
                                   open: obj["open"] as? String,
                                   key: key, at: obj["ts"] as? String,
-                                  hostId: (obj["hostId"] as? String).flatMap { $0.isEmpty ? nil : $0 },
-                                  clear: ((obj["clear"] as? [Any]) ?? []).compactMap { ($0 as? String).flatMap { $0.isEmpty ? nil : $0 } })
+                                  clear: ((obj["clear"] as? [Any]) ?? []).compactMap { ($0 as? String).flatMap { $0.isEmpty ? nil : $0 } },
+                                  applet: obj["applet"] as? String, hostId: obj["hostId"] as? String,
+                                  buttons: parseButtons(obj["actions"] as? [[String: Any]]))
+    }
+
+    /// #189: an applet notification's buttons, at most 3 (mirrors Android `PushRouter.parseActions`).
+    private static func parseButtons(_ list: [[String: Any]]?) -> [PushGroupState.AppletButton] {
+        (list ?? []).compactMap { a -> PushGroupState.AppletButton? in
+            guard let action = a["action"] as? String, !action.isEmpty else { return nil }
+            let title = (a["title"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? action
+            var args: String? = nil
+            if let o = a["args"] as? [String: Any], let d = try? JSONSerialization.data(withJSONObject: o) { args = String(data: d, encoding: .utf8) }
+            return PushGroupState.AppletButton(action: action, title: title, args: args, confirm: (a["confirm"] as? Bool) == true)
+        }.prefix(3).map { $0 }
     }
 
     /// Mirrors Android `PushRouter.parsePrompt`: permission prompts only; Allow is the one-off grant, never "always".

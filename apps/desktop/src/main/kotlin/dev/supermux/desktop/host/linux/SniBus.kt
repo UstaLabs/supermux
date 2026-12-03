@@ -54,6 +54,15 @@ interface SniBus : AutoCloseable {
     /** #190: `CloseNotification(id)`: withdraw one this bus showed. */
     fun closeNotification(id: Long) = Unit
 
+    /**
+     * #189: a notification with [actions] (key to label; the key "default" is a click on the notification itself, which
+     * servers show no button for). Answers its id, for [watchActions]; null when it couldn't be sent.
+     */
+    fun notifyWithActions(n: DesktopNotification, actions: List<Pair<String, String>>): Long? { notify(n); return null }
+
+    /** #189: calls [cb] (on a bus thread) with a notification's id and the key of the action clicked on it. */
+    fun watchActions(cb: (id: Long, key: String) -> Unit) {}
+
     /** Release the name and close the connection. */
     override fun close()
 }
@@ -190,6 +199,17 @@ class DbusJavaSniBus private constructor(private val conn: DBusConnection) : Sni
 
     override fun closeNotification(id: Long) {
         conn.getRemoteObject(NOTIFY_NAME, NOTIFY_PATH, FreedesktopNotifications::class.java).CloseNotification(UInt32(id))
+    }
+
+    override fun notifyWithActions(n: DesktopNotification, actions: List<Pair<String, String>>): Long? {
+        val hints = if (n.desktopEntry.isEmpty()) emptyMap() else mapOf<String, Variant<*>>("desktop-entry" to Variant(n.desktopEntry))
+        return conn.getRemoteObject(NOTIFY_NAME, NOTIFY_PATH, FreedesktopNotifications::class.java)
+            .Notify("supermux", UInt32(0), n.appIcon, n.summary, n.body, actions.flatMap { listOf(it.first, it.second) }, hints, -1)
+            .toLong()
+    }
+
+    override fun watchActions(cb: (id: Long, key: String) -> Unit) {
+        handlers += conn.addSigHandler(FreedesktopNotifications.ActionInvoked::class.java) { s -> cb(s.id.toLong(), s.actionKey) }
     }
 
     override fun close() {

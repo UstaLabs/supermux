@@ -65,3 +65,35 @@ fun pushOpenPlace(open: String?): SettingsPlace? {
     val sub = path.removePrefix(prefix).trimEnd('/').takeIf { it.isNotEmpty() && '/' !in it } ?: return null // platform-ok: url (an app route from the push's 'open')
     return settingsSubOrNull(SettingsSection.Channels, sub)?.let { SettingsPlace(SettingsSection.Channels, it) }
 }
+
+/** #189: the applet an applet's notification opens, and where in it ([at], else its start page). */
+data class PushApplet(val name: String, val at: String?)
+
+/**
+ * The applet a push's `open` route names (`/a/<applet>/<place>`: supermux.notify sets it), or null for anything else.
+ * The place must stay inside that applet ([dev.supermux.ui.applets.appletAt]); one that doesn't opens its start page.
+ */
+fun pushOpenApplet(open: String?): PushApplet? {
+    val route = open?.trim() ?: return null
+    val prefix = "/a/" // platform-ok: url
+    if (!route.startsWith(prefix)) return null
+    val rest = route.removePrefix(prefix)
+    val slash = rest.indexOf('/')
+    if (slash <= 0) return null
+    val name = rest.substring(0, slash).takeIf { n -> n.all { it.isLetterOrDigit() || it == '-' || it == '_' || it == '.' } && n != "." && n != ".." }
+        ?: return null
+    val inner = rest.substring(slash + 1)
+    val at = when {
+        inner.isEmpty() -> null
+        inner.startsWith("#") || inner.startsWith("?") -> dev.supermux.ui.applets.appletAt(if (inner.startsWith("?")) "/$inner" else inner)
+        else -> dev.supermux.ui.applets.appletAt("/$inner")
+    }
+    return PushApplet(name, at)
+}
+
+/**
+ * #189: this device's record of the host that sent a push ([hostId], its broker identity), or the only paired host when
+ * the push names none (an older broker); null when no record matches.
+ */
+fun pushHostRecord(hostId: String?, hosts: List<dev.supermux.host.PairedHost>): String? =
+    if (hostId.isNullOrBlank()) hosts.singleOrNull()?.recordId else hosts.firstOrNull { it.hostId == hostId }?.recordId

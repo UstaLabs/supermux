@@ -130,11 +130,8 @@ class MainActivity : ComponentActivity() {
     }
 
     /** #190: a tapped notification is seen: the host takes it off the other devices. Once per delivery. */
-    private fun reportTappedNotification(intent: android.content.Intent?) {
-        val key = intent?.getStringExtra(dev.supermux.android.push.NotificationSync.EXTRA_KEY) ?: return
-        intent.removeExtra(dev.supermux.android.push.NotificationSync.EXTRA_KEY)
-        dev.supermux.android.push.NotificationSync.reportSeen(this, intent.getStringExtra(dev.supermux.android.push.NotificationSync.EXTRA_HOST_ID), key)
-    }
+    private fun reportTappedNotification(intent: android.content.Intent?) =
+        dev.supermux.android.push.NotificationSync.reportTapped(this, intent)
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)

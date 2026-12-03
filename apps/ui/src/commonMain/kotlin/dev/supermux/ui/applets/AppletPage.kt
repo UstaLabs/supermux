@@ -76,7 +76,14 @@ fun parseAppletUri(uri: String): Pair<String, String>? {
  * ("/…" or "#…"), never another site.
  */
 fun appletAt(at: String?): String? =
-    at?.trim()?.takeIf { (it.startsWith("/") || it.startsWith("#")) && !it.startsWith("//") && it.length <= 300 } // platform-ok: url
+    at?.trim()?.takeIf { (it.startsWith("/") || it.startsWith("#")) && !it.startsWith("//") && it.length <= 300 && staysInside(it) } // platform-ok: url
+
+/** #189: no ".." among the path's segments (even percent-encoded), no backslash: it would lead out to another applet. */
+private fun staysInside(at: String): Boolean {
+    val path = at.substringBefore('?').substringBefore('#')
+    val decoded = pctDecode(path) ?: return false
+    return '\\' !in decoded && decoded.split('/').none { it == ".." } // platform-ok: url
+}
 
 /** The place an [appletUri] opens at ([appletAt]), or null. */
 fun appletUriAt(uri: String): String? =
@@ -106,9 +113,29 @@ private fun pctDecode(s: String): String? {
  * first load. Keyed by host and applet; taken once.
  */
 object AppletDeepLinks {
-    private val pending = mutableMapOf<String, String>()
-    fun note(uri: String) { val at = appletUriAt(uri) ?: return; parseAppletUri(uri)?.let { (h, n) -> pending["$h/$n"] = at } }
-    fun take(hostId: String, name: String): String? = pending.remove("$hostId/$name")
+    /** Each place with when it was asked for: a page made more than [FRESH] later doesn't take it (#189). */
+    private val pending = mutableMapOf<String, Pair<String, kotlin.time.TimeMark>>()
+    private val FRESH = kotlin.time.Duration.parse("20s")
+    private val _go = kotlinx.coroutines.flow.MutableSharedFlow<Pair<String, String>>(extraBufferCapacity = 8)
+
+    /** #189: places asked for while that applet's page may already be open: an open page goes there at once. */
+    val go: kotlinx.coroutines.flow.SharedFlow<Pair<String, String>> = _go
+
+    fun note(uri: String) { val at = appletUriAt(uri) ?: return; parseAppletUri(uri)?.let { (h, n) -> open(h, n, at) } }
+
+    /** Opens [hostId]'s [name] at [at]: a page made next takes it, and one already open goes there. */
+    fun open(hostId: String, name: String, at: String?) {
+        val place = appletAt(at) ?: return
+        pending["$hostId/$name"] = place to kotlin.time.TimeSource.Monotonic.markNow()
+        _go.tryEmit("$hostId/$name" to place)
+    }
+
+    /**
+     * The place a new page of [hostId]'s [name] opens at, once. An open page that went there itself leaves it: another
+     * page of the same applet may be on its way (an iPhone's full-screen one, while the app's own is behind it).
+     */
+    fun take(hostId: String, name: String): String? =
+        pending.remove("$hostId/$name")?.takeIf { it.second.elapsedNow() < FRESH }?.first
 }
 
 /** "https://relay.example" from "https://relay.example/p/": where the preview key is valid, which serves /a/ too. */
@@ -152,7 +179,7 @@ fun AppletPage(
     val views by (fleet?.hostViews ?: remember { kotlinx.coroutines.flow.MutableStateFlow(emptyList<dev.supermux.host.HostView>()) }).collectAsState()
     val app = remember(fleet, views, hostId) { fleet?.appForRecord(hostId) }
     when {
-        app != null -> AppletPage(app, name, modifier, onOpenChat, noEngine, reload, at)
+        app != null -> AppletPage(app, name, modifier, onOpenChat, noEngine, reload, at, linkKey = "$hostId/$name")
         fleet != null && views.isNotEmpty() && views.none { it.recordId == hostId } -> AppletMessage(localized(Str.applets_window_no_host), modifier)
         else -> Box(modifier.fillMaxSize().background(MaterialTheme.colorScheme.background))
     }
@@ -162,7 +189,7 @@ fun AppletPage(
  * One applet page, the window's own: its web view state and where it loads from. Every open is a fresh navigation from
  * the server, as a page in the Browser tab (Ahmet): nothing of an earlier open is reused. Main thread only.
  */
-internal class AppletPageModel(val app: HostStore, val name: String, val at: String? = null) {
+internal class AppletPageModel(val app: HostStore, val name: String, val at: String? = null, val linkKey: String? = null) {
     val state = WebViewState(BLANK)
     /** The applet's own origin, known once the key says where the page loads from: the bridge talks only to it. */
     var origin by mutableStateOf<String?>(null)
@@ -188,10 +215,11 @@ fun AppletPage(
     noEngine: String? = null,
     reload: kotlinx.coroutines.flow.Flow<Unit>? = null,
     at: String? = null,
+    linkKey: String? = null,
 ) {
     val cs = MaterialTheme.colorScheme
     val webViews = LocalAppWebViews.current ?: AppWebViews.app
-    val model = remember(app, name) { AppletPageModel(app, name, at) }
+    val model = remember(app, name) { AppletPageModel(app, name, at, linkKey) }
     val state = model.state
     androidx.compose.runtime.DisposableEffect(model, webViews) {
         onDispose { (state.content as? WebContent.Url)?.let { webViews.runtime.forget(it) } }
@@ -265,6 +293,13 @@ private fun AppletPageLoader(model: AppletPageModel, onOpenChat: (String) -> Uni
                 model.origin = originOf(key.url)
                 sink.put(key)
                 if (state.content !is WebContent.Url) state.load(WebContent.Url(appletPageUrl(key, name, model.at)))
+                // #189: a notification (or a widget row) tapped while this page is open: it goes to that place.
+                model.linkKey?.let { mine ->
+                    AppletDeepLinks.go.collect { (k, place) ->
+                        if (k != mine) return@collect
+                        state.load(WebContent.Url(appletPageUrl(key, name, place)))
+                    }
+                }
             }
             awaitCancellation()
         } finally {

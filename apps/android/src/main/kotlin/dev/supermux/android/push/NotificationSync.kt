@@ -88,6 +88,13 @@ object NotificationSync {
         if (cancelled > 0) Log.i(TAG, "cleared $cancelled notification(s)")
     }
 
+    /** A tapped notification's intent (MainActivity, AppletActivity): reports it seen, once per delivery. */
+    fun reportTapped(context: Context, intent: Intent?) {
+        val key = intent?.getStringExtra(EXTRA_KEY) ?: return
+        intent.removeExtra(EXTRA_KEY)
+        reportSeen(context, intent.getStringExtra(EXTRA_HOST_ID), key)
+    }
+
     /** Tells the host that sent it that [key] was seen here (a swipe, a tap): it comes off every other device. */
     fun reportSeen(context: Context, hostId: String?, key: String, done: () -> Unit = {}) {
         val app = context.applicationContext

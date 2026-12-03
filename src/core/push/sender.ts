@@ -28,7 +28,16 @@ export interface PushPayload {
   key?: string
   /** #190: notifications seen elsewhere since this device's last one: closed before this one shows. */
   clear?: string[]
+  /**
+   * #189: buttons on an applet's notification (with [applet] and an [open] of `/a/<applet>/…`): each runs one of the
+   * applet's declared actions (POST /applets/<applet>/widget/actions/<action> {args}) without opening the app; a
+   * [PushAction.confirm] one opens the applet instead, where it asks. At most 3.
+   */
+  actions?: PushAction[]
 }
+
+/** #189: one button on an applet's notification. */
+export interface PushAction { action: string; title: string; args?: Record<string, string | number | boolean>; confirm?: boolean }
 
 /**
  * #165: "this applet's widget changed", a silent push. No [session], so an app that predates it parses no notification

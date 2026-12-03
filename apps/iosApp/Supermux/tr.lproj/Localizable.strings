@@ -23,3 +23,5 @@
 /* #167: ShareCore.swift (paylaşım uzantısında da). */
 "Open supermux once, then share again." = "supermux'ı bir kez açın, sonra yeniden paylaşın.";
 "%@ is no longer there" = "%@ artık yok";
+/* #189: PushManager.swift, an applet notification's button that failed. */
+"Couldn't do “%@”: %@" = "“%@” yapılamadı: %@";

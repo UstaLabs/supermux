@@ -29,6 +29,7 @@ import { makeReadAdvancer } from "./core/session-manager/read-status"
 import { AppletService } from "./core/applets/service"
 import { createWidgetPusher } from "./core/applets/widget-push"
 import { handleAppletOp } from "./core/applets/ops"
+import { appletOpenRoute } from "./core/applets/notify"
 import { ChannelsCore, handleRoomOp } from "./core/channels/core"
 import { builtinConnectors } from "./core/channels/connectors"
 import { WhatsAppBusinessConnector } from "./channels/whatsapp-business/connector"
@@ -2529,10 +2530,24 @@ const appletService = new AppletService({
   },
   // supermux.notify: every device, like a broker notice; the applet's title is the sender.
   notify: async (applet, title, body, opts) => {
+    // #189: the desktop app has no push: it shows the notice from this frame (the same settings decide).
+    const verdict = pushVerdict({ kind: "applet", id: applet.id }, "applet", opts.needsYou)
+    if (verdict.send) {
+      webChannel?.broadcastToAll({
+        type: "applet_notice", applet: applet.name, title: applet.title, text: body ? `${title}: ${body}` : title,
+        open: appletOpenRoute(applet.name, opts.path), ...(opts.actions?.length ? { actions: opts.actions } : {}),
+      })
+    }
     await firePushToAll({
       sender: pushSender, nativeSender, nativeDevices,
       devices: () => pushStore.all().map((s) => s.device),
-      payload: { session: applet.title, text: body ? `${title}: ${body}` : title, ts: new Date().toISOString(), applet: applet.name },
+      // #189: a tap opens the applet itself (at its path); its buttons run the applet's declared actions.
+      payload: {
+        session: applet.title, text: body ? `${title}: ${body}` : title, ts: new Date().toISOString(), applet: applet.name,
+        open: appletOpenRoute(applet.name, opts.path),
+        ...(opts.actions?.length ? { actions: opts.actions } : {}),
+        hostId: hostIdentity.hostId,
+      },
       trigger: "applet_notify",
       decide: () => pushVerdict({ kind: "applet", id: applet.id }, "applet", opts.needsYou),
     })
