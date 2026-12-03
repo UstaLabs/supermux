@@ -317,6 +317,8 @@ targets:
       - path: Supermux/Applets/AppletIntents.swift
       # #165: the widget document, and the widget's own call to its host for a button.
       - path: Supermux/Applets/AppletWidgetDoc.swift
+      # Widgets v3: the layout tree, its theme, its drawing surface and its SwiftUI renderer.
+      - path: Supermux/Applets/WidgetV3
     info:
       path: SupermuxWidgets/Info.plist
       properties:

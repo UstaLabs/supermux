@@ -265,5 +265,8 @@ enum WidgetHostAccess {
             throw Failure.refused(body?["error"]?.str ?? "HTTP \((resp as? HTTPURLResponse)?.statusCode ?? 0)")
         }
         if let doc = body?["widget"], doc != .null { AppletSnapshot.putWidget(host: host, applet: applet, doc: doc) }
+        // Widgets v3: the broker answers with the new layout tree too (an older broker doesn't: the snapshot keeps the
+        // last one until the app's next refresh).
+        if let doc3 = body?["widgetDoc3"] ?? body?["widget3"], doc3 != .null { AppletSnapshot.putWidget3(host: host, applet: applet, doc: doc3) }
     }
 }
