@@ -16,6 +16,8 @@
 //   3. `didReceiveRemoteNotification` (background/content-available) with a BOOTSTRAP
 //      payload (`{"kind":"bootstrap","routingToken":...}` in `data`) →
 //        c. `registerPushDevice("ios", routingToken, PushKeypair.shared.publicKeyB64Url)`.
+//   3b. A SEALED background push (`/push/silent`, content-available) is opened in
+//      `didReceiveRemoteNotification` (`openBackground` → `route`): a "widget changed" refreshes that applet's widget.
 //   4. SEALED alerts are opened + rendered by the Notification Service Extension
 //      (`SupermuxPushNSE`), which loads the SAME keypair from the shared Keychain
 //      group — see `SupermuxPushNSE/NotificationService.swift`.
@@ -198,15 +200,25 @@ final class PushManager: NSObject {
 
     // MARK: - Step 3: bootstrap push → register device with broker
 
-    /// Handle a background remote notification.
-    /// A BOOTSTRAP payload (plaintext `{"kind":"bootstrap","routingToken":...}` in `data`)
-    /// registers this device (pubkey + routingToken) with the broker. SEALED alerts are
-    /// handled by the NSE, not here.
+    /// Handle a background remote notification: the plaintext BOOTSTRAP registers this device with the broker; a
+    /// SEALED background push (the broker's `/push/silent`, e.g. an applet's "widget changed") is opened here with the
+    /// same keypair the NSE uses and routed by what it carries. Sealed ALERTS still go to the NSE.
     func didReceiveRemoteNotification(_ userInfo: [AnyHashable: Any]) async -> UIBackgroundFetchResult {
-        guard let blob = userInfo["data"] as? String,
-              let routingToken = Self.parseBootstrapRoutingToken(blob) else {
+        if let blob = userInfo["data"] as? String, let routingToken = Self.parseBootstrapRoutingToken(blob) {
+            return await registerDevice(routingToken: routingToken)
+        }
+        guard let plaintext = Self.openBackground(userInfo) else { return .noData }
+        switch Self.route(plaintext) {
+        case .widget(let applet, let hostId):
+            // #165: an applet's widget changed: fetch it now so WidgetKit redraws without waiting for its own reload.
+            guard let host = hostId ?? AppletSnapshot.active()?.hostId else { return .noData }
+            return await WidgetHostAccess.refresh(host: host, applet: applet) ? .newData : .failed
+        case .none:
             return .noData
         }
+    }
+
+    private func registerDevice(routingToken: String) async -> UIBackgroundFetchResult {
         guard let api = makeApi() else {
             NSLog("[supermux push] bootstrap arrived but app is not paired; cannot register device")
             return .noData
@@ -223,6 +235,34 @@ final class PushManager: NSObject {
             NSLog("[supermux push] broker device registration failed: %@", error.localizedDescription)
             return .failed
         }
+    }
+
+    /// A sealed background push opened with this device's key (`data` = the sealed blob), or nil: no blob, the
+    /// plaintext bootstrap, or a blob this key can't open. Shared by every background-push kind.
+    static func openBackground(_ userInfo: [AnyHashable: Any]) -> String? {
+        guard let blob = userInfo["data"] as? String, parseBootstrapRoutingToken(blob) == nil else { return nil }
+        do { return try openSealedPush(blob, privateKey: PushKeypair.shared.privateKey) } catch {
+            NSLog("[supermux push] background push could not be opened: %@", error.localizedDescription)
+            return nil
+        }
+    }
+
+    /// What an opened background push asks for.
+    enum BackgroundPush: Equatable {
+        /// `{widget, hostId?, ts}` (WidgetRefreshPayload): redraw that applet's widget.
+        case widget(applet: String, hostId: String?)
+        case none
+    }
+
+    /// Routes an opened background push by its JSON (pure, so it is tested without APNs).
+    static func route(_ plaintext: String) -> BackgroundPush {
+        guard let data = plaintext.data(using: .utf8),
+              let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return .none }
+        if let applet = obj["widget"] as? String, !applet.isEmpty {
+            let host = (obj["hostId"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+            return .widget(applet: applet, hostId: host)
+        }
+        return .none
     }
 
     /// Parse a bootstrap payload → routingToken, else nil (a sealed blob is dot-joined
