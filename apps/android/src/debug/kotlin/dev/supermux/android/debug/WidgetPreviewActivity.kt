@@ -6,6 +6,7 @@ package dev.supermux.android.debug
 
 import android.app.Activity
 import android.appwidget.AppWidgetHost
+import android.appwidget.AppWidgetHostView
 import android.appwidget.AppWidgetManager
 import android.content.ComponentName
 import android.graphics.drawable.GradientDrawable
@@ -29,7 +30,7 @@ class WidgetPreviewActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         requestWindowFeature(android.view.Window.FEATURE_NO_TITLE)
-        host = AppWidgetHost(this, 4711)
+        host = NoPaddingHost(this, 4711)
         host.deleteHost()
         host.startListening()
         val mgr = AppWidgetManager.getInstance(this)
@@ -67,8 +68,6 @@ class WidgetPreviewActivity : Activity() {
             }
             mgr.updateAppWidgetOptions(id, opts)
             val view = host.createView(this, id, mgr.getAppWidgetInfo(id))
-            // A launcher gives the widget its whole cell; the host view's default padding would shrink it.
-            view.setPadding(0, 0, 0, 0)
             // The host view takes the provider's default padding (8 dp a side) off the sizes it reports; a launcher
             // reports the widget's own size, so hand it 16 dp more.
             if (Build.VERSION.SDK_INT >= 31) view.updateAppWidgetSize(Bundle(), listOf(SizeF(w + 16, h + 16)))
@@ -81,6 +80,21 @@ class WidgetPreviewActivity : Activity() {
             x += w + 12f
             shelf = maxOf(shelf, h)
         }
+    }
+
+    /**
+     * A launcher gives the widget its whole cell. AppWidgetHostView puts its default padding (8 dp a side) back every
+     * time setAppWidget runs (also on a provider update, after createView), so a setPadding(0) once isn't enough: the
+     * widget was drawn 16 dp smaller than the size it laid out for, and its bottom line was cut.
+     */
+    private class NoPaddingHost(context: android.content.Context, id: Int) : AppWidgetHost(context, id) {
+        override fun onCreateView(context: android.content.Context, appWidgetId: Int, appWidget: android.appwidget.AppWidgetProviderInfo?): AppWidgetHostView =
+            object : AppWidgetHostView(context) {
+                override fun setAppWidget(appWidgetId: Int, info: android.appwidget.AppWidgetProviderInfo?) {
+                    super.setAppWidget(appWidgetId, info)
+                    setPadding(0, 0, 0, 0)
+                }
+            }
     }
 
     override fun onDestroy() {

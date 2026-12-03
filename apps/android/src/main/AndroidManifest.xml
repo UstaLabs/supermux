@@ -139,6 +139,10 @@
         <receiver
             android:name=".applets.AppletWidgetPinnedReceiver"
             android:exported="false" />
+        <!-- Widgets v3 §9: the one inexact alarm at a v3 widget's next time change (applets/AppletWidgetTimer.kt). -->
+        <receiver
+            android:name=".applets.AppletWidgetTimeReceiver"
+            android:exported="false" />
         <activity
             android:name=".applets.AppletWidgetConfigActivity"
             android:theme="@style/Theme.Supermux.Main"

@@ -64,8 +64,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 
-private val HOST_KEY = stringPreferencesKey("applet_host")
-private val NAME_KEY = stringPreferencesKey("applet_name")
+internal val HOST_KEY = stringPreferencesKey("applet_host")
+internal val NAME_KEY = stringPreferencesKey("applet_name")
 /**
  * When the snapshot was last redrawn into this widget. Glance redraws a widget whose session is still open only when
  * its state changes, so every redraw ([redrawAll]) bumps this, and the content reads the snapshot inside composition.
@@ -79,6 +79,8 @@ internal suspend fun redrawAll(context: Context, widget: GlanceAppWidget) {
         updateAppWidgetState(context, id) { it[DRAWN_KEY] = now }
         widget.update(context, id)
     }
+    // Widgets v3 §9: the one alarm for the next change ahead (AppletWidgetTimer).
+    if (widget is AppletWidget) AppletWidgetTimer.schedule(context)
 }
 
 /** "Applets": the pinned applets of the app's host. */
@@ -161,6 +163,8 @@ class AppletWidget : GlanceAppWidget() {
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         AppletWidgetStore.refreshIfStale(context)
+        // A redraw the system started (boot, the periodic update) sets the next v3 timeline alarm too.
+        runCatching { AppletWidgetTimer.schedule(context) }
         val appWidgetId = runCatching { GlanceAppWidgetManager(context).getAppWidgetId(id) }.getOrDefault(AppWidgetManager.INVALID_APPWIDGET_ID)
         provideContent {
             val prefs = currentState<Preferences>()

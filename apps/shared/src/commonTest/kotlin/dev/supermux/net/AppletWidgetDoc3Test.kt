@@ -164,15 +164,15 @@ class AppletWidgetDoc3Test {
         // legend items at 2 - i·0.01, caption at 1, whole legend at 2.5
         assertEquals(
             listOf(W3Drop(caption.id), W3Drop(bar.id, W3Drop.LEGEND_ITEM + 2), W3Drop(bar.id, W3Drop.LEGEND_ITEM + 1), W3Drop(bar.id, W3Drop.LEGEND_ITEM), W3Drop(bar.id, W3Drop.LEGEND)),
-            w3DropOrder(small, 144.0, 144.0),
+            w3DropOrder(small, 144.0, 144.0, 0L),
         )
         // Hidden things and what's inside them are no longer candidates.
-        assertEquals(listOf(W3Drop(caption.id)), w3DropOrder(small, 144.0, 144.0, setOf(W3Drop(bar.id, W3Drop.LEGEND))))
+        assertEquals(listOf(W3Drop(caption.id)), w3DropOrder(small, 144.0, 144.0, 0L, setOf(W3Drop(bar.id, W3Drop.LEGEND))))
         val large = d.layouts.getValue("large") as W3Node.Col
         val list = large.children[0]
         val chart = large.children[1]
         // Rows (5 + (3 - i)·0.001; row 0 never) come after the chart (3); the last row first.
-        assertEquals(listOf(W3Drop(chart.id), W3Drop(list.id, 2), W3Drop(list.id, 1)), w3DropOrder(large, 300.0, 300.0))
+        assertEquals(listOf(W3Drop(chart.id), W3Drop(list.id, 2), W3Drop(list.id, 1)), w3DropOrder(large, 300.0, 300.0, 0L))
     }
 
     /** Every character is 0.6 em wide; a line is 1.25 em tall. */
@@ -213,6 +213,48 @@ class AppletWidgetDoc3Test {
         val caption = ((small as W3Node.Col).children[0] as W3Node.Row).children[3]
         assertTrue(W3Drop(caption.id) in r.hidden || r.overflow <= 1)
         assertTrue(r.overflow <= 1, "overflow ${r.overflow}")
+    }
+
+    private val timed = Json.parseToJsonElement(
+        """
+        {"v":3,"layouts":{"small":{"type":"col","children":[
+          {"type":"text","text":"A","when":{"until":"2026-12-03T07:30:00Z"}},
+          {"type":"text","text":"B","when":{"from":"2026-12-03T07:30:00.000Z","until":"2026-12-03T08:00:00.000Z","minW":10}},
+          {"type":"text","text":"C","when":{"from":"2026-12-03T08:00:00Z"}}]}},
+         "changes":["2026-12-03T08:00:00.000Z","2026-12-03T07:30:00.000Z"]}
+        """.trimIndent(),
+    )
+
+    @Test fun when_from_until_is_a_half_open_span() {
+        val d = W3Doc.parse(timed)!!
+        val t730 = 1_796_283_000_000L // 2026-12-03T07:30:00Z
+        val t800 = t730 + 30 * 60_000
+        val b = (d.layouts.getValue("small") as W3Node.Col).children[1].c.whenC!!
+        assertEquals(t730, b.fromMs)
+        assertEquals(t800, b.untilMs)
+        assertTrue(!b.ok(100.0, 100.0, t730 - 1))
+        assertTrue(b.ok(100.0, 100.0, t730))
+        assertTrue(b.ok(100.0, 100.0, t800 - 1))
+        assertTrue(!b.ok(100.0, 100.0, t800))
+        assertTrue(!b.ok(5.0, 100.0, t730)) // the size condition still holds
+        assertEquals(listOf(t730, t800), d.changes)
+    }
+
+    @Test fun next_change_is_the_first_one_after_now() {
+        val d = W3Doc.parse(timed)!!
+        val t730 = 1_796_283_000_000L
+        val t800 = t730 + 30 * 60_000
+        assertEquals(t730, w3NextChange(d, t730 - 1))
+        assertEquals(t800, w3NextChange(d, t730))
+        assertEquals(t800, w3NextChange(d, t800 - 1))
+        assertNull(w3NextChange(d, t800))
+        assertNull(w3NextChange(W3Doc.parse(doc)!!, 0L)) // no time conditions: nothing ahead
+    }
+
+    @Test fun without_a_changes_list_the_times_come_from_the_nodes() {
+        val o = Json.parseToJsonElement(timed.toString().replace(Regex(""","changes":\[[^\]]*\]"""), ""))
+        val d = W3Doc.parse(o)!!
+        assertEquals(listOf(1_796_283_000_000L, 1_796_284_800_000L), d.changes)
     }
 
     private fun allText(items: List<W3Item>): List<String> = items.flatMap {
