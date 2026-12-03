@@ -307,3 +307,13 @@ test("a notice's open route reaches web and native devices unchanged", async () 
   })
   expect(got.map((p) => p.open)).toEqual(["/settings/channels/request:q_1", "/settings/channels/request:q_1"])
 })
+
+test("#190: a reply's push carries the reply's own timestamp, so an app can tell when it is read past", async () => {
+  const payloads: any[] = []
+  const { args } = baseArgs({
+    nativeSender: { sendToDevice: async (_d: string, p: any) => { payloads.push(p); return { ok: true as const } } },
+    at: "2026-12-03T10:00:00.000Z",
+  })
+  await firePushForReply(args as any)
+  expect(payloads[0].ts).toBe("2026-12-03T10:00:00.000Z")
+})
