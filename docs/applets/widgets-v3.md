@@ -31,7 +31,8 @@ The phone renderers follow it; where this document and the prototype disagree, t
   "layouts": {                    // the broker fills ALL six, so a phone only indexes
     "slim": Node, "small": Node, "medium": Node, "tall": Node, "large": Node, "xlarge": Node
   },
-  "lock": { "circular": Node, "rectangular": Node, "inline": "15 issues need you" }   // all three filled
+  "lock": { "circular": Node, "rectangular": Node, "inline": "15 issues need you" },  // all three filled
+  "changes": ["2026-12-03T07:30:00.000Z", …]   // present only when some "when" has from/until (section 9)
 }
 ```
 
@@ -59,7 +60,7 @@ Every node is an object with `"type"`. These fields are common to all types, and
 | Field | Meaning |
 |---|---|
 | `priority` | A number. Lower is dropped first when the widget doesn't fit (section 5). No priority means the node is never dropped. |
-| `when` | `{minW, maxW, minH, maxH}` against the content box. When it fails, the node doesn't exist at this size. |
+| `when` | `{minW, maxW, minH, maxH}` against the content box, and/or `{from, until}` (ISO times): the node exists from `from` up to, but not at, `until`. When it fails, the node doesn't exist at this size or moment (section 9). |
 | `tint` | `"accent"`: this node and its children take the tint colour in tinted/clear/vibrant looks (`widgetAccentable`). |
 | `pad` | A number, or `[vertical, horizontal]`. |
 | `bg` | A paint (section 4) behind the node. |
@@ -306,3 +307,21 @@ An unknown name draws `sparkle`. On Android the icons are vector drawables in th
 
 **The Android bitmap budget.** All bitmaps in one update together must stay under 6 bytes × screen pixels
 (1.5 full screens of ARGB) divided by the number of sizes sent. Draw at the device's density, capped to 2×, and use RGB_565 only when opaque.
+
+## 9. Time: a widget that changes by itself
+
+A node's `when` may hold `from` and/or `until` (ISO 8601 times, normalized to UTC by the broker). The node exists
+while `from ≤ now < until`. This is how a calendar shows "Now: Standup" until 10:30 and "Next: Design review" from
+10:30 in ONE document, with no reload.
+
+- **The broker** collects every `from`/`until` into the document's sorted `changes` list, keeping at most the first
+  48. It reports a bad time, or a `from` that isn't before `until`.
+- **iPhone:** the timeline provider makes one entry for now and one for each change ahead within the next 24 hours,
+  in order. Each entry is drawn with that entry's date as "now". Entries cost nothing from the refresh budget, and
+  WidgetKit switches at exactly those times. The timeline's reload policy stays as before.
+- **Android:** after each redraw it sets ONE inexact alarm (`AlarmManager.setWindow`, RTC, a window of about
+  1 minute; no exact-alarm permission) at the first change after now. When the alarm fires, it redraws the applet's
+  widgets, which sets the next alarm. A redraw with no change ahead cancels the alarm.
+- **Pushes stay a backup.** An applet still says "widget changed" when its data changes. Time conditions only cover
+  what the applet already knows ahead of time.
+- **Live text:** `text.time` (relative/timer/clock) keeps counting between changes, as before.

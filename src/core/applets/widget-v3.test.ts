@@ -25,7 +25,7 @@ test("the four examples parse clean, every size and Lock Screen slot filled", ()
 
 test("the fixtures the phone renderers test against are what the broker makes today", () => {
   // apps/shared/src/commonTest/resources/widgets-v3/*.json must be regenerated when normalization changes.
-  for (const k of ["issues", "growth", "jobs", "ride"]) {
+  for (const k of ["issues", "growth", "jobs", "ride", "calendar"]) {
     const ex = example(k)
     const p = parseWidget3(ex, { title: ex.title, actions: ["start-testing"] })!
     const fixture = JSON.parse(readFileSync(join(import.meta.dir, "../../../apps/shared/src/commonTest/resources/widgets-v3", `${k}.json`), "utf8"))
@@ -177,4 +177,44 @@ test("chart highlight: 0 lights the FIRST bar only, as on iPhone and Android", (
   expect(lit(2)).toEqual([false, false, true])
   expect(lit("last")).toEqual([false, false, true])
   expect(lit(undefined)).toEqual([true, true, true])
+})
+
+// ---------- time: "when" {from, until} ----------
+test("when from/until: normalized to UTC, collected as the widget's change moments, bad times reported", () => {
+  const p = parseWidget3({ v: 3, body: { type: "col", children: [
+    { type: "text", text: "Now: Standup", when: { until: "2026-12-03T10:30:00+03:00" } },
+    { type: "text", text: "Next: Review", when: { from: "2026-12-03T10:30:00+03:00", until: "2026-12-03T11:00:00+03:00", minW: 300 } },
+    { type: "text", text: "Never", when: { from: "2026-12-03T12:00:00Z", until: "2026-12-03T11:00:00Z" } },
+    { type: "text", text: "Odd", when: { from: "tomorrow-ish" } },
+  ] } }, { title: "Cal" })!
+  const kids = p.doc.layouts.small.children as Record<string, unknown>[]
+  expect(kids[0]!.when).toEqual({ until: "2026-12-03T07:30:00.000Z" })
+  expect(kids[1]!.when).toEqual({ minW: 300, from: "2026-12-03T07:30:00.000Z", until: "2026-12-03T08:00:00.000Z" })
+  expect(kids[3]!.when).toBeUndefined()
+  expect(p.doc.changes).toEqual(["2026-12-03T07:30:00.000Z", "2026-12-03T08:00:00.000Z", "2026-12-03T11:00:00.000Z", "2026-12-03T12:00:00.000Z"])
+  expect(p.problems.join("\n")).toContain(`"from" must be before "until"`)
+  expect(p.problems.join("\n")).toContain(`"tomorrow-ish" isn't a time`)
+  // No time conditions: no changes field.
+  expect(parseWidget3({ v: 3, body: "hi" }, { title: "T" })!.doc.changes).toBeUndefined()
+})
+
+test("when from/until: at most 48 change moments, the earliest kept", () => {
+  const base = Date.parse("2026-12-03T00:00:00Z")
+  const kids = Array.from({ length: 60 }, (_, i) => ({ type: "text", text: `slot ${i}`, when: { from: new Date(base + i * 600_000).toISOString() } }))
+  const p = parseWidget3({ v: 3, body: { type: "col", children: [{ type: "col", children: kids.slice(0, 30) }, { type: "col", children: kids.slice(30) }] } }, { title: "T" })!
+  expect(p.doc.changes!.length).toBe(48)
+  expect(p.doc.changes![0]).toBe("2026-12-03T00:00:00.000Z")
+  expect(p.problems.join()).toContain("more than 48 moments")
+})
+
+test("the reference renderer shows a node from 'from' up to, not at, 'until'", () => {
+  const src = readFileSync(join(import.meta.dir, "widget-v3-render.js.tmpl"), "utf8")
+  const window: { W3?: { whenOk: (w: object, ctx: object) => boolean } } = {}
+  new Function("window", src)(window)
+  const w = { from: "2026-12-03T07:30:00.000Z", until: "2026-12-03T08:00:00.000Z" }
+  const at = (iso: string) => window.W3!.whenOk(w, { w: 100, h: 100, now: Date.parse(iso) })
+  expect(at("2026-12-03T07:29:59Z")).toBe(false)
+  expect(at("2026-12-03T07:30:00Z")).toBe(true)
+  expect(at("2026-12-03T07:59:59Z")).toBe(true)
+  expect(at("2026-12-03T08:00:00Z")).toBe(false)
 })

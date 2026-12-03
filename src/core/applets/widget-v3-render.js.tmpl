@@ -112,8 +112,8 @@ const ROLES = {
   label: { size: 10.5, weight: 650, upper: true, track: 0.4, color: 'text2' },
   mono: { size: 11.5, weight: 600, mono: true, tab: true },
 }
-function fmtTime(t) {
-  const to = new Date(t.to).getTime(), now = Date.now(), d = Math.round((to - now) / 1000)
+function fmtTime(t, now = Date.now()) {
+  const to = new Date(t.to).getTime(), d = Math.round((to - now) / 1000)
   if (t.style === 'clock') return new Date(t.to).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
   if (t.style === 'timer') { const s = Math.abs(d), h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60; return `${h}:${String(m).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}` }
   const s = Math.abs(d), h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60
@@ -224,7 +224,10 @@ const el = (tag, cls) => { const e = document.createElement(tag); if (cls) e.cla
 const DEFER = [] // drawings painted after fitting, at their final size
 
 function whenOk(w, ctx) {
-  return !((w.minW && ctx.w < w.minW) || (w.maxW && ctx.w > w.maxW) || (w.minH && ctx.h < w.minH) || (w.maxH && ctx.h > w.maxH))
+  if ((w.minW && ctx.w < w.minW) || (w.maxW && ctx.w > w.maxW) || (w.minH && ctx.h < w.minH) || (w.maxH && ctx.h > w.maxH)) return false
+  // Time: from ≤ now < until (the phones switch at exactly these moments, with no reload).
+  const now = ctx.now ?? Date.now()
+  return !((w.from && now < Date.parse(w.from)) || (w.until && now >= Date.parse(w.until)))
 }
 
 function node(n, ctx) {
@@ -273,7 +276,7 @@ const NODES = {
     const e = el('div', 'tx')
     textStyle(e, n.role, ctx, n)
     if (n.runs) for (const r of n.runs) { const s = el('span'); s.textContent = r.text; if (r.color) s.style.color = paint(r.color, r.tint === 'accent' ? { ...ctx, tint: true } : ctx); if (r.weight) s.style.fontWeight = r.weight; if (r.role) textStyle(s, r.role, ctx, r); e.appendChild(s) }
-    else e.textContent = n.time ? fmtTime(n.time) : n.text
+    else e.textContent = n.time ? fmtTime(n.time, ctx.now) : n.text
     const lines = n.lines ?? 1
     if (lines === 1) e.classList.add('l1'); else { e.classList.add('lc'); e.style.webkitLineClamp = lines }
     if (n.align) e.style.textAlign = n.align
@@ -485,7 +488,7 @@ function fit(root) {
 }
 
 /** One widget at one size, mounted into [host]. */
-function renderWidget(doc, host, { platform, look, w, h, name, scale = 1, xray = false, lock = null }) {
+function renderWidget(doc, host, { platform, look, w, h, name, scale = 1, xray = false, lock = null, now = Date.now() }) {
   const T = makeTheme(doc, lock ? 'vibrant' : look, platform)
   const frame = el('div', `widget ${platform} ${look}${lock ? ' lock ' + lock : ''}`)
   frame.style.width = w + 'px'; frame.style.height = h + 'px'
@@ -495,7 +498,7 @@ function renderWidget(doc, host, { platform, look, w, h, name, scale = 1, xray =
   const pad = lock || pick.layout?.bleed ? 0 : platform === 'ios' ? (w > 300 && h > 300 ? 16 : 15) : 14
   const root = el('div', 'wroot'); root.style.padding = pad + 'px'
   frame.appendChild(root)
-  const ctx = { T, w: w - pad * 2, h: h - pad * 2, scale, platform, look }
+  const ctx = { T, w: w - pad * 2, h: h - pad * 2, scale, platform, look, now }
   DEFER.length = 0
   const inner = node(pick.layout, ctx)
   if (inner) { inner.classList.add('rootnode'); root.appendChild(inner) }
@@ -507,4 +510,4 @@ function renderWidget(doc, host, { platform, look, w, h, name, scale = 1, xray =
   return { frame, dropped, pick }
 }
 
-window.W3 = { renderWidget, SIZES, ICONS, svgToDraw, makeTheme, contrast, barLit }
+window.W3 = { renderWidget, SIZES, ICONS, svgToDraw, makeTheme, contrast, barLit, whenOk }

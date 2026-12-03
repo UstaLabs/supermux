@@ -178,13 +178,19 @@ Phone widget (Home Screen, Lock Screen, StandBy; iPhone, iPad, Android). Do it w
     draw {view: [w, h], ops: [{path|rect|circle|line|text|group …, fill?, stroke?, w?}], label} (gradients:
     {"linear": [x1,y1,x2,y2], "stops": ["accent", "accent/0.2"]}) · svg {svg: "<svg…>", label} (turned into a drawing).
     Every node may have: priority (dropped first, lowest first, when the size is too small: give a priority to
-    everything that is nice-to-have), when {minW, maxW, minH, maxH}, grow, w, h, pad, bg, radius, href, action, args,
+    everything that is nice-to-have), when {minW, maxW, minH, maxH, from, until}, grow, w, h, pad, bg, radius, href, action, args,
     tint: "accent" (what takes the colour in the phone's tinted and clear looks), label.
     Text roles: display (the one big number) · big · title · headline · body · sub · caption · label (small caps) · mono.
     Colours: accent text text2 text3 fill sep good bad warn surface, or #rrggbb, each with an optional /0.3.
     Icons: tray question flask play check clock eye heart film briefcase send x bolt bike mountain flame calendar up
     down chevron sparkle timer star bell person chart dot.
     Lists fill the room they have and drop rows from the bottom; "more" says how many are hidden.
+  TIME: a widget changes by itself, with no reload, when nodes carry "when": {"from": ISO, "until": ISO} (shown from
+    "from" up to, not at, "until"; ISO with a zone, e.g. 2026-12-03T10:30:00+03:00). Put what is true at each moment in
+    ONE document: {"type": "text", "text": "Now: Standup", "when": {"until": "…10:30…"}} and
+    {"type": "text", "text": "Next: Design review", "when": {"from": "…10:30…", "until": "…11:00…"}}. The phones switch at
+    exactly those times (iPhone: timeline entries; Android: an alarm), up to 48 moments, the next 24 h on iPhone. For a
+    countdown use text "time" (it ticks by itself). Still say "widget changed" when your DATA changes.
   The older formats still work: {"v": 2, "layouts": {…blocks…}} and {"value": "3", "label": "open", "lines": ["…"]}.
   After a change: supermux applet widget changed APPLET, or POST $SUPERMUX_URL/applet-api/widget with the
   X-Supermux-Applet-Token header, so widgets update now.

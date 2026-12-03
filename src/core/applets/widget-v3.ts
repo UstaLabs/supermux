@@ -20,11 +20,15 @@ export interface WidgetDoc3 {
   theme: { accent: string; surface: "plain" | "tint" | "accent" | "gradient"; gradient?: [string, string] }
   layouts: Record<V3Class, Node>
   lock: { circular: Node; rectangular: Node; inline: string }
+  /** The moments (ISO, sorted, ≤ 48) a "when" {from, until} flips: iPhone makes a timeline entry for each one ahead, Android
+   *  sets an alarm for the next. Absent when nothing in the widget depends on the time. */
+  changes?: string[]
 }
 export interface ParsedWidget3 { doc: WidgetDoc3; summary: WidgetSummary | null; problems: string[] }
 
 const MAX_BYTES = 64 * 1024
 const MAX_NODES = 400
+const MAX_CHANGES = 48
 const HEX = /^#[0-9a-fA-F]{6}$/
 const TOKENS = new Set(["accent", "text", "text2", "text3", "fill", "sep", "good", "bad", "warn", "info", "surface"])
 const ROLES = new Set(["display", "big", "title", "headline", "body", "sub", "caption", "label", "mono"])
@@ -50,6 +54,8 @@ export function paint(x: unknown): string | undefined {
 class Reader {
   problems: string[] = []
   nodes = 0
+  /** Every from/until in the document: the moments the widget changes by itself. */
+  times = new Set<string>()
   constructor(private readonly actions: Set<string>) {}
 
   note(p: string) { if (this.problems.length < 40 && !this.problems.includes(p)) this.problems.push(p) }
@@ -89,10 +95,19 @@ class Reader {
     if (!p) this.note(`${where}.${field}: "${String(x).slice(0, 30)}" isn't a colour (a role like accent, text2, good, or #rrggbb, with an optional /0.5)`)
     return p
   }
-  when(x: unknown): Record<string, number> | undefined {
+  /** Size conditions (minW…maxH) and time conditions (from/until: the node exists from, and up to but not at, until). */
+  when(x: unknown, where = "when"): Record<string, number | string> | undefined {
     if (!isObj(x)) return undefined
-    const out: Record<string, number> = {}
+    const out: Record<string, number | string> = {}
     for (const k of ["minW", "maxW", "minH", "maxH"]) { const n = num(x[k]); if (n !== undefined) out[k] = n }
+    for (const k of ["from", "until"] as const) {
+      if (x[k] === undefined) continue
+      const t = typeof x[k] === "string" || typeof x[k] === "number" ? Date.parse(String(x[k])) : NaN
+      if (Number.isNaN(t)) { this.note(`${where}.${k}: "${String(x[k]).slice(0, 30)}" isn't a time (use ISO 8601 with a zone, e.g. 2026-12-03T10:30:00+03:00)`); continue }
+      out[k] = new Date(t).toISOString()
+      this.times.add(out[k] as string)
+    }
+    if (typeof out.from === "string" && typeof out.until === "string" && out.from >= out.until) this.note(`${where}: "from" must be before "until"; the node never shows`)
     return Object.keys(out).length ? out : undefined
   }
 
@@ -100,7 +115,7 @@ class Reader {
     const pad = typeof b.pad === "number" ? b.pad : Array.isArray(b.pad) && b.pad.length === 2 && b.pad.every((n) => typeof n === "number") ? b.pad : undefined
     const action = b.action !== undefined ? this.action(b.action, where) : undefined
     return clean({
-      priority: num(b.priority), when: this.when(b.when), tint: b.tint === "accent" ? "accent" : undefined, pad,
+      priority: num(b.priority), when: this.when(b.when, `${where}.when`), tint: b.tint === "accent" ? "accent" : undefined, pad,
       bg: this.paintOr(b.bg, where, "bg"), radius: num(b.radius),
       border: isObj(b.border) ? clean({ color: this.paintOr(b.border.color, where, "border.color"), w: num(b.border.w) }) : undefined,
       opacity: num(b.opacity) !== undefined ? Math.min(1, Math.max(0, b.opacity as number)) : undefined,
@@ -306,11 +321,17 @@ export function parseWidget3(raw: unknown, opts: { title: string; actions?: stri
   const rectangular = (lock.rectangular !== undefined ? r.node(lock.rectangular, "lock.rectangular") : null) ?? { type: "col", gap: 1, children: [{ type: "text", text: title, role: "headline" }, ...texts.map((t) => ({ type: "text", text: t, role: "caption" }))] }
   const inline = str(lock.inline, 48) ?? label ?? (fig ? `${fig.text}${fig.sub ? " " + fig.sub : ""} · ${title}` : title)
 
+  let changes = [...r.times].sort()
+  if (changes.length > MAX_CHANGES) {
+    r.note(`more than ${MAX_CHANGES} moments in "when" from/until; only the first ${MAX_CHANGES} change the widget by themselves (push "widget changed" for the rest)`)
+    changes = changes.slice(0, MAX_CHANGES)
+  }
   const doc: WidgetDoc3 = clean({
     v: 3 as const, title, href: appPath(raw.href), label,
     theme: clean({ accent, surface, gradient }),
     layouts: filled,
     lock: { circular: circular as Node, rectangular: rectangular as Node, inline },
+    changes: changes.length ? changes : undefined,
   })
   if (JSON.stringify(doc).length > MAX_BYTES) { r.note(`the widget is over ${MAX_BYTES / 1024} KB after normalizing; simplify it (fewer sizes or smaller drawings)`); return null }
   // Older apps draw a v1 summary: the small size's big number, its label, the first rows.
