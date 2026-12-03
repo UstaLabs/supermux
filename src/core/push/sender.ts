@@ -23,6 +23,11 @@ export interface PushPayload {
   /** #79: where a tap on the notification opens the app, as an app route path (e.g. "/settings/channels/request:q_…").
    * Absent: the app's usual target (the session). Apps that predate it ignore it. */
   open?: string
+  /** #190: what this notification is about, the same on every device (`chat:<sessionId>`, `request:<id>`, …; see
+   * `notificationKey`). Clients tag the notification with it so a clear naming it takes it off. Set by the broker. */
+  key?: string
+  /** #190: notifications seen elsewhere since this device's last one: closed before this one shows. */
+  clear?: string[]
 }
 
 /**

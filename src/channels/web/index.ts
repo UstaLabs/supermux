@@ -1,3 +1,4 @@
+import { cleanKeys } from "../../core/push/clear"
 import type { Channel, ChannelCapabilities, InboundAttachment, InboundMessage, OutboundAction, OutboundContext, OutboundResult } from "../channel"
 import { checkAvatar, readAvatar, writeAvatar } from "../../core/agents/avatar"
 import { DeviceStore, DEVICE_NAME_MAX } from "./device-store"
@@ -421,6 +422,10 @@ export interface WebChannelOpts {
   getDrafts?: () => Record<string, string>         // sessionId -> draft text (snapshot)
   setDraft?: (sessionId: string, text: string | null) => void
   markRead?: (sessionId: string) => void           // advance read + broadcast session_read
+  /** #190: notifications [device] saw (tapped, swiped away): they come off every other device. */
+  notificationsSeen?: (device: string, keys: string[]) => void
+  /** #190: the clears [device] missed while away, sent right after its snapshot (and forgotten). */
+  takeNotificationClears?: (device: string) => string[]
   getModels?: (agent: AgentKind) => { id: string; displayName: string }[]
   refreshModels?: (agent: AgentKind) => Promise<void>
   switchModel?: (sessionName: string, model: string, applyNow?: boolean) => Promise<{ ok: true; status: "applied" | "queued" } | { ok: false; error: string }>
@@ -2086,6 +2091,9 @@ export class WebChannel implements Channel {
       if (requirements) ws.send(JSON.stringify({ type: "host_requirements", requirements }))
       const keepAwake = this.opts.getKeepAwake?.()
       if (keepAwake) ws.send(JSON.stringify({ type: "keep_awake", keepAwake }))
+      // #190: notifications seen on another device while this one was away: it takes them off now.
+      const cleared = this.opts.takeNotificationClears?.(ws.data.deviceName)
+      if (cleared?.length) ws.send(JSON.stringify({ type: "notifications_cleared", keys: cleared }))
       if (perf) {
         // After the send, so measuring what the bytes are made of never delays the app.
         const keyBytes = Object.fromEntries(Object.entries(snapshot).map(([k, v]) => [k, JSON.stringify(v)?.length ?? 0]))
@@ -4262,6 +4270,17 @@ export class WebChannel implements Channel {
       const body = await req.json().catch(() => ({})) as Record<string, unknown>
       this.opts.setMute(id, !!body.muted)
       this.broadcastToAll({ type: "session_state", session: id, mute: !!body.muted })
+      return this.json({ ok: true })
+    }
+    if (method === "POST" && path === "/notifications/seen") {
+      // #190: a notification tapped or swiped away here (often from a closed app or the service worker): the same one
+      // comes off the device's other screens. Body {keys: string[]}, each a notification's `key` as its push carried it.
+      const auth = this.authenticate(req)
+      if (!auth.ok) return this.json({ ok: false, error: "unauthorized" }, 401)
+      const body = await req.json().catch(() => ({})) as Record<string, unknown>
+      const keys = cleanKeys(body.keys)
+      if (!keys.length) return this.json({ ok: false, error: "keys must be a non-empty list of notification keys" }, 400)
+      this.opts.notificationsSeen?.(auth.device.name, keys)
       return this.json({ ok: true })
     }
     if (method === "POST" && path.match(/^\/sessions\/[^/]+\/read$/)) {

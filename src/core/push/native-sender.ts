@@ -1,4 +1,5 @@
 import type { PushPayload, WidgetRefreshPayload } from "./sender"
+import type { ClearPayload } from "./clear"
 import type { DevicePushTokenStore } from "./device-tokens"
 
 export interface PlatformPushAdapter {
@@ -7,9 +8,9 @@ export interface PlatformPushAdapter {
 }
 
 export interface NativePushSender {
-  sendToDevice(device: string, payload: PushPayload | WidgetRefreshPayload): Promise<{ ok: true } | { ok: false; gone: boolean }>
+  sendToDevice(device: string, payload: PushPayload | WidgetRefreshPayload | ClearPayload): Promise<{ ok: true } | { ok: false; gone: boolean }>
   /** #165: a push that wakes the app without showing anything; absent or refused where the relay can't send one. */
-  sendSilentToDevice?(device: string, payload: WidgetRefreshPayload): Promise<{ ok: true } | { ok: false; gone: boolean }>
+  sendSilentToDevice?(device: string, payload: WidgetRefreshPayload | ClearPayload): Promise<{ ok: true } | { ok: false; gone: boolean }>
 }
 
 export function createNativePushSender(opts: {

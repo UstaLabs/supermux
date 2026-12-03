@@ -183,6 +183,7 @@ import { loadOrGenerateVapid } from "./core/push/vapid"
 import { PushSubscriptionStore } from "./core/push/subscriptions"
 import { createPushSender } from "./core/push/sender"
 import { firePushForReply, firePushForRequest, firePushToAll } from "./core/push/hook"
+import { createNotificationLedger } from "./core/push/clear"
 import { brokerLang, t as brokerText, type MessageKey } from "./core/i18n/messages"
 import { DevicePushTokenStore } from "./core/push/device-tokens"
 import { createRelayClient } from "./core/push/relay-adapter"
@@ -1228,12 +1229,24 @@ const vapidSubject = process.env.MUX_WEB_VAPID_SUBJECT ?? (() => {
 })()
 const vapid = loadOrGenerateVapid(join(STATE_DIR, "push-keys.json"), vapidSubject)
 const pushStore = new PushSubscriptionStore(db)
-const pushSender = createPushSender({ vapid, store: pushStore })
 /** #123: a web device's language, as its app said when it subscribed (undefined = English). */
 const pushLangOf = (device: string): string | undefined => pushStore.get(device)?.lang
 const deviceTokenStore = new DevicePushTokenStore(db)
 const relayUrl = process.env.MUX_PUSH_RELAY_URL ?? "https://push.supermux.dev"
-const nativeSender = createRelayClient({ store: deviceTokenStore, relayUrl })
+const relayClient = createRelayClient({ store: deviceTokenStore, relayUrl })
+// #190: a notification seen on one device comes off the others. Every push goes through the ledger, which tags it with
+// its key and remembers where it went; a clear reaches the phones as a silent push (iOS: a background one, sent only
+// through a relay that has /push/silent), the open apps as a frame, and everything else with its next notification.
+const notificationLedger = createNotificationLedger({
+  nativePlatform: (device) => deviceTokenStore.get(device)?.platform,
+  sendClear: (device, payload, platform) => platform === "ios"
+    ? (relayClient.sendSilentToDevice?.(device, payload) ?? Promise.resolve())
+    : relayClient.sendToDevice(device, payload),
+  broadcast: (frame) => webChannel?.broadcastToAll(frame),
+  hostId: () => hostIdentity.hostId,
+})
+const pushSender = notificationLedger.wrapWeb(createPushSender({ vapid, store: pushStore }))
+const nativeSender = notificationLedger.wrapNative(relayClient)
 const nativeDevices = () => deviceTokenStore.all().filter((r) => r.routing_token).map((r) => r.device)
 const viewingTracker = new ViewingTracker()
 log.info("push_ready", { publicKey: vapid.publicKey.slice(0, 16) + "…", subject: vapid.subject })
@@ -2344,6 +2357,8 @@ function wireAdapterEvents(adapter: AgentAdapter, sessionId: string): void {
     // #143 (team rule): who answered, recorded with the close and logged.
     const by = answeredBy.take(sessionId, ev.requestId)
     log.info("request_closed", { session: sessionId, requestId: ev.requestId, outcome: ev.outcome, ...(ev.answerLabel ? { answer: ev.answerLabel } : {}), ...(by ? { answered_by: by } : {}) })
+    // #190: an answered (or gone) prompt's notification comes off every device.
+    notificationLedger.cleared([`request:${ev.requestId}`], { reason: `request_${ev.outcome}` })
     webChannel?.broadcastToAll({
       type: "request_closed",
       session: sessionId,
@@ -2564,11 +2579,14 @@ const channelsCore = new ChannelsCore(db, {
         session: agent?.name ?? "Channels", ...(agent ? { sessionId: agent.id } : {}), text: `${n.title}: ${n.body}`, ts: new Date().toISOString(),
         ...(agent && n.actions.length ? { request: { requestId: `ch:${n.key}`, kind: "question" as const, options: n.actions } } : {}),
         ...(n.open ? { open: n.open } : {}),
+        key: `channels:${n.key}`,
       },
       trigger: "channels",
       decide: () => pushVerdict(agent ? sessionPushSource(agent.id) : { kind: "supermux" }, "request", true),
     }).catch((err) => log.warn("channels_push_failed", { err: err?.message ?? String(err) }))
   },
+  // #190: handled (approved, ignored, sent, dropped, expired, re-linked): its notification comes off every device.
+  clearNeedsYou: (key) => notificationLedger.cleared([`channels:${key}`], { reason: "channels" }),
   secrets: { get: (id) => channelsSecrets.get(id), put: (id, v) => channelsSecrets.put(id, v), delete: (id) => channelsSecrets.delete(id) },
   files: {
     put: async (path, meta) => {
@@ -3004,7 +3022,11 @@ updateChecker?.start()
 const advanceRead = makeReadAdvancer({
   sessions: registry.sessions,
   messages: messageLog,
-  broadcast: (frame) => webChannel?.broadcastToAll(frame),
+  broadcast: (frame) => {
+    webChannel?.broadcastToAll(frame)
+    // #190: read here, so its notifications come off every other device (not the ones looking at it: they did it).
+    notificationLedger.cleared([`chat:${frame.session}`], { except: viewingTracker.presentDevicesFor(frame.session), reason: "read" })
+  },
 })
 
 // Host identity (Ed25519 keypair, derived hostId) + one-time pairing claims.
@@ -3417,6 +3439,9 @@ if (MUX_WEB_PORT && MUX_WEB_PUBLIC_URL) {
     getDrafts: () => registry.sessions.allDrafts(),
     setDraft: (id, text) => registry.sessions.setDraft(id, text),
     markRead: (id) => advanceRead(id),
+    // #190: a notification tapped or swiped away on [device] comes off the others; the clears it missed, on connect.
+    notificationsSeen: (device, keys) => notificationLedger.cleared(keys, { except: [device], reason: "seen" }),
+    takeNotificationClears: (device) => notificationLedger.takeForConnect(device),
     getModels: (agent) => modelCache.get(agent).map((m) => ({ id: m.id, displayName: m.displayName })),
     refreshModels: (agent) => refreshAgentModels(agent),
     switchModel: async (id, model, applyNow) => {
