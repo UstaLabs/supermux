@@ -472,6 +472,8 @@ extension PushAppDelegate: UNUserNotificationCenterDelegate {
         // #189: an applet's notification: a button runs its action (or, for one the applet confirms, opens it); a tap
         // opens the applet itself, at the notification's place, on the host that sent it.
         if let applet = info["sm_applet"] as? String, let open = info["sm_applet_open"] as? String {
+            // A swipe-away is not a tap: it opens nothing.
+            if response.actionIdentifier == UNNotificationDismissActionIdentifier { return }
             let hostId = info["sm_host_id"] as? String
             if response.actionIdentifier.hasPrefix(PushGroupState.appletActionPrefix),
                let i = Int(response.actionIdentifier.dropFirst(PushGroupState.appletActionPrefix.count)),
