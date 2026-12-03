@@ -98,6 +98,11 @@ class SupermuxMessagingService : FirebaseMessagingService() {
             Log.w(TAG, "failed to decrypt sealed push: ${e.message}")
             return
         }
+        // #190: "these were seen on another device": take them off, show nothing.
+        PushRouter.parseClear(plaintext)?.let { keys ->
+            NotificationSync.cancelKeys(applicationContext, keys)
+            return
+        }
         // #165: "an applet's widget changed": nothing to show, the widgets ask the host for what's true now.
         if (PushRouter.parseWidgetRefresh(plaintext) != null) {
             val app = applicationContext
@@ -114,6 +119,8 @@ class SupermuxMessagingService : FirebaseMessagingService() {
             Log.w(TAG, "decrypted payload did not parse as a notification")
             return
         }
+        // #190: what was seen elsewhere since the last push goes first.
+        if (note.clear.isNotEmpty()) NotificationSync.cancelKeys(applicationContext, note.clear)
         postNotification(note)
         // An applet said something: its Home screen widgets (W1) ask the broker for what's true now.
         if (note.applet != null) {
@@ -136,6 +143,9 @@ class SupermuxMessagingService : FirebaseMessagingService() {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
             note.sessionId?.let { putExtra(EXTRA_SESSION_ID, it) }
             note.open?.let { putExtra(EXTRA_OPEN, it) }
+            // #190: a tap is "seen": MainActivity tells the host, which takes it off the other devices.
+            note.key?.let { putExtra(NotificationSync.EXTRA_KEY, it) }
+            note.hostId?.let { putExtra(NotificationSync.EXTRA_HOST_ID, it) }
         }
         val pending = PendingIntent.getActivity(
             this,
@@ -156,6 +166,8 @@ class SupermuxMessagingService : FirebaseMessagingService() {
             // shows the summary below only once 2+ children exist; a lone notification stands
             // on its own.
             .setGroup(GROUP_KEY)
+        // #190: its key and moment, so a clear or the read map can take it off; a swipe reports it seen.
+        NotificationSync.tag(this, builder, note.key, note.at, note.hostId)
 
         // #143: a permission prompt is answered from here. Its own id, so a later reply in the session doesn't
         // replace it; Allow only after the device unlock, Deny at once.

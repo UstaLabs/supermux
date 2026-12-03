@@ -28,7 +28,7 @@ class ContractTest {
             "fs_dir", "fs_gone", "fs_err",
             "accounts_changed", "account_login_state", "agents_changed", "accounts_settings", "session_state_account", "limit_wait",
             "reply_stream", "reply_stream_thinking", "reply_stream_end", "message_append_live", "activity_append_live", "snapshot_live",
-            "proxy_created", "proxy_updated", "proxy_removed", "applets_changed",
+            "proxy_created", "proxy_updated", "proxy_removed", "applets_changed", "notifications_cleared",
             "notification_prefs", "message_append_alert",
             "channels_account", "channels_account_removed", "channels_room", "channels_room_removed", "channels_request", "channels_login",
             "channels_message", "channels_draft", "message_append_room_card",
@@ -101,6 +101,7 @@ class ContractTest {
                 is ServerFrame.ProxyUpdated -> {}
                 is ServerFrame.ProxyRemoved -> assertEquals("p-5173", frame.domain)
                 ServerFrame.AppletsChanged -> {}
+                is ServerFrame.NotificationsCleared -> assertEquals(listOf("chat:s1", "request:r1"), frame.keys)
                 is ServerFrame.ChannelsMessage -> assertEquals("woke", frame.message.state)
                 is ServerFrame.ChannelsDraft -> assertEquals("d_7f2", frame.draft.id)
                 is ServerFrame.AgentAvatarChanged -> {}

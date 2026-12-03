@@ -246,6 +246,19 @@ interface PushRegistrar {
 
     /** Drop any notification still showing for [sessionId] (the user just opened that chat). */
     fun cancelForSession(sessionId: String)
+
+    /**
+     * #190: take off the notifications with these keys ([dev.supermux.push.NotificationKeys]): they were seen on
+     * another device. Called the moment a connected host says so (`notifications_cleared`).
+     */
+    fun clearKeys(keys: List<String>) = Unit
+
+    /**
+     * #190: take off every chat notification its chat has been read past ([dev.supermux.push.NotificationKeys.isStale]);
+     * [lastRead] is every host's session → last_read_at. Called on launch, on every return to the foreground and
+     * whenever the read map moves, so whatever a missed clear left behind goes then.
+     */
+    fun reconcile(lastRead: Map<String, String>) = Unit
 }
 
 /**

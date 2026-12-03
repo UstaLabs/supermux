@@ -790,6 +790,14 @@ sealed interface ServerFrame {
     @Serializable @SerialName("applets_changed")
     data object AppletsChanged : ServerFrame
 
+    /**
+     * #190: these notifications were seen on some device (a chat read, a prompt answered, a tap or a swipe): take them
+     * off this one. Each key is a push's `key` (`chat:<sessionId>`, `request:<id>`, `applet:…`, `channels:…`); see
+     * [dev.supermux.push.NotificationKeys].
+     */
+    @Serializable @SerialName("notifications_cleared")
+    data class NotificationsCleared(val keys: List<String>) : ServerFrame
+
     /** #183 Channels: a new or changed room message (edited, deleted, a reaction, a state moved). */
     @Serializable @SerialName("channels_message")
     data class ChannelsMessage(val room_id: String, val message: RoomMessage) : ServerFrame

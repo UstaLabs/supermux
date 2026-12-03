@@ -699,6 +699,13 @@ class FleetStore(
     )
     val agentReplies: SharedFlow<AgentReplyEvent> = _agentReplies.asSharedFlow()
 
+    /** #190: every connected host's `notifications_cleared` keys, for the platform's notifications to drop. */
+    private val _notificationsCleared = MutableSharedFlow<List<String>>(
+        extraBufferCapacity = 32,
+        onBufferOverflow = BufferOverflow.DROP_OLDEST,
+    )
+    val notificationsCleared: SharedFlow<List<String>> = _notificationsCleared.asSharedFlow()
+
     init {
         _activeHost.value = store.list().firstOrNull()?.recordId
         publishing { pub ->
@@ -776,6 +783,7 @@ class FleetStore(
         conn.jobs += fleetScope.launch { app.agentState.collect { onHostAgent(recordId, it) } }
         conn.jobs += fleetScope.launch { app.lastRead.collect { onHostLastRead(recordId, it) } }
         conn.jobs += fleetScope.launch { app.agentReplies.collect { _agentReplies.tryEmit(it) } }
+        conn.jobs += fleetScope.launch { app.notificationsCleared.collect { _notificationsCleared.tryEmit(it) } }
         conn.jobs += fleetScope.launch { app.archivedSessions.collect { onHostArchived(recordId, it) } }
         conn.jobs += fleetScope.launch { app.projects.collect { onHostProjects(recordId, it) } }
         conn.jobs += fleetScope.launch { app.workspaces.collect { onHostWorkspaces(recordId, it) } }

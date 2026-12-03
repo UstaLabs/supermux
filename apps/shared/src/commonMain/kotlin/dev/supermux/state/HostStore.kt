@@ -556,6 +556,13 @@ class HostStore(
     )
     val agentReplies: SharedFlow<AgentReplyEvent> = _agentReplies.asSharedFlow()
 
+    /** #190: notifications seen on another device (`notifications_cleared`): the app takes them off this one at once. */
+    private val _notificationsCleared = MutableSharedFlow<List<String>>(
+        extraBufferCapacity = 32,
+        onBufferOverflow = BufferOverflow.DROP_OLDEST,
+    )
+    val notificationsCleared: SharedFlow<List<String>> = _notificationsCleared.asSharedFlow()
+
     // ── LSP (M4g-3/M4g-4) ───────────────────────────────────────────────────────────
     // lsp_status keyed "session|path" (mirrors AppViewModel:163-166); lsp_ready/lsp_error/lsp_exit
     // patch matching entries via [markLspState] since they only carry session+serverId. lsp_rpc
@@ -953,6 +960,7 @@ class HostStore(
             ServerFrame.AgentsChanged -> _agentsChanged.tryEmit(Unit)
             is ServerFrame.ProxyCreated, is ServerFrame.ProxyUpdated, is ServerFrame.ProxyRemoved -> refreshPreviewRoutes()
             ServerFrame.AppletsChanged -> refreshApplets()
+            is ServerFrame.NotificationsCleared -> _notificationsCleared.tryEmit(frame.keys)
             // #183: the Agent side's Channels repository collects these from client.frames itself.
             is ServerFrame.ChannelsMessage, is ServerFrame.ChannelsDraft -> Unit
             is ServerFrame.AccountLoginState -> _accountLogins.tryEmit(frame.toDto())

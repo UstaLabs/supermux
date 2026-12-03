@@ -1826,6 +1826,7 @@ async function onAssistantMessage(
         nativeSender,
         nativeDevices,
         hostId: hostIdentity.hostId,
+        at: entry.ts,
       }).catch((err) => log.warn("push_hook_failed", { err: err?.message ?? String(err) }))
       const mid = (res.value as any)?.message_id
       // Store the immutable session ID, not the name: classifyInbound's quote-reply

@@ -51,6 +51,9 @@ export interface FirePushArgs {
   /** This broker's host identity, echoed into the payload so multi-host clients
    * route the notification to the right host (spec §5). */
   hostId?: string
+  /** #190: the reply's own timestamp (its message log entry). The push's `ts` is it, so an app can tell the
+   * notification is stale once the chat is read up to it. Absent: now. */
+  at?: string
   /** #123: a web device's language tag (its push subscription's); the preview is worded in it, English when unknown. */
   langOf?: (device: string) => string | undefined
   log?: Logger
@@ -86,7 +89,7 @@ export async function firePushForReply(args: FirePushArgs): Promise<void> {
     sessionId,
     text: extractPreview(action),
     kind: action.attachments?.[0]?.kind as any,
-    ts: new Date().toISOString(),
+    ts: args.at ?? new Date().toISOString(),
     ...(args.hostId ? { hostId: args.hostId } : {}),
   }
   for (const device of web) {

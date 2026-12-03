@@ -2025,6 +2025,9 @@ private data class OptionAnswer(val optionId: String)
 private data class RequestAnswerBody(val answer: OptionAnswer)
 
 @Serializable
+private data class NotificationsSeenBody(val keys: List<String>)
+
+@Serializable
 private data class CreateProxyBody(val sessionName: String, val port: Int, val domain: String? = null)
 
 @Serializable
@@ -2734,6 +2737,13 @@ class BrokerApi(
      */
     suspend fun answerRequest(sessionId: String, requestId: String, optionId: String) =
         postJson("$httpBase/sessions/${sessionId.encodeURLPathPart()}/requests/${requestId.encodeURLPathPart()}", RequestAnswerBody(OptionAnswer(optionId)))
+
+    /**
+     * #190: POST /notifications/seen — these notifications were tapped or swiped away here; the broker takes them off
+     * every other device. Non-2xx throws.
+     */
+    suspend fun notificationsSeen(keys: List<String>) =
+        postJson("$httpBase/notifications/seen", NotificationsSeenBody(keys))
 
     /** POST /sessions/<id>/read — advance last_read_at to now (broadcasts `session_read`). */
     suspend fun markSessionRead(id: String) {

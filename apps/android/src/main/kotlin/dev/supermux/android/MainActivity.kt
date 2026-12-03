@@ -126,6 +126,14 @@ class MainActivity : ComponentActivity() {
         handedOverPairLink = null
         setIntent(intent)
         intentState.value = intent
+        reportTappedNotification(intent)
+    }
+
+    /** #190: a tapped notification is seen: the host takes it off the other devices. Once per delivery. */
+    private fun reportTappedNotification(intent: android.content.Intent?) {
+        val key = intent?.getStringExtra(dev.supermux.android.push.NotificationSync.EXTRA_KEY) ?: return
+        intent.removeExtra(dev.supermux.android.push.NotificationSync.EXTRA_KEY)
+        dev.supermux.android.push.NotificationSync.reportSeen(this, intent.getStringExtra(dev.supermux.android.push.NotificationSync.EXTRA_HOST_ID), key)
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -162,6 +170,7 @@ class MainActivity : ComponentActivity() {
         AppUpdateNotifier.ensureChannels(this)
         push.requestPermission()
         intentState.value = intent
+        if (savedInstanceState == null) reportTappedNotification(intent)
         enableEdgeToEdge()
 
         // The persisted UI preferences. Built here — NOT from the AppViewModel — because the VM
@@ -314,6 +323,9 @@ class MainActivity : ComponentActivity() {
                 val sessionHost by vm.fleet.sessionHost.collectAsStateWithLifecycle()
                 val compact = dev.supermux.ui.adaptive.LocalWindowWidthClass.current ==
                     dev.supermux.ui.adaptive.WindowWidthClass.Compact
+
+                // #190: notifications seen on another device come off this one (and on launch / return, the stale).
+                dev.supermux.ui.push.NotificationSyncEffect(pushSeam, vm.fleet.notificationsCleared, vm.fleet.lastRead, appVisible)
 
                 // Cancel the system notification for every chat that is now on screen.
                 LaunchedEffect(ui.selectedId, workspaces, compact, appVisible) {
