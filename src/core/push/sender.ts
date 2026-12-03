@@ -23,7 +23,16 @@ export interface PushPayload {
   /** #79: where a tap on the notification opens the app, as an app route path (e.g. "/settings/channels/request:q_…").
    * Absent: the app's usual target (the session). Apps that predate it ignore it. */
   open?: string
+  /**
+   * #189: buttons on an applet's notification (with [applet] and an [open] of `/a/<applet>/…`): each runs one of the
+   * applet's declared actions (POST /applets/<applet>/widget/actions/<action> {args}) without opening the app; a
+   * [PushAction.confirm] one opens the applet instead, where it asks. At most 3.
+   */
+  actions?: PushAction[]
 }
+
+/** #189: one button on an applet's notification. */
+export interface PushAction { action: string; title: string; args?: Record<string, string | number | boolean>; confirm?: boolean }
 
 /**
  * #165: "this applet's widget changed", a silent push. No [session], so an app that predates it parses no notification

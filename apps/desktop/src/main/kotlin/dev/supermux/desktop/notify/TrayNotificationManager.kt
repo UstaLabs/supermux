@@ -19,6 +19,7 @@ class TrayNotificationManager(
     private val sniTray: SniTray? = null,
 ) : NotificationManager {
     override fun notify(sessionId: String, title: String, message: String) {
+        BalloonClicks.clear() // #189: a click is this toast's now, not an earlier applet balloon's
         if (sniTray != null && sniTray.busUp) {
             sniTray.notify(title, message)
             return

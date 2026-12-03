@@ -33,6 +33,28 @@ function openRoute(data) {
   return open.startsWith("/settings/") && !open.includes("//") ? open : null
 }
 
+// #189: an applet's notification opens the applet's own page (`/a/<applet>/<place>`, supermux.notify's route), in its
+// own tab. Only that applet's pages: the place must not climb out of it ("..", even encoded) or name another site.
+function appletRoute(data) {
+  const open = typeof data.open === "string" ? data.open : ""
+  const name = typeof data.applet === "string" ? data.applet : ""
+  const prefix = `/a/${encodeURIComponent(name)}/`
+  if (!name || !open.startsWith(prefix) || open.includes("\\") || open.length > prefix.length + 300) return null
+  const path = open.slice(prefix.length).split(/[?#]/)[0]
+  if (path.startsWith("/")) return null
+  let decoded
+  try { decoded = decodeURIComponent(path) } catch { return null }
+  return decoded.split("/").includes("..") ? null : open
+}
+
+// #189: an applet notification's buttons, as the browser shows them (some show two, Safari none).
+function appletActions(data) {
+  if (!appletRoute(data) || !Array.isArray(data.actions)) return []
+  return data.actions
+    .filter((a) => a && typeof a.action === "string" && typeof a.title === "string")
+    .slice(0, 3)
+}
+
 function isSessionPath(url, sessionId) {
   try {
     const path = new URL(url).pathname
@@ -71,19 +93,70 @@ self.addEventListener("push", (event) => {
       badge: "/icons/icon-192.png",
       // One notification per chat: a newer message replaces the older (kept in lockstep with
       // `lib/notifications.ts` `notificationTag`, which clears this set when the chat opens).
-      tag: openRoute(data) ? `cmux:${openRoute(data)}` : `cmux:${data.sessionId ?? data.session}`,
+      tag: openRoute(data) ? `cmux:${openRoute(data)}` : appletRoute(data) ? `cmux:${appletRoute(data)}` : `cmux:${data.sessionId ?? data.session}`,
       // Re-alert (sound/vibrate) when a replacement lands, so a new message in an already-shown
       // chat isn't a silent in-place swap.
       renotify: true,
-      data: { session: data.session, sessionId: data.sessionId, ts: data.ts, open: openRoute(data) },
+      data: {
+        session: data.session, sessionId: data.sessionId, ts: data.ts, open: openRoute(data),
+        applet: appletRoute(data) ? data.applet : undefined, appletOpen: appletRoute(data), appletActions: appletActions(data),
+      },
+      actions: appletActions(data).map((a, i) => ({ action: `a${i}`, title: a.title })),
       requireInteraction: false,
     }),
   )
 })
 
+// #189: opens (or brings back, at that place) the applet's own tab.
+async function openApplet(data) {
+  const target = new URL(data.appletOpen, self.location.origin)
+  const prefix = `/a/${encodeURIComponent(data.applet)}/`
+  const clients = await self.clients.matchAll({ type: "window", includeUncontrolled: true })
+  const tab = clients.find((c) => { try { return new URL(c.url).pathname.startsWith(prefix) } catch { return false } })
+  if (tab) {
+    await tab.focus()
+    // Only when the notification names a place: a bare tap brings the tab back as it was.
+    if (target.pathname !== prefix || target.search || target.hash) {
+      try { await tab.navigate(target.href); return } catch { /* not ours to steer: a new tab below */ }
+    } else return
+  }
+  await self.clients.openWindow(target.href)
+}
+
+// #189: a button: runs the applet's declared action on the broker (this tab's sign-in), opening nothing. A failure says
+// why in a short notification of its own.
+async function runAppletAction(data, a) {
+  let why = null
+  try {
+    const res = await fetch(`/applets/${encodeURIComponent(data.applet)}/widget/actions/${encodeURIComponent(a.action)}`, {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ args: a.args ?? {} }),
+    })
+    if (!res.ok) why = (await res.json().catch(() => ({}))).error ?? `HTTP ${res.status}`
+  } catch (e) {
+    why = String((e && e.message) || e)
+  }
+  if (why !== null) {
+    await self.registration.showNotification(data.session ?? "Supermux", {
+      body: `Couldn't do “${a.title}”: ${why}`,
+      icon: "/icons/icon-192.png",
+      badge: "/icons/icon-192.png",
+      tag: `cmux:${data.appletOpen}`,
+      data: { ...data, appletActions: [] },
+    })
+  }
+}
+
 self.addEventListener("notificationclick", (event) => {
   event.notification.close()
   const data = event.notification.data ?? {}
+  if (data.appletOpen && data.applet) {
+    const a = /^a\d$/.test(event.action ?? "") ? (data.appletActions ?? [])[Number(event.action.slice(1))] : null
+    event.waitUntil(a && !a.confirm ? runAppletAction(data, a) : openApplet(data))
+    return
+  }
   const sessionId = data.sessionId
   const open = openRoute(data)
   if (!sessionId && !open) {

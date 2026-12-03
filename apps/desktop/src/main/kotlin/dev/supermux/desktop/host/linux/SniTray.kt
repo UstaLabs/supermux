@@ -207,6 +207,26 @@ class SniTray(
         bus?.notify(DesktopNotification.of(title, body, notificationIdentity))
     }
 
+    // #189: what each applet notification's clicks do, by its id (the newest few kept). Touched on the bus threads only.
+    private val actionHandlers = object : LinkedHashMap<Long, (String) -> Unit>() {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Long, (String) -> Unit>?) = size > 32
+    }
+    private var watchingActions: SniBus? = null
+
+    /**
+     * #189: a notification whose click ("default") and buttons ([buttons]: key to label) call [onAction] with the key, on
+     * the UI thread; dropped when there is no bus.
+     */
+    fun notifyWithActions(title: String, body: String, buttons: List<Pair<String, String>>, onAction: (String) -> Unit) = onBus {
+        val b = bus ?: return@onBus
+        if (watchingActions !== b) {
+            watchingActions = b
+            b.watchActions { id, key -> onBus { actionHandlers[id]?.let { h -> ui { runCatching { h(key) } } } } }
+        }
+        val id = b.notifyWithActions(DesktopNotification.of(title, body, notificationIdentity), listOf("default" to title) + buttons)
+        if (id != null) actionHandlers[id] = onAction
+    }
+
     private fun activate() = ui { runCatching { onActivate?.invoke() } }
 
     private fun clicked(entry: MenuEntry) {

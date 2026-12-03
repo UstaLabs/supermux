@@ -556,6 +556,13 @@ class HostStore(
     )
     val agentReplies: SharedFlow<AgentReplyEvent> = _agentReplies.asSharedFlow()
 
+    /** #189: this host's applets' notices (supermux.notify), for an app without push (the desktop) to show itself. */
+    private val _appletNotices = MutableSharedFlow<ServerFrame.AppletNotice>(
+        extraBufferCapacity = 16,
+        onBufferOverflow = BufferOverflow.DROP_OLDEST,
+    )
+    val appletNotices: SharedFlow<ServerFrame.AppletNotice> = _appletNotices.asSharedFlow()
+
     // ── LSP (M4g-3/M4g-4) ───────────────────────────────────────────────────────────
     // lsp_status keyed "session|path" (mirrors AppViewModel:163-166); lsp_ready/lsp_error/lsp_exit
     // patch matching entries via [markLspState] since they only carry session+serverId. lsp_rpc
@@ -953,6 +960,7 @@ class HostStore(
             ServerFrame.AgentsChanged -> _agentsChanged.tryEmit(Unit)
             is ServerFrame.ProxyCreated, is ServerFrame.ProxyUpdated, is ServerFrame.ProxyRemoved -> refreshPreviewRoutes()
             ServerFrame.AppletsChanged -> refreshApplets()
+            is ServerFrame.AppletNotice -> _appletNotices.tryEmit(frame)
             // #183: the Agent side's Channels repository collects these from client.frames itself.
             is ServerFrame.ChannelsMessage, is ServerFrame.ChannelsDraft -> Unit
             is ServerFrame.AccountLoginState -> _accountLogins.tryEmit(frame.toDto())

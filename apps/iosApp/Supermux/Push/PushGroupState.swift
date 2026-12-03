@@ -27,6 +27,7 @@
 //
 
 import Foundation
+import UserNotifications
 
 enum PushGroupState {
     /// The shared App Group id — must match the app + extension entitlements.
@@ -41,6 +42,52 @@ enum PushGroupState {
     static let promptCategory = "supermux.prompt"
     static let allowAction = "supermux.prompt.allow"
     static let rejectAction = "supermux.prompt.reject"
+
+    // MARK: - #189: an applet notification's buttons
+
+    /// Categories of applet buttons start with this; one per set of button titles (iOS keys buttons on a category, and
+    /// an applet's titles come with the push), so a handful at most.
+    static let appletCategoryPrefix = "supermux.applet."
+    /// Button `i`'s action identifier; its action, arguments and confirm flag ride in the notification's `sm_actions`.
+    static let appletActionPrefix = "supermux.applet.action."
+    /// How many applet categories are kept: the oldest go first.
+    private static let maxAppletCategories = 12
+
+    /// One applet button as the notification carries it.
+    struct AppletButton { let action: String; let title: String; let args: String?; let confirm: Bool }
+
+    static func appletCategoryId(_ buttons: [AppletButton]) -> String {
+        var h: UInt64 = 0xcbf29ce484222325
+        for b in buttons { for c in "\(b.title)\u{1}\(b.confirm ? 1 : 0)\u{2}".utf8 { h ^= UInt64(c); h = h &* 0x100000001b3 } }
+        return appletCategoryPrefix + String(h, radix: 16)
+    }
+
+    /// Registers the category for [buttons] (next to every category already registered) and calls back once iOS has it,
+    /// so the notification delivered after it shows its buttons. A confirm button opens the app, where the applet asks.
+    static func registerAppletCategory(_ buttons: [AppletButton], done: @escaping (String) -> Void) {
+        let id = appletCategoryId(buttons)
+        let center = UNUserNotificationCenter.current()
+        center.getNotificationCategories { cats in
+            if cats.contains(where: { $0.identifier == id }) { done(id); return }
+            let others = cats.filter { !$0.identifier.hasPrefix(appletCategoryPrefix) }
+            let applets = cats.filter { $0.identifier.hasPrefix(appletCategoryPrefix) }.prefix(maxAppletCategories - 1)
+            let actions = buttons.enumerated().map { i, b in
+                UNNotificationAction(identifier: appletActionPrefix + String(i), title: b.title, options: b.confirm ? [.foreground] : [])
+            }
+            let category = UNNotificationCategory(identifier: id, actions: actions, intentIdentifiers: [], options: [])
+            center.setNotificationCategories(others.union(applets).union([category]))
+            // Read back: setNotificationCategories applies asynchronously, and a notification delivered before it does
+            // shows no buttons.
+            center.getNotificationCategories { _ in done(id) }
+        }
+    }
+
+    /// The applet categories already registered: the app keeps them when it sets its own on launch.
+    static func appletCategories(_ done: @escaping (Set<UNNotificationCategory>) -> Void) {
+        UNUserNotificationCenter.current().getNotificationCategories { cats in
+            done(cats.filter { $0.identifier.hasPrefix(appletCategoryPrefix) })
+        }
+    }
 
     /// `sessionId → ["count": Int, "items": [["t": text, "at": time]]]`. Single source of
     /// truth for the collapsed notification's count/body, the expanded transcript, AND the

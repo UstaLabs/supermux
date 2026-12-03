@@ -73,6 +73,41 @@ final class PushManager: NSObject {
         try? await UNUserNotificationCenter.current().add(request)
     }
 
+    // MARK: - #189: an applet notification's button
+
+    /// Runs the applet's declared action on the host that sent the notification (the widget buttons' call, with this
+    /// device's key from the shared keychain), opening nothing. Done: the notification goes. Not done: a short
+    /// notification says why.
+    func runAppletAction(hostId: String?, applet: String, button: [String: Any], notification: UNNotification) async {
+        guard let action = button["action"] as? String else { return }
+        let title = (button["title"] as? String) ?? action
+        let args = (button["args"] as? String) ?? ""
+        let host = await MainActor.run { IosAppState.shared.pushAppletHost(hostId: hostId) }
+        var why: String? = nil
+        if let host {
+            do { try await WidgetHostAccess.run(host: host, applet: applet, action: action, argsJSON: args) }
+            catch { why = error.localizedDescription }
+        } else {
+            why = WidgetHostAccess.Failure.notPaired.localizedDescription
+        }
+        let center = UNUserNotificationCenter.current()
+        guard let why else {
+            NSLog("[supermux push] applet action %@/%@ done", applet, action)
+            center.removeDeliveredNotifications(withIdentifiers: [notification.request.identifier])
+            return
+        }
+        NSLog("[supermux push] applet action %@/%@ failed: %@", applet, action, why)
+        let content = UNMutableNotificationContent()
+        content.title = notification.request.content.title
+        content.body = String(format: String(localized: "Couldn't do “%@”: %@"), title, why)
+        // A tap on it opens the applet, like the notification it replaces.
+        var info: [AnyHashable: Any] = [:]
+        for key in ["sm_applet", "sm_applet_open", "sm_host_id"] { if let v = notification.request.content.userInfo[key] { info[key] = v } }
+        content.userInfo = info
+        let request = UNNotificationRequest(identifier: notification.request.identifier, content: content, trigger: nil)
+        try? await center.add(request)
+    }
+
     // MARK: - Step 1: authorization + registration
 
     /// Whether an authorization request is already awaiting the user's answer.
@@ -248,7 +283,7 @@ final class PushAppDelegate: NSObject, UIApplicationDelegate {
         // Register the chat category so a long-press / pull-down on a collapsed chat
         // notification routes to the custom expanded content extension (SupermuxNotifContent).
         // No actions yet — the expanded view is read-only (quick-reply is a future add).
-        UNUserNotificationCenter.current().setNotificationCategories([
+        let own: Set<UNNotificationCategory> = [
             UNNotificationCategory(identifier: PushGroupState.chatCategory, actions: [],
                                    intentIdentifiers: [], options: []),
             // #143: a permission prompt. Allow only after the device unlock; Deny at once.
@@ -256,7 +291,24 @@ final class PushAppDelegate: NSObject, UIApplicationDelegate {
                 UNNotificationAction(identifier: PushGroupState.rejectAction, title: String(localized: "Deny"), options: [.destructive]),
                 UNNotificationAction(identifier: PushGroupState.allowAction, title: String(localized: "Allow"), options: [.authenticationRequired]),
             ], intentIdentifiers: [], options: []),
-        ])
+        ]
+        // #189: the applet buttons' categories the push extension registered stay, or notifications already delivered
+        // would lose their buttons.
+        PushGroupState.appletCategories { applets in
+            UNUserNotificationCenter.current().setNotificationCategories(own.union(applets))
+            #if DEBUG
+            // #189, simulator only: the simulator doesn't run the push extension on `simctl push`, so a debug launch can
+            // register an applet category itself ("Tested|Drop!", "!" = confirm) to show its buttons. Prints its id.
+            if let spec = ProcessInfo.processInfo.environment["SM_DEBUG_APPLET_BUTTONS"] {
+                let buttons = spec.split(separator: "|").enumerated().map { i, t in
+                    PushGroupState.AppletButton(action: "a\(i)", title: t.hasSuffix("!") ? String(t.dropLast()) : String(t), args: nil, confirm: t.hasSuffix("!"))
+                }
+                PushGroupState.registerAppletCategory(buttons) { id in NSLog("[supermux push] debug applet category %@", id) }
+                // An unpaired simulator never asks for notifications: ask here, so a pushed one shows.
+                UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { _, _ in }
+            }
+            #endif
+        }
         // Warm the push keypair on launch so its public key is generated + persisted in
         // the shared Keychain group up front (the NSE reads the same key to decrypt, and
         // the bootstrap handler registers this pubkey with the broker). Idempotent.
@@ -300,6 +352,22 @@ extension PushAppDelegate: UNUserNotificationCenterDelegate {
     func userNotificationCenter(_ center: UNUserNotificationCenter,
                                 didReceive response: UNNotificationResponse) async {
         let info = response.notification.request.content.userInfo
+        // #189: an applet's notification: a button runs its action (or, for one the applet confirms, opens it); a tap
+        // opens the applet itself, at the notification's place, on the host that sent it.
+        if let applet = info["sm_applet"] as? String, let open = info["sm_applet_open"] as? String {
+            let hostId = info["sm_host_id"] as? String
+            if response.actionIdentifier.hasPrefix(PushGroupState.appletActionPrefix),
+               let i = Int(response.actionIdentifier.dropFirst(PushGroupState.appletActionPrefix.count)),
+               let buttons = info["sm_actions"] as? [[String: Any]], i < buttons.count,
+               (buttons[i]["confirm"] as? Bool) != true {
+                await PushManager.shared.runAppletAction(hostId: hostId, applet: applet, button: buttons[i],
+                                                         notification: response.notification)
+                return
+            }
+            let opened = await MainActor.run { IosAppState.shared.openPushApplet(hostId: hostId, applet: applet, open: open) }
+            NSLog("[supermux push] tap → applet %@ (%@)", applet, opened ? "opened" : "no such host here")
+            return
+        }
         // #79: a notification about a place rather than a chat opens that place (Settings ▸ Channels at a request).
         if let open = info["sm_open"] as? String, !open.isEmpty {
             await MainActor.run { IosAppState.shared.setPendingPushOpen(route: open) }
