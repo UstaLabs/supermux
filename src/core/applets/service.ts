@@ -1,3 +1,4 @@
+import { parseNotifyExtras, type NotifyExtras } from "./notify"
 import { Database } from "bun:sqlite"
 import { createHmac, randomBytes, timingSafeEqual } from "crypto"
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "fs"
@@ -66,7 +67,7 @@ export interface AppletServiceDeps {
   /** #165: tells the owner's phones an applet's widget changed, so they redraw it ([except]: the device that caused it). */
   widgetChanged?: (applet: { id: string; name: string }, except?: string) => void
   /** Pushes a notice to the owner's devices (supermux.notify). */
-  notify?: (applet: { id: string; name: string; title: string }, title: string, body: string, opts: { needsYou: boolean }) => Promise<void>
+  notify?: (applet: { id: string; name: string; title: string }, title: string, body: string, opts: { needsYou: boolean } & NotifyExtras) => Promise<void>
   /**
    * supermux.agent.ask: hands [text] to the applet's own chat ([chatId], made when absent or gone) or to the named
    * Agent's; answers which session took it.
@@ -177,15 +178,18 @@ export class AppletService {
   }
 
   /** supermux.notify: a push to the owner's devices, from the applet's page (via the app) or its server and jobs. */
-  async notify(name: string, title: unknown, body: unknown, needsYou?: unknown): Promise<Result<{}>> {
+  async notify(name: string, title: unknown, body: unknown, needsYou?: unknown, more: { path?: unknown; actions?: unknown } = {}): Promise<Result<{}>> {
     const v = this.get(name)
     if (!v) return { ok: false, error: `no applet named "${name}"` }
     if (typeof title !== "string" || !title.trim()) return { ok: false, error: "title is required" }
-    if (body !== undefined && typeof body !== "string") return { ok: false, error: "body must be text" }
+    if (body !== undefined && body !== null && typeof body !== "string") return { ok: false, error: "body must be text" }
     if (needsYou !== undefined && typeof needsYou !== "boolean") return { ok: false, error: "needsYou must be true or false" }
+    // #189: where a tap lands in the applet, and buttons that run its declared actions.
+    const extras = parseNotifyExtras(more.path, more.actions, { title: v.row.title, widget: v.manifest?.widget, hasServer: !!v.manifest?.run })
+    if (!extras.ok) return { ok: false, error: extras.error }
     if (!this.deps.notify) return { ok: false, error: "this machine can't send notifications" }
     // #163: needsYou marks a notice that waits on the person (a card that needs an answer): it gets through "Needs me".
-    await this.deps.notify({ id: v.row.id, name: v.row.name, title: v.row.title }, title.trim().slice(0, 120), (body ?? "").trim().slice(0, 500), { needsYou: needsYou === true })
+    await this.deps.notify({ id: v.row.id, name: v.row.name, title: v.row.title }, title.trim().slice(0, 120), (body ?? "").trim().slice(0, 500), { needsYou: needsYou === true, ...extras.extras })
     // Something happened: its widget's numbers likely moved too.
     void this.refreshWidget(v.row.name)
     return { ok: true }

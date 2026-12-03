@@ -301,6 +301,8 @@ fun MainViewController(bridge: IosBridge = NoopIosBridge): UIViewController {
             // user is looking at it, so a banner about it is noise. Same rule, same shared
             // helpers, as `MainActivity`. Gated on [foreground] because iOS keeps the last
             // composition alive behind the app switcher.
+            // #190: notifications seen on another device come off this one (and on launch / return, the stale).
+            dev.supermux.ui.push.NotificationSyncEffect(platform.push, fleet.notificationsCleared, fleet.lastRead, foreground)
             LaunchedEffect(ui.selectedId, workspaces, compact, foreground) {
                 val sid = ui.selectedId ?: return@LaunchedEffect
                 if (!foreground) return@LaunchedEffect

@@ -444,6 +444,9 @@ fun main(args: Array<String>) {
     // macOS menu bar: the tray icon is a template image the OS tints for a light or dark bar. Read
     // once, when AWT's tray first loads, so it is set before anything touches AWT (also a jvmArg).
     if (isMacOs()) System.setProperty(TrayIcons.TEMPLATE_PROPERTY, "true")
+    // #189: applet notices through the system's notification centre; set up early, so a click that launched the app
+    // reaches its delegate. Not on a dev run (no bundle): the tray toast then.
+    if (isMacOs()) Thread({ dev.supermux.desktop.notify.MacNoticeCenter.start() }, "mac-notices-start").apply { isDaemon = true }.start()
     // Linux: name the X11 windows "supermux" before the first one exists (the dock groups them with
     // the launcher), then decide once whether the window draws its own chrome — it is created
     // undecorated or not (LinuxWindowChrome.kt).
@@ -888,6 +891,19 @@ fun main(args: Array<String>) {
             NotificationController(DesktopNotifications)
         }
 
+        // #189: applets' notices (the desktop has no push): a click opens the applet's window, buttons run its actions.
+        val appletToaster = remember(sniTray) {
+            val balloon = dev.supermux.desktop.notify.BalloonToaster(trayState)
+            when {
+                sniTray != null -> dev.supermux.desktop.notify.AppletToaster { title, text, buttons, onAction ->
+                    if (sniTray.busUp) dev.supermux.desktop.notify.FreedesktopToaster(sniTray).show(title, text, buttons, onAction)
+                    else balloon.show(title, text, buttons, onAction)
+                }
+                isMacOs() -> dev.supermux.desktop.notify.MacToaster(balloon)
+                else -> balloon
+            }
+        }
+
         // Both trays (AWT and Linux SNI) render the same rows and run the same handlers.
         val trayDispatcher = TrayDispatcher(
             action = { action ->
@@ -916,6 +932,8 @@ fun main(args: Array<String>) {
         val overlayOn by desktopUiPrefs.assistantOverlay.collectAsState(false)
         val trayAssistant = if (dev.supermux.desktop.overlay.desktopOverlaySupported && pairedFleet != null && !quitting) overlayOn else null
         fun onTrayIconClick() {
+            // #189: on Windows a click on an applet's balloon arrives here: it opens that applet.
+            if (dev.supermux.desktop.notify.BalloonClicks.take()) return
             windowVisible = true
             // Best-effort "bring the app forward": un-minimizing is portable; actually
             // RAISING the window above others is window-manager-dependent (especially
@@ -1234,6 +1252,8 @@ fun main(args: Array<String>) {
                     DisposableEffect(Unit) { onDispose { fleet.close() } }
                     // Keep that cache current: at most every 20 s while the lists change, off the UI thread.
                     LaunchedEffect(fleet) { fleet.keepSnapshots() }
+                    // #190: a toast seen on another device (or read there) is withdrawn here too.
+                    LaunchedEffect(fleet) { fleet.notificationsCleared.collect { DesktopNotifications.clear(it) } }
                     // Published up to the tray (session count, the remote host's name/reachability).
                     DisposableEffect(fleet) {
                         pairedFleet = fleet
@@ -2264,6 +2284,12 @@ fun main(args: Array<String>) {
             if (mdImageSrc != null) {
                 MdImageVerifyOverlay(source = mdImageSrc)
             }
+
+        LaunchedEffect(pairedFleet, appletToaster) {
+            val fleet = pairedFleet ?: return@LaunchedEffect
+            val notices = dev.supermux.desktop.notify.AppletNotices(fleet, appletToaster, showMain = { showWindow() })
+            fleet.appletNotices.collect { (hostId, notice) -> notices.show(hostId, notice) }
+        }
 
         // #117: applet windows, each its own OS window with only the applet's page in it.
         dev.supermux.desktop.applets.AppletWindows(pairedFleet, onOpenChat = { id -> pairedUi?.selectSession(id); showWindow() }) { content ->

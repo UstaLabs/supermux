@@ -35,4 +35,8 @@ class IosPushRegistrar(private val bridge: IosBridge) : PushRegistrar {
 
     override fun cancelForSession(sessionId: String) =
         onMainThread { bridge.cancelNotificationsFor(sessionId) }
+
+    override fun clearKeys(keys: List<String>) = onMainThread { bridge.clearNotifications(keys) }
+
+    override fun reconcile(lastRead: Map<String, String>) = onMainThread { bridge.reconcileNotifications(lastRead) }
 }

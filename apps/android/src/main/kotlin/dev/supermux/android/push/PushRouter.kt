@@ -69,7 +69,18 @@ object PushRouter {
         val applet: String? = null,
         /** #79: an app route the tap opens (a stranger's request no Agent has yet), for a notification not about a chat. */
         val open: String? = null,
+        /** #190: what it is about, the same on every device (the push's `key`, else its chat's). */
+        val key: String? = null,
+        /** #190: the moment it is about (the push's `ts`; a reply's own timestamp). */
+        val at: String? = null,
+        /** #190: notifications seen elsewhere since the last push: taken off before this one shows. */
+        val clear: List<String> = emptyList(),
+        /** #189: an applet notification's buttons (at most 3), each one of the applet's declared actions. */
+        val actions: List<AppletAction> = emptyList(),
     )
+
+    /** #189: one button on an applet's notification: [args] is its JSON object, or null. */
+    data class AppletAction(val action: String, val title: String, val args: String?, val confirm: Boolean)
 
     /** One answer a notification action sends. */
     data class Answer(val id: String, val label: String)
@@ -85,6 +96,15 @@ object PushRouter {
         val obj = parseObjectOrNull(plaintext) ?: return null
         if (obj["session"] != null) return null
         return obj["widget"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }
+    }
+
+    /** #190: the keys of a clear push ({clear: [...], hostId?, ts}, no session); else null. */
+    fun parseClear(plaintext: String): List<String>? {
+        val obj = parseObjectOrNull(plaintext) ?: return null
+        if (obj["session"] != null) return null
+        val keys = (obj["clear"] as? JsonArray ?: return null)
+            .mapNotNull { (it as? JsonPrimitive)?.contentOrNull?.takeIf { k -> k.isNotEmpty() } }
+        return keys
     }
 
     /**
@@ -108,8 +128,24 @@ object PushRouter {
             prompt = parsePrompt(obj["request"] as? JsonObject),
             applet = obj["applet"]?.jsonPrimitive?.contentOrNull,
             open = obj["open"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() },
+            key = dev.supermux.push.NotificationKeys.of(obj["key"]?.jsonPrimitive?.contentOrNull, sessionId),
+            at = obj["ts"]?.jsonPrimitive?.contentOrNull,
+            clear = (obj["clear"] as? JsonArray).orEmpty()
+                .mapNotNull { (it as? JsonPrimitive)?.contentOrNull?.takeIf { k -> k.isNotEmpty() } },
+            actions = parseActions(obj["actions"] as? JsonArray),
         )
     }
+
+    private fun parseActions(list: JsonArray?): List<AppletAction> = list.orEmpty().mapNotNull { a ->
+        val row = a as? JsonObject ?: return@mapNotNull null
+        val action = row["action"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+        AppletAction(
+            action = action,
+            title = row["title"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() } ?: action,
+            args = (row["args"] as? JsonObject)?.toString(),
+            confirm = (row["confirm"] as? JsonPrimitive)?.contentOrNull == "true",
+        )
+    }.take(3)
 
     private fun parsePrompt(request: JsonObject?): Prompt? {
         if (request == null) return null

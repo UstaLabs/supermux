@@ -125,4 +125,41 @@ class PushRouterTest {
         assertEquals("/settings/channels/request:q_1", n?.open)
         assertNull(n?.sessionId)
     }
+
+    // #190
+    @Test fun a_clear_push_is_its_keys_and_never_a_notification() {
+        val p = """{"clear":["chat:s1","request:r1"],"hostId":"h","ts":"2026-12-03T00:00:00Z"}"""
+        assertEquals(listOf("chat:s1", "request:r1"), PushRouter.parseClear(p))
+        assertNull(PushRouter.parseNotification(p))
+        assertNull(PushRouter.parseWidgetRefresh(p))
+        assertNull(PushRouter.parseClear("""{"session":"a","clear":["chat:s1"],"ts":"x"}"""))
+        assertNull(PushRouter.parseClear("""{"widget":"todo","ts":"x"}"""))
+    }
+
+    @Test fun a_notification_carries_its_key_moment_and_the_clears() {
+        val n = PushRouter.parseNotification(
+            """{"session":"a","sessionId":"s2","text":"hi","ts":"2026-12-03T10:00:00.000Z","key":"chat:s2","clear":["chat:s1"]}""",
+        )
+        assertEquals("chat:s2", n?.key)
+        assertEquals("2026-12-03T10:00:00.000Z", n?.at)
+        assertEquals(listOf("chat:s1"), n?.clear)
+        // An older broker sends no key: the chat's.
+        assertEquals("chat:s3", PushRouter.parseNotification("""{"session":"a","sessionId":"s3","ts":"x"}""")?.key)
+    }
+
+    @Test
+    fun parseNotification_readsAnAppletsButtons() {
+        val n = PushRouter.parseNotification(
+            "{\"session\":\"Issues\",\"text\":\"#164 waits\",\"ts\":\"x\",\"applet\":\"issues\",\"open\":\"/a/issues/#card/164\"," +
+                "\"hostId\":\"h1\",\"actions\":[{\"action\":\"tested\",\"title\":\"Tested\",\"args\":{\"id\":164}},{\"action\":\"drop\",\"title\":\"Drop\",\"confirm\":true}]}",
+        )!!
+        assertEquals(
+            listOf(
+                PushRouter.AppletAction("tested", "Tested", "{\"id\":164}", false),
+                PushRouter.AppletAction("drop", "Drop", null, true),
+            ),
+            n.actions,
+        )
+        assertEquals("/a/issues/#card/164", n.open)
+    }
 }

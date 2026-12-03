@@ -122,4 +122,30 @@ class PushTapTest {
         assertEquals(null, pushOpenPlace("https://evil.example/settings/channels/request:q_1"))
         assertEquals(null, pushOpenPlace(null))
     }
+
+    @Test
+    fun anAppletsOpenRouteNamesTheAppletAndAPlaceInsideIt() {
+        assertEquals(PushApplet("issues", null), pushOpenApplet("/a/issues/"))
+        assertEquals(PushApplet("issues", "/runs/today"), pushOpenApplet("/a/issues/runs/today"))
+        assertEquals(PushApplet("issues", "#card/42"), pushOpenApplet("/a/issues/#card/42"))
+        assertEquals(PushApplet("issues", "/?q=1"), pushOpenApplet("/a/issues/?q=1"))
+        // A place that would leave the applet opens its start page; a route that isn't an applet's opens nothing.
+        assertEquals(PushApplet("issues", null), pushOpenApplet("/a/issues/../mail/"))
+        assertEquals(PushApplet("issues", null), pushOpenApplet("/a/issues/x/%2e%2e/y"))
+        assertNull(pushOpenApplet("/a/issues"))
+        assertNull(pushOpenApplet("/a/../x/"))
+        assertNull(pushOpenApplet("/settings/channels/request:q_1"))
+        assertNull(pushOpenApplet("https://evil.example/a/issues/"))
+        assertNull(pushOpenApplet(null))
+    }
+
+    @Test
+    fun thePushesHostIsTheRecordWithItsIdentityElseTheOnlyOne() {
+        val a = dev.supermux.host.PairedHost(recordId = "r1", hostId = "h1", displayName = "A", token = "t")
+        val b = dev.supermux.host.PairedHost(recordId = "r2", hostId = "h2", displayName = "B", token = "t")
+        assertEquals("r2", pushHostRecord("h2", listOf(a, b)))
+        assertNull(pushHostRecord("h3", listOf(a, b)))
+        assertNull(pushHostRecord(null, listOf(a, b)))
+        assertEquals("r1", pushHostRecord(null, listOf(a)))
+    }
 }

@@ -83,9 +83,10 @@ class WidgetPreviewActivity : Activity() {
     }
 
     /**
-     * A launcher gives the widget its whole cell. AppWidgetHostView puts its default padding (8 dp a side) back every
-     * time setAppWidget runs (also on a provider update, after createView), so a setPadding(0) once isn't enough: the
-     * widget was drawn 16 dp smaller than the size it laid out for, and its bottom line was cut.
+     * The host view as Launcher3 makes it (NavigableAppWidgetHostView): no default padding, so the view is exactly the
+     * size the widget is told. AppWidgetHostView puts its 8 dp a side back every time setAppWidget runs (also on a
+     * provider update, after createView), so a setPadding(0) once wasn't enough: the preview drew the widget 16 dp
+     * smaller than the size it laid out for, and cut its bottom line. A real launcher never did.
      */
     private class NoPaddingHost(context: android.content.Context, id: Int) : AppWidgetHost(context, id) {
         override fun onCreateView(context: android.content.Context, appWidgetId: Int, appWidget: android.appwidget.AppWidgetProviderInfo?): AppWidgetHostView =

@@ -285,6 +285,8 @@ fun main() {
                 // looking at it, so a banner about it is noise. Same rule and the same shared
                 // helpers as `MainActivity`/`MainViewController`; gated on [foreground] because a
                 // hidden tab keeps its composition alive, so "selected" there does not mean "read".
+                // #190: notifications seen on another device come off this browser (and on return, the stale ones).
+                dev.supermux.ui.push.NotificationSyncEffect(platform.push, fleet.notificationsCleared, fleet.lastRead, foreground)
                 LaunchedEffect(ui.selectedId, workspaces, compact, foreground) {
                     val sid = ui.selectedId ?: return@LaunchedEffect
                     if (!foreground) return@LaunchedEffect

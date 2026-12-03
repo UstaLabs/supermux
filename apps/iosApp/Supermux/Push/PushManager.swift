@@ -16,6 +16,8 @@
 //   3. `didReceiveRemoteNotification` (background/content-available) with a BOOTSTRAP
 //      payload (`{"kind":"bootstrap","routingToken":...}` in `data`) →
 //        c. `registerPushDevice("ios", routingToken, PushKeypair.shared.publicKeyB64Url)`.
+//   3b. A SEALED background push (`/push/silent`, content-available) is opened in
+//      `didReceiveRemoteNotification` (`openBackground` → `route`): a "widget changed" refreshes that applet's widget.
 //   4. SEALED alerts are opened + rendered by the Notification Service Extension
 //      (`SupermuxPushNSE`), which loads the SAME keypair from the shared Keychain
 //      group — see `SupermuxPushNSE/NotificationService.swift`.
@@ -71,6 +73,79 @@ final class PushManager: NSObject {
         content.threadIdentifier = sessionId
         let request = UNNotificationRequest(identifier: "prompt-answered-\(requestId)", content: content, trigger: nil)
         try? await UNUserNotificationCenter.current().add(request)
+    }
+
+    // MARK: - #190: seen on another device
+
+    /// Takes off the delivered notifications with these keys (a connected host's `notifications_cleared`, or a clear
+    /// push), forgetting their chats' unread, then re-badges.
+    func clearDelivered(keys: [String]) {
+        PushClear.remove(keys: keys) { removed in if removed > 0 { Task { await self.rebadge() } } }
+    }
+
+    /// Takes off every chat notification its chat was read past (launch, return to the foreground, the read map moving).
+    func reconcile(lastRead: [String: String]) {
+        PushClear.reconcile(lastRead: lastRead) { removed in if removed > 0 { Task { await self.rebadge() } } }
+    }
+
+    /// A notification tapped or dismissed here: the broker takes the same one off every other device.
+    func reportSeen(key: String) async {
+        guard let api = makeApi() else { return }
+        do { try await api.notificationsSeen(keys: [key]) } catch {
+            NSLog("[supermux push] seen not sent: %@", error.localizedDescription)
+        }
+    }
+
+    /// The app-icon badge = the unread that is left (PushGroupState), else the chats still on screen.
+    private func rebadge() async {
+        let center = UNUserNotificationCenter.current()
+        let badge: Int
+        if PushGroupState.hasStore {
+            badge = PushGroupState.totalUnread()
+        } else {
+            let notes = await center.deliveredNotifications()
+            badge = Set(notes.map { $0.request.content.threadIdentifier }.filter { !$0.isEmpty }).count
+        }
+        if #available(iOS 16.0, *) {
+            try? await center.setBadgeCount(badge)
+        } else {
+            await MainActor.run { UIApplication.shared.applicationIconBadgeNumber = badge }
+        }
+    }
+
+    // MARK: - #189: an applet notification's button
+
+    /// Runs the applet's declared action on the host that sent the notification (the widget buttons' call, with this
+    /// device's key from the shared keychain), opening nothing. Done: the notification goes. Not done: a short
+    /// notification says why.
+    func runAppletAction(hostId: String?, applet: String, button: [String: Any], notification: UNNotification) async {
+        guard let action = button["action"] as? String else { return }
+        let title = (button["title"] as? String) ?? action
+        let args = (button["args"] as? String) ?? ""
+        let host = await MainActor.run { IosAppState.shared.pushAppletHost(hostId: hostId) }
+        var why: String? = nil
+        if let host {
+            do { try await WidgetHostAccess.run(host: host, applet: applet, action: action, argsJSON: args) }
+            catch { why = error.localizedDescription }
+        } else {
+            why = WidgetHostAccess.Failure.notPaired.localizedDescription
+        }
+        let center = UNUserNotificationCenter.current()
+        guard let why else {
+            NSLog("[supermux push] applet action %@/%@ done", applet, action)
+            center.removeDeliveredNotifications(withIdentifiers: [notification.request.identifier])
+            return
+        }
+        NSLog("[supermux push] applet action %@/%@ failed: %@", applet, action, why)
+        let content = UNMutableNotificationContent()
+        content.title = notification.request.content.title
+        content.body = String(format: String(localized: "Couldn't do “%@”: %@"), title, why)
+        // A tap on it opens the applet, like the notification it replaces.
+        var info: [AnyHashable: Any] = [:]
+        for key in ["sm_applet", "sm_applet_open", "sm_host_id"] { if let v = notification.request.content.userInfo[key] { info[key] = v } }
+        content.userInfo = info
+        let request = UNNotificationRequest(identifier: notification.request.identifier, content: content, trigger: nil)
+        try? await center.add(request)
     }
 
     // MARK: - Step 1: authorization + registration
@@ -198,15 +273,35 @@ final class PushManager: NSObject {
 
     // MARK: - Step 3: bootstrap push → register device with broker
 
-    /// Handle a background remote notification.
-    /// A BOOTSTRAP payload (plaintext `{"kind":"bootstrap","routingToken":...}` in `data`)
-    /// registers this device (pubkey + routingToken) with the broker. SEALED alerts are
-    /// handled by the NSE, not here.
+    /// Handle a background remote notification: the plaintext BOOTSTRAP registers this device with the broker; a
+    /// SEALED background push (the broker's `/push/silent`, e.g. an applet's "widget changed") is opened here with the
+    /// same keypair the NSE uses and routed by what it carries. Sealed ALERTS still go to the NSE.
     func didReceiveRemoteNotification(_ userInfo: [AnyHashable: Any]) async -> UIBackgroundFetchResult {
-        guard let blob = userInfo["data"] as? String,
-              let routingToken = Self.parseBootstrapRoutingToken(blob) else {
+        if let blob = userInfo["data"] as? String, let routingToken = Self.parseBootstrapRoutingToken(blob) {
+            return await registerDevice(routingToken: routingToken)
+        }
+        guard let plaintext = Self.openBackground(userInfo) else { return .noData }
+        switch Self.route(plaintext) {
+        case .widget(let applet, let hostId):
+            // #165: an applet's widget changed: fetch it now so WidgetKit redraws without waiting for its own reload.
+            let hosts = AppletSnapshot.hosts().map { (id: $0.hostId, applets: $0.applets.map(\.name)) }
+            let targets = Self.widgetTargets(applet: applet, hostId: hostId, hosts: hosts, active: AppletSnapshot.active()?.hostId)
+            if targets.isEmpty { return .noData }
+            var any = false
+            for host in targets where await WidgetHostAccess.refresh(host: host, applet: applet) { any = true }
+            return any ? .newData : .failed
+        case .clear(let keys):
+            // #190: seen on another device. Best-effort: iOS rations these and never wakes a force-quit app; the open
+            // app's frame and its foreground reconcile are what always work.
+            let removed = await withCheckedContinuation { cont in PushClear.remove(keys: keys) { cont.resume(returning: $0) } }
+            if removed > 0 { await rebadge() }
+            return removed > 0 ? .newData : .noData
+        case .none:
             return .noData
         }
+    }
+
+    private func registerDevice(routingToken: String) async -> UIBackgroundFetchResult {
         guard let api = makeApi() else {
             NSLog("[supermux push] bootstrap arrived but app is not paired; cannot register device")
             return .noData
@@ -223,6 +318,50 @@ final class PushManager: NSObject {
             NSLog("[supermux push] broker device registration failed: %@", error.localizedDescription)
             return .failed
         }
+    }
+
+    /// A sealed background push opened with this device's key (`data` = the sealed blob), or nil: no blob, the
+    /// plaintext bootstrap, or a blob this key can't open. Shared by every background-push kind.
+    static func openBackground(_ userInfo: [AnyHashable: Any]) -> String? {
+        guard let blob = userInfo["data"] as? String, parseBootstrapRoutingToken(blob) == nil else { return nil }
+        do { return try openSealedPush(blob, privateKey: PushKeypair.shared.privateKey) } catch {
+            NSLog("[supermux push] background push could not be opened: %@", error.localizedDescription)
+            return nil
+        }
+    }
+
+    /// What an opened background push asks for.
+    enum BackgroundPush: Equatable {
+        /// `{widget, hostId?, ts}` (WidgetRefreshPayload): redraw that applet's widget.
+        case widget(applet: String, hostId: String?)
+        /// #190: `{clear: [keys], hostId?, ts}` (ClearPayload): these were seen on another device.
+        case clear(keys: [String])
+        case none
+    }
+
+    /// Which of this phone's hosts to refresh for a "widget changed". The broker names ITSELF in `hostId` (its host
+    /// identity), while the app keys each paired host by its own record id, so that id only matches when they happen
+    /// to agree. Otherwise every paired host whose snapshot has an applet of that name is refreshed, the active one
+    /// first (a host that isn't the sender just answers with the same widget).
+    static func widgetTargets(applet: String, hostId: String?, hosts: [(id: String, applets: [String])], active: String?) -> [String] {
+        if let hostId, hosts.contains(where: { $0.id == hostId }) { return [hostId] }
+        let having = hosts.filter { $0.applets.contains(applet) }.map(\.id)
+        return having.filter { $0 == active } + having.filter { $0 != active }
+    }
+
+    /// Routes an opened background push by its JSON (pure, so it is tested without APNs).
+    static func route(_ plaintext: String) -> BackgroundPush {
+        guard let data = plaintext.data(using: .utf8),
+              let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return .none }
+        if obj["session"] == nil, let raw = obj["clear"] as? [Any] {
+            let keys = raw.compactMap { ($0 as? String).flatMap { $0.isEmpty ? nil : $0 } }
+            return keys.isEmpty ? .none : .clear(keys: keys)
+        }
+        if let applet = obj["widget"] as? String, !applet.isEmpty {
+            let host = (obj["hostId"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+            return .widget(applet: applet, hostId: host)
+        }
+        return .none
     }
 
     /// Parse a bootstrap payload → routingToken, else nil (a sealed blob is dot-joined
@@ -248,15 +387,35 @@ final class PushAppDelegate: NSObject, UIApplicationDelegate {
         // Register the chat category so a long-press / pull-down on a collapsed chat
         // notification routes to the custom expanded content extension (SupermuxNotifContent).
         // No actions yet — the expanded view is read-only (quick-reply is a future add).
-        UNUserNotificationCenter.current().setNotificationCategories([
+        // #190: .customDismissAction on each, so a swipe-away reaches the delegate and is reported seen.
+        let own: Set<UNNotificationCategory> = [
             UNNotificationCategory(identifier: PushGroupState.chatCategory, actions: [],
-                                   intentIdentifiers: [], options: []),
+                                   intentIdentifiers: [], options: [.customDismissAction]),
+            UNNotificationCategory(identifier: PushClear.noticeCategory, actions: [],
+                                   intentIdentifiers: [], options: [.customDismissAction]),
             // #143: a permission prompt. Allow only after the device unlock; Deny at once.
             UNNotificationCategory(identifier: PushGroupState.promptCategory, actions: [
                 UNNotificationAction(identifier: PushGroupState.rejectAction, title: String(localized: "Deny"), options: [.destructive]),
                 UNNotificationAction(identifier: PushGroupState.allowAction, title: String(localized: "Allow"), options: [.authenticationRequired]),
-            ], intentIdentifiers: [], options: []),
-        ])
+            ], intentIdentifiers: [], options: [.customDismissAction]),
+        ]
+        // #189: the applet buttons' categories the push extension registered stay, or notifications already delivered
+        // would lose their buttons.
+        PushGroupState.appletCategories { applets in
+            UNUserNotificationCenter.current().setNotificationCategories(own.union(applets))
+            #if DEBUG
+            // #189, simulator only: the simulator doesn't run the push extension on `simctl push`, so a debug launch can
+            // register an applet category itself ("Tested|Drop!", "!" = confirm) to show its buttons. Prints its id.
+            if let spec = ProcessInfo.processInfo.environment["SM_DEBUG_APPLET_BUTTONS"] {
+                let buttons = spec.split(separator: "|").enumerated().map { i, t in
+                    PushGroupState.AppletButton(action: "a\(i)", title: t.hasSuffix("!") ? String(t.dropLast()) : String(t), args: nil, confirm: t.hasSuffix("!"))
+                }
+                PushGroupState.registerAppletCategory(buttons) { id in NSLog("[supermux push] debug applet category %@", id) }
+                // An unpaired simulator never asks for notifications: ask here, so a pushed one shows.
+                UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { _, _ in }
+            }
+            #endif
+        }
         // Warm the push keypair on launch so its public key is generated + persisted in
         // the shared Keychain group up front (the NSE reads the same key to decrypt, and
         // the bootstrap handler registers this pubkey with the broker). Idempotent.
@@ -300,6 +459,34 @@ extension PushAppDelegate: UNUserNotificationCenterDelegate {
     func userNotificationCenter(_ center: UNUserNotificationCenter,
                                 didReceive response: UNNotificationResponse) async {
         let info = response.notification.request.content.userInfo
+        // #190: a swipe-away or a tap is "seen": the broker takes the same notification off his other devices.
+        if let key = PushClear.key(of: response.notification.request.content) {
+            if response.actionIdentifier == UNNotificationDismissActionIdentifier {
+                await PushManager.shared.reportSeen(key: key)
+                return
+            }
+            if response.actionIdentifier == UNNotificationDefaultActionIdentifier {
+                Task { await PushManager.shared.reportSeen(key: key) }
+            }
+        }
+        // #189: an applet's notification: a button runs its action (or, for one the applet confirms, opens it); a tap
+        // opens the applet itself, at the notification's place, on the host that sent it.
+        if let applet = info["sm_applet"] as? String, let open = info["sm_applet_open"] as? String {
+            // A swipe-away is not a tap: it opens nothing.
+            if response.actionIdentifier == UNNotificationDismissActionIdentifier { return }
+            let hostId = info["sm_host_id"] as? String
+            if response.actionIdentifier.hasPrefix(PushGroupState.appletActionPrefix),
+               let i = Int(response.actionIdentifier.dropFirst(PushGroupState.appletActionPrefix.count)),
+               let buttons = info["sm_actions"] as? [[String: Any]], i < buttons.count,
+               (buttons[i]["confirm"] as? Bool) != true {
+                await PushManager.shared.runAppletAction(hostId: hostId, applet: applet, button: buttons[i],
+                                                         notification: response.notification)
+                return
+            }
+            let opened = await MainActor.run { IosAppState.shared.openPushApplet(hostId: hostId, applet: applet, open: open) }
+            NSLog("[supermux push] tap → applet %@ (%@)", applet, opened ? "opened" : "no such host here")
+            return
+        }
         // #79: a notification about a place rather than a chat opens that place (Settings ▸ Channels at a request).
         if let open = info["sm_open"] as? String, !open.isEmpty {
             await MainActor.run { IosAppState.shared.setPendingPushOpen(route: open) }

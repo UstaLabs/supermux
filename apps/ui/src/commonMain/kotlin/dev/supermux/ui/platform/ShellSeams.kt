@@ -184,6 +184,12 @@ interface AppUpdater {
  */
 interface NotificationManager {
     fun notify(sessionId: String, title: String, message: String)
+
+    /**
+     * #190: take off the shown notifications with these keys (`chat:<sessionId>`, …): seen on another device. Where
+     * the OS can't withdraw one (an AWT tray balloon) it simply expires.
+     */
+    fun clear(keys: List<String>) = Unit
 }
 
 /** Null-object [NotificationManager] — the default for a host that shows nothing itself. */
@@ -246,6 +252,19 @@ interface PushRegistrar {
 
     /** Drop any notification still showing for [sessionId] (the user just opened that chat). */
     fun cancelForSession(sessionId: String)
+
+    /**
+     * #190: take off the notifications with these keys ([dev.supermux.push.NotificationKeys]): they were seen on
+     * another device. Called the moment a connected host says so (`notifications_cleared`).
+     */
+    fun clearKeys(keys: List<String>) = Unit
+
+    /**
+     * #190: take off every chat notification its chat has been read past ([dev.supermux.push.NotificationKeys.isStale]);
+     * [lastRead] is every host's session → last_read_at. Called on launch, on every return to the foreground and
+     * whenever the read map moves, so whatever a missed clear left behind goes then.
+     */
+    fun reconcile(lastRead: Map<String, String>) = Unit
 }
 
 /**

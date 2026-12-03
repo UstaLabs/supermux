@@ -98,6 +98,11 @@ class SupermuxMessagingService : FirebaseMessagingService() {
             Log.w(TAG, "failed to decrypt sealed push: ${e.message}")
             return
         }
+        // #190: "these were seen on another device": take them off, show nothing.
+        PushRouter.parseClear(plaintext)?.let { keys ->
+            NotificationSync.cancelKeys(applicationContext, keys)
+            return
+        }
         // #165: "an applet's widget changed": nothing to show, the widgets ask the host for what's true now.
         if (PushRouter.parseWidgetRefresh(plaintext) != null) {
             val app = applicationContext
@@ -114,6 +119,8 @@ class SupermuxMessagingService : FirebaseMessagingService() {
             Log.w(TAG, "decrypted payload did not parse as a notification")
             return
         }
+        // #190: what was seen elsewhere since the last push goes first.
+        if (note.clear.isNotEmpty()) NotificationSync.cancelKeys(applicationContext, note.clear)
         postNotification(note)
         // An applet said something: its Home screen widgets (W1) ask the broker for what's true now.
         if (note.applet != null) {
@@ -127,91 +134,133 @@ class SupermuxMessagingService : FirebaseMessagingService() {
         }
     }
 
-    private fun postNotification(note: PushRouter.Notification) {
-        // The assistant overlay is out and connected for this Agent: its bubble says it instead (#62).
-        if (note.sessionId != null && note.sessionId == AssistantOverlayService.showingAgentId) return
-        ensureChannel(this)
+    companion object {
+        /** Posts [note] (a decrypted push). In the companion, as an extension, so a debug build can show one by hand. */
+        internal fun Context.postNotification(note: PushRouter.Notification) {
+            // The assistant overlay is out and connected for this Agent: its bubble says it instead (#62).
+            if (note.sessionId != null && note.sessionId == AssistantOverlayService.showingAgentId) return
+            ensureChannel(this)
 
-        val tapIntent = Intent(this, MainActivity::class.java).apply {
-            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
-            note.sessionId?.let { putExtra(EXTRA_SESSION_ID, it) }
-            note.open?.let { putExtra(EXTRA_OPEN, it) }
-        }
-        val pending = PendingIntent.getActivity(
-            this,
-            (note.open ?: note.sessionId ?: note.session).hashCode(),
-            tapIntent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-        )
-
-        val builder = NotificationCompat.Builder(this, CHANNEL_ID)
-            .setSmallIcon(android.R.drawable.stat_notify_chat)
-            .setContentTitle(note.session)
-            .setContentText(note.text)
-            .setStyle(NotificationCompat.BigTextStyle().bigText(note.text))
-            .setAutoCancel(true)
-            .setContentIntent(pending)
-            .setPriority(NotificationCompat.PRIORITY_HIGH)
-            // Group every session's notifications under one stack (iMessage-style). Android
-            // shows the summary below only once 2+ children exist; a lone notification stands
-            // on its own.
-            .setGroup(GROUP_KEY)
-
-        // #143: a permission prompt is answered from here. Its own id, so a later reply in the session doesn't
-        // replace it; Allow only after the device unlock, Deny at once.
-        val prompt = note.prompt
-        val id = if (prompt != null) ("prompt:" + prompt.requestId).hashCode().absoluteValue
-            else (note.sessionId ?: note.session).hashCode().absoluteValue
-        if (prompt != null && note.sessionId != null) {
-            fun answer(option: PushRouter.Answer): PendingIntent = PendingIntent.getBroadcast(
+            // #189: an applet's notification opens that applet (its own window, at the notification's place) on the host
+            // that sent it; with no record of that host here, the app as before.
+            val appletTap = note.applet?.let { dev.supermux.ui.push.pushOpenApplet(note.open) }?.takeIf { it.name == note.applet }
+            val appletHost = appletTap?.let {
+                dev.supermux.ui.push.pushHostRecord(note.hostId, runCatching { HostStores.store(this).list() }.getOrDefault(emptyList()))
+            }
+            val appletIntent = if (appletTap != null && appletHost != null) {
+                dev.supermux.android.applets.AppletActivity.intentAt(this, appletHost, appletTap.name, note.session, appletTap.at)
+            } else null
+            val tapIntent = appletIntent ?: Intent(this, MainActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                note.sessionId?.let { putExtra(EXTRA_SESSION_ID, it) }
+                note.open?.let { putExtra(EXTRA_OPEN, it) }
+            }
+            // #190: a tap is "seen": the activity it opens (MainActivity, AppletActivity) tells the host, which takes it
+            // off the other devices. Extras only, so an applet's window is still found by its intent data.
+            note.key?.let { tapIntent.putExtra(NotificationSync.EXTRA_KEY, it) }
+            note.hostId?.let { tapIntent.putExtra(NotificationSync.EXTRA_HOST_ID, it) }
+            val pending = PendingIntent.getActivity(
                 this,
-                ("answer:" + prompt.requestId + ":" + option.id).hashCode(),
-                Intent(this, PromptAnswerReceiver::class.java).apply {
-                    action = PromptAnswerReceiver.ACTION_ANSWER
-                    putExtra(PromptAnswerReceiver.EXTRA_SESSION_ID, note.sessionId)
-                    putExtra(PromptAnswerReceiver.EXTRA_REQUEST_ID, prompt.requestId)
-                    putExtra(PromptAnswerReceiver.EXTRA_OPTION_ID, option.id)
-                    putExtra(PromptAnswerReceiver.EXTRA_HOST_ID, note.hostId)
-                    putExtra(PromptAnswerReceiver.EXTRA_NOTIFICATION_ID, id)
-                    putExtra(PromptAnswerReceiver.EXTRA_TITLE, note.session)
-                    putExtra(PromptAnswerReceiver.EXTRA_LABEL, option.label)
-                },
+                (note.open ?: note.sessionId ?: note.session).hashCode(),
+                tapIntent,
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
             )
-            prompt.reject?.let { reject ->
-                builder.addAction(NotificationCompat.Action.Builder(0, reject.label, answer(reject)).build())
+
+            val builder = NotificationCompat.Builder(this, CHANNEL_ID)
+                .setSmallIcon(android.R.drawable.stat_notify_chat)
+                .setContentTitle(note.session)
+                .setContentText(note.text)
+                .setStyle(NotificationCompat.BigTextStyle().bigText(note.text))
+                .setAutoCancel(true)
+                .setContentIntent(pending)
+                .setPriority(NotificationCompat.PRIORITY_HIGH)
+                // Group every session's notifications under one stack (iMessage-style). Android
+                // shows the summary below only once 2+ children exist; a lone notification stands
+                // on its own.
+                .setGroup(GROUP_KEY)
+            // #190: its key and moment, so a clear or the read map can take it off; a swipe reports it seen.
+            NotificationSync.tag(this, builder, note.key, note.at, note.hostId)
+
+            // #143: a permission prompt is answered from here. Its own id, so a later reply in the session doesn't
+            // replace it; Allow only after the device unlock, Deny at once.
+            val prompt = note.prompt
+            val id = when {
+                prompt != null -> ("prompt:" + prompt.requestId).hashCode().absoluteValue
+                // #189: one per place in the applet, so a notice about another item doesn't take this one's buttons away.
+                appletIntent != null -> ("applet:" + note.applet + ":" + note.open).hashCode().absoluteValue
+                else -> (note.sessionId ?: note.session).hashCode().absoluteValue
             }
-            prompt.allow?.let { allow ->
-                builder.addAction(
-                    NotificationCompat.Action.Builder(0, allow.label, answer(allow))
-                        .setAuthenticationRequired(true)
-                        .build(),
+            // #189: the applet's buttons. One that runs goes to the host from here, without opening anything; one the applet
+            // confirms itself opens it at the notification's place.
+            if (appletIntent != null && appletTap != null && appletHost != null) {
+                for (a in note.actions) {
+                    val tap = if (a.confirm) pending else PendingIntent.getBroadcast(
+                        this,
+                        ("applet-action:$id:${a.action}:${a.args}").hashCode(),
+                        Intent(this, AppletActionReceiver::class.java).apply {
+                            action = AppletActionReceiver.ACTION_RUN
+                            putExtra(AppletActionReceiver.EXTRA_HOST, appletHost)
+                            putExtra(AppletActionReceiver.EXTRA_APPLET, appletTap.name)
+                            putExtra(AppletActionReceiver.EXTRA_ACTION, a.action)
+                            putExtra(AppletActionReceiver.EXTRA_ARGS, a.args)
+                            putExtra(AppletActionReceiver.EXTRA_LABEL, a.title)
+                            putExtra(AppletActionReceiver.EXTRA_TITLE, note.session)
+                            putExtra(AppletActionReceiver.EXTRA_NOTIFICATION_ID, id)
+                        },
+                        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+                    )
+                    builder.addAction(NotificationCompat.Action.Builder(0, a.title, tap).build())
+                }
+            }
+            if (prompt != null && note.sessionId != null) {
+                fun answer(option: PushRouter.Answer): PendingIntent = PendingIntent.getBroadcast(
+                    this,
+                    ("answer:" + prompt.requestId + ":" + option.id).hashCode(),
+                    Intent(this, PromptAnswerReceiver::class.java).apply {
+                        action = PromptAnswerReceiver.ACTION_ANSWER
+                        putExtra(PromptAnswerReceiver.EXTRA_SESSION_ID, note.sessionId)
+                        putExtra(PromptAnswerReceiver.EXTRA_REQUEST_ID, prompt.requestId)
+                        putExtra(PromptAnswerReceiver.EXTRA_OPTION_ID, option.id)
+                        putExtra(PromptAnswerReceiver.EXTRA_HOST_ID, note.hostId)
+                        putExtra(PromptAnswerReceiver.EXTRA_NOTIFICATION_ID, id)
+                        putExtra(PromptAnswerReceiver.EXTRA_TITLE, note.session)
+                        putExtra(PromptAnswerReceiver.EXTRA_LABEL, option.label)
+                    },
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
                 )
+                prompt.reject?.let { reject ->
+                    builder.addAction(NotificationCompat.Action.Builder(0, reject.label, answer(reject)).build())
+                }
+                prompt.allow?.let { allow ->
+                    builder.addAction(
+                        NotificationCompat.Action.Builder(0, allow.label, answer(allow))
+                            .setAuthenticationRequired(true)
+                            .build(),
+                    )
+                }
+                builder.setAutoCancel(false)
             }
-            builder.setAutoCancel(false)
+
+            if (!hasPostPermission(this)) {
+                // API 33+ without the runtime grant: posting is a silent no-op. The runtime
+                // request belongs to the UI (see PushPermission); we just skip here.
+                Log.i(TAG, "POST_NOTIFICATIONS not granted; skipping notify")
+                return
+            }
+            val nm = NotificationManagerCompat.from(this)
+            // Distinct id per session (and per prompt) so concurrent ones don't overwrite each other.
+            nm.notify(id, builder.build())
+            // The summary carrier for the group. Cleared with the last child by
+            // `cancelForSession` (Android usually auto-removes it, but not on every OEM).
+            val summary = NotificationCompat.Builder(this, CHANNEL_ID)
+                .setSmallIcon(android.R.drawable.stat_notify_chat)
+                .setGroup(GROUP_KEY)
+                .setGroupSummary(true)
+                .setAutoCancel(true)
+                .build()
+            nm.notify(GROUP_SUMMARY_ID, summary)
         }
 
-        if (!hasPostPermission(this)) {
-            // API 33+ without the runtime grant: posting is a silent no-op. The runtime
-            // request belongs to the UI (see PushPermission); we just skip here.
-            Log.i(TAG, "POST_NOTIFICATIONS not granted; skipping notify")
-            return
-        }
-        val nm = NotificationManagerCompat.from(this)
-        // Distinct id per session (and per prompt) so concurrent ones don't overwrite each other.
-        nm.notify(id, builder.build())
-        // The summary carrier for the group. Cleared with the last child by
-        // `cancelForSession` (Android usually auto-removes it, but not on every OEM).
-        val summary = NotificationCompat.Builder(this, CHANNEL_ID)
-            .setSmallIcon(android.R.drawable.stat_notify_chat)
-            .setGroup(GROUP_KEY)
-            .setGroupSummary(true)
-            .setAutoCancel(true)
-            .build()
-        nm.notify(GROUP_SUMMARY_ID, summary)
-    }
-
-    companion object {
         private const val TAG = "SupermuxFCM"
         private const val PLATFORM = "android"
 

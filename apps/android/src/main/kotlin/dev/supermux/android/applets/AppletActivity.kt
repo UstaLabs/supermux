@@ -43,8 +43,11 @@ class AppletActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // #190: opened from a notification: it was seen, so it comes off his other devices.
+        if (savedInstanceState == null) dev.supermux.android.push.NotificationSync.reportTapped(this, intent)
         intent?.data?.toString()?.let { dev.supermux.ui.applets.AppletDeepLinks.note(it) }
         val target = intent?.data?.toString()?.let(::parseAppletUri)
+        target?.let { (h, n) -> dev.supermux.ui.applets.AppletDeepLinks.open(h, n, intent.getStringExtra(EXTRA_AT)) }
         if (target == null) {
             finish()
             return
@@ -88,6 +91,19 @@ class AppletActivity : ComponentActivity() {
         }
     }
 
+    /**
+     * #189: opened again while its card is up (documentLaunchMode="intoExisting": a notification, a widget row): the
+     * page goes to the place asked for, if any.
+     */
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        dev.supermux.android.push.NotificationSync.reportTapped(this, intent)
+        val uri = intent.data?.toString() ?: return
+        val (h, n) = parseAppletUri(uri) ?: return
+        dev.supermux.ui.applets.AppletDeepLinks.note(uri)
+        dev.supermux.ui.applets.AppletDeepLinks.open(h, n, intent.getStringExtra(EXTRA_AT))
+    }
+
     override fun onDestroy() {
         shared?.let { AppFleet.release(this) }
         shared = null
@@ -96,6 +112,7 @@ class AppletActivity : ComponentActivity() {
 
     companion object {
         private const val EXTRA_TITLE = "dev.supermux.applet.TITLE"
+        private const val EXTRA_AT = "dev.supermux.applet.AT"
 
         fun intent(context: Context, hostId: String, name: String, title: String, at: String? = null): Intent =
             Intent(context, AppletActivity::class.java)
@@ -103,6 +120,14 @@ class AppletActivity : ComponentActivity() {
                 .setData(Uri.parse(appletUri(hostId, name, at)))
                 .putExtra(EXTRA_TITLE, title)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_DOCUMENT)
+
+        /**
+         * #189: a notification's way in. The place travels as an extra, not in the data: the system finds the applet's
+         * card by its intent's data, so a place in it would open a second card instead of bringing this one back (which
+         * then goes to the place, [onNewIntent]). Each notification has its own PendingIntent request code.
+         */
+        fun intentAt(context: Context, hostId: String, name: String, title: String, at: String?): Intent =
+            intent(context, hostId, name, title).apply { dev.supermux.ui.applets.appletAt(at)?.let { putExtra(EXTRA_AT, it) } }
 
         /** Opens applets from [activity]: each in its own task, beside the app. */
         fun opener(activity: Activity) = AppletOpener { hostId, applet: AppletDto ->

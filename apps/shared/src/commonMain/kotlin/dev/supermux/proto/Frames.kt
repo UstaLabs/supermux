@@ -790,6 +790,28 @@ sealed interface ServerFrame {
     @Serializable @SerialName("applets_changed")
     data object AppletsChanged : ServerFrame
 
+    /**
+     * #190: these notifications were seen on some device (a chat read, a prompt answered, a tap or a swipe): take them
+     * off this one. Each key is a push's `key` (`chat:<sessionId>`, `request:<id>`, `applet:…`, `channels:…`); see
+     * [dev.supermux.push.NotificationKeys].
+     */
+    @Serializable @SerialName("notifications_cleared")
+    data class NotificationsCleared(val keys: List<String>) : ServerFrame
+
+    /**
+     * #189: an applet's supermux.notify, for the desktop app (which has no push): it shows it as an OS notification
+     * whose click opens the applet ([open] = `/a/<applet>/<place>`) and whose buttons run [actions]. Sent only when the
+     * person's notification settings let it through. Phones and the web get it as a push instead and ignore this.
+     */
+    @Serializable @SerialName("applet_notice")
+    data class AppletNotice(
+        val applet: String,
+        val title: String,
+        val text: String,
+        val open: String? = null,
+        val actions: List<AppletNoticeAction> = emptyList(),
+    ) : ServerFrame
+
     /** #183 Channels: a new or changed room message (edited, deleted, a reaction, a state moved). */
     @Serializable @SerialName("channels_message")
     data class ChannelsMessage(val room_id: String, val message: RoomMessage) : ServerFrame
@@ -1283,3 +1305,12 @@ data class CompactionActorDto(val kind: String, val name: String? = null)
 /** #146: the 5-hour window is [usedPct] full and resets at [resetsAt] (epoch ms); [auto]: at 95%+, where the opt-in mode acts. */
 @Serializable
 data class CompactAdviceDto(val usedPct: Int, val resetsAt: Long, val auto: Boolean = false)
+
+/** #189: one button of an [ServerFrame.AppletNotice]: one of the applet's declared actions, with its arguments. */
+@Serializable
+data class AppletNoticeAction(
+    val action: String,
+    val title: String,
+    val args: kotlinx.serialization.json.JsonObject? = null,
+    val confirm: Boolean = false,
+)

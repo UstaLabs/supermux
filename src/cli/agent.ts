@@ -147,6 +147,14 @@ copy the device kept is reused only when the server says it is current. Ask for 
 kept for a year without asking again: do that for scripts, styles and fonts that you rename when they change.
 Notify the user from a server or job: POST $SUPERMUX_URL/applet-api/notify with header
 X-Supermux-Applet-Token: $SUPERMUX_APPLET_TOKEN and {"title": "…", "body": "…", "needsYou": false} (a push to their devices).
+  A tap on the notification opens THIS applet (full screen on a phone, its own window on a computer), at "path" when
+  given: a place inside the applet starting with / or # ("/runs/today", "#card/42"; no "..", ≤300 characters), else its
+  start page. Point it at the item the notification is about.
+  Buttons: "actions": [{"action": "tested", "args": {"id": 164}}] (at most 3), each one of applet.json "widget.actions"
+  (titled by its "title"; same server call as a widget button). A tap runs it on supermux without opening the app; a
+  failure shows as a short follow-up notification; a "confirm": true action opens the applet at "path" to confirm instead.
+  Only for applets with a server. Page API: supermux.notify(title, body, {needsYou, path, actions}).
+  A wrong path or action is refused with the reason (nothing is sent).
 Phone widget (Home Screen, Lock Screen, StandBy; iPhone, iPad, Android). Do it well or not at all:
   1. ONE JOB: the one thing the user glances at (what waits for them, today's progress). Most people keep only
      0-2 widgets: one good widget beats one of every size.
