@@ -253,6 +253,7 @@ targets:
       - path: Supermux/Push/PushCrypto.swift
       - path: Supermux/Push/PushKeypair.swift
       - path: Supermux/Push/PushGroupState.swift
+      - path: Supermux/Push/PushClear.swift
     info:
       path: SupermuxPushNSE/Info.plist
       properties:

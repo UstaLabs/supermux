@@ -192,6 +192,12 @@ interface IosBridge {
     /** Withdraw already-delivered notifications for [sessionId] (the user just opened it). */
     fun cancelNotificationsFor(sessionId: String)
 
+    /** #190: withdraw the delivered notifications with these keys (seen on another device). */
+    fun clearNotifications(keys: List<String>)
+
+    /** #190: withdraw every chat notification its chat was read past ([lastRead]: session id → last_read_at). */
+    fun reconcileNotifications(lastRead: Map<String, String>)
+
     /** #117 W1: WidgetKit redraws supermux's widgets (their snapshot in the App Group just changed). Swift-only API. */
     fun reloadWidgets()
 
@@ -303,6 +309,8 @@ object NoopIosBridge : IosBridge {
 
     override fun registerPushIfPaired() = Unit
     override fun cancelNotificationsFor(sessionId: String) = Unit
+    override fun clearNotifications(keys: List<String>) = Unit
+    override fun reconcileNotifications(lastRead: Map<String, String>) = Unit
     override fun reloadWidgets() = Unit
 
     override fun openUrl(url: String) = Unit

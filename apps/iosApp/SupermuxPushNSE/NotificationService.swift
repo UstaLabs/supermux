@@ -45,6 +45,29 @@ class NotificationService: UNNotificationServiceExtension {
             let key = PushKeypair.shared.privateKey
             let plaintext = try openSealedPush(blob, privateKey: key)
             guard let note = Self.parseNotification(plaintext) else { deliver(best); return }
+            // #190: its key, moment and host ride on it (every path below starts from `best.userInfo`), so a clear or
+            // the read map can take it off later and a dismiss or tap can report it seen.
+            var stamped = best.userInfo
+            if let key = note.key { stamped[PushClear.keyInfo] = key }
+            if let at = note.at { stamped[PushClear.atInfo] = at }
+            if let host = note.hostId { stamped[PushClear.hostInfo] = host }
+            best.userInfo = stamped
+            // #190: what was seen on another device since the last push goes first, then this one shows.
+            if note.clear.isEmpty {
+                present(note, best)
+            } else {
+                PushClear.remove(keys: note.clear) { _ in self.present(note, best) }
+            }
+        } catch {
+            NSLog("[supermux NSE] decrypt failed: %@", error.localizedDescription)
+            // the generic fallback, unchanged
+            deliver(best)
+        }
+    }
+
+    /// Renders a decrypted notification and delivers it (folded into its chat's single card when it is about a chat).
+    private func present(_ note: ParsedNotification, _ best: UNMutableNotificationContent) {
+        do {
             // #79: a notification about a place, not a chat (a stranger's request no Agent has yet), carries the app
             // route its tap opens; every path below starts from `best.userInfo`, so it rides along.
             if let open = note.open, !open.isEmpty {
@@ -109,11 +132,10 @@ class NotificationService: UNNotificationServiceExtension {
             // alert, no badge/grouping bookkeeping.
             best.title = note.title
             best.body = note.body
+            // #190: a category with .customDismissAction, so a swipe-away is reported seen (an applet's keeps its own).
+            if best.categoryIdentifier.isEmpty { best.categoryIdentifier = PushClear.noticeCategory }
             NSLog("[supermux NSE] decrypted ok (ungrouped) — title=%{public}@", note.title)
             Self.recordLastDelivered(title: note.title, body: note.body)
-        } catch {
-            NSLog("[supermux NSE] decrypt failed: %@", error.localizedDescription)
-            // fall through to deliver the generic fallback unchanged
         }
         deliver(best)
     }
@@ -177,7 +199,12 @@ class NotificationService: UNNotificationServiceExtension {
     /// #143: a permission prompt's request id, and the option ids its Allow / Deny send (the one-off Allow only).
     struct ParsedPrompt { let requestId: String; let allow: String?; let reject: String? }
 
-    private struct ParsedNotification { let title: String; let body: String; let sessionId: String?; var prompt: ParsedPrompt? = nil; var open: String? = nil }
+    private struct ParsedNotification {
+        let title: String; let body: String; let sessionId: String?; var prompt: ParsedPrompt? = nil; var open: String? = nil
+        /// #190: what it is about (the push's `key`, else its chat's), the moment it is about (`ts`), its host, and
+        /// the notifications seen elsewhere since the last push.
+        var key: String? = nil; var at: String? = nil; var hostId: String? = nil; var clear: [String] = []
+    }
 
     /// Parse the decrypted broker `PushPayload` JSON `{session, sessionId?, text?, kind?}`
     /// into a renderable (title, body). `session` is the title; `text` the body, falling
@@ -188,9 +215,14 @@ class NotificationService: UNNotificationServiceExtension {
               let session = obj["session"] as? String else { return nil }
         let body = (obj["text"] as? String) ?? mediaLabel(obj["kind"] as? String)
         let sessionId = obj["sessionId"] as? String
+        let key = (obj["key"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+            ?? sessionId.flatMap { $0.isEmpty ? nil : "chat:" + $0 }
         return ParsedNotification(title: session, body: body, sessionId: sessionId,
                                   prompt: parsePrompt(obj["request"] as? [String: Any]),
-                                  open: obj["open"] as? String)
+                                  open: obj["open"] as? String,
+                                  key: key, at: obj["ts"] as? String,
+                                  hostId: (obj["hostId"] as? String).flatMap { $0.isEmpty ? nil : $0 },
+                                  clear: ((obj["clear"] as? [Any]) ?? []).compactMap { ($0 as? String).flatMap { $0.isEmpty ? nil : $0 } })
     }
 
     /// Mirrors Android `PushRouter.parsePrompt`: permission prompts only; Allow is the one-off grant, never "always".

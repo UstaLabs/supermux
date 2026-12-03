@@ -75,6 +75,44 @@ final class PushManager: NSObject {
         try? await UNUserNotificationCenter.current().add(request)
     }
 
+    // MARK: - #190: seen on another device
+
+    /// Takes off the delivered notifications with these keys (a connected host's `notifications_cleared`, or a clear
+    /// push), forgetting their chats' unread, then re-badges.
+    func clearDelivered(keys: [String]) {
+        PushClear.remove(keys: keys) { removed in if removed > 0 { Task { await self.rebadge() } } }
+    }
+
+    /// Takes off every chat notification its chat was read past (launch, return to the foreground, the read map moving).
+    func reconcile(lastRead: [String: String]) {
+        PushClear.reconcile(lastRead: lastRead) { removed in if removed > 0 { Task { await self.rebadge() } } }
+    }
+
+    /// A notification tapped or dismissed here: the broker takes the same one off every other device.
+    func reportSeen(key: String) async {
+        guard let api = makeApi() else { return }
+        do { try await api.notificationsSeen(keys: [key]) } catch {
+            NSLog("[supermux push] seen not sent: %@", error.localizedDescription)
+        }
+    }
+
+    /// The app-icon badge = the unread that is left (PushGroupState), else the chats still on screen.
+    private func rebadge() async {
+        let center = UNUserNotificationCenter.current()
+        let badge: Int
+        if PushGroupState.hasStore {
+            badge = PushGroupState.totalUnread()
+        } else {
+            let notes = await center.deliveredNotifications()
+            badge = Set(notes.map { $0.request.content.threadIdentifier }.filter { !$0.isEmpty }).count
+        }
+        if #available(iOS 16.0, *) {
+            try? await center.setBadgeCount(badge)
+        } else {
+            await MainActor.run { UIApplication.shared.applicationIconBadgeNumber = badge }
+        }
+    }
+
     // MARK: - Step 1: authorization + registration
 
     /// Whether an authorization request is already awaiting the user's answer.
@@ -213,6 +251,12 @@ final class PushManager: NSObject {
             // #165: an applet's widget changed: fetch it now so WidgetKit redraws without waiting for its own reload.
             guard let host = hostId ?? AppletSnapshot.active()?.hostId else { return .noData }
             return await WidgetHostAccess.refresh(host: host, applet: applet) ? .newData : .failed
+        case .clear(let keys):
+            // #190: seen on another device. Best-effort: iOS rations these and never wakes a force-quit app; the open
+            // app's frame and its foreground reconcile are what always work.
+            let removed = await withCheckedContinuation { cont in PushClear.remove(keys: keys) { cont.resume(returning: $0) } }
+            if removed > 0 { await rebadge() }
+            return removed > 0 ? .newData : .noData
         case .none:
             return .noData
         }
@@ -251,6 +295,8 @@ final class PushManager: NSObject {
     enum BackgroundPush: Equatable {
         /// `{widget, hostId?, ts}` (WidgetRefreshPayload): redraw that applet's widget.
         case widget(applet: String, hostId: String?)
+        /// #190: `{clear: [keys], hostId?, ts}` (ClearPayload): these were seen on another device.
+        case clear(keys: [String])
         case none
     }
 
@@ -258,6 +304,10 @@ final class PushManager: NSObject {
     static func route(_ plaintext: String) -> BackgroundPush {
         guard let data = plaintext.data(using: .utf8),
               let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return .none }
+        if obj["session"] == nil, let raw = obj["clear"] as? [Any] {
+            let keys = raw.compactMap { ($0 as? String).flatMap { $0.isEmpty ? nil : $0 } }
+            return keys.isEmpty ? .none : .clear(keys: keys)
+        }
         if let applet = obj["widget"] as? String, !applet.isEmpty {
             let host = (obj["hostId"] as? String).flatMap { $0.isEmpty ? nil : $0 }
             return .widget(applet: applet, hostId: host)
@@ -289,13 +339,16 @@ final class PushAppDelegate: NSObject, UIApplicationDelegate {
         // notification routes to the custom expanded content extension (SupermuxNotifContent).
         // No actions yet — the expanded view is read-only (quick-reply is a future add).
         UNUserNotificationCenter.current().setNotificationCategories([
+            // #190: .customDismissAction on each, so a swipe-away reaches the delegate and is reported seen.
             UNNotificationCategory(identifier: PushGroupState.chatCategory, actions: [],
-                                   intentIdentifiers: [], options: []),
+                                   intentIdentifiers: [], options: [.customDismissAction]),
+            UNNotificationCategory(identifier: PushClear.noticeCategory, actions: [],
+                                   intentIdentifiers: [], options: [.customDismissAction]),
             // #143: a permission prompt. Allow only after the device unlock; Deny at once.
             UNNotificationCategory(identifier: PushGroupState.promptCategory, actions: [
                 UNNotificationAction(identifier: PushGroupState.rejectAction, title: String(localized: "Deny"), options: [.destructive]),
                 UNNotificationAction(identifier: PushGroupState.allowAction, title: String(localized: "Allow"), options: [.authenticationRequired]),
-            ], intentIdentifiers: [], options: []),
+            ], intentIdentifiers: [], options: [.customDismissAction]),
         ])
         // Warm the push keypair on launch so its public key is generated + persisted in
         // the shared Keychain group up front (the NSE reads the same key to decrypt, and
@@ -340,6 +393,16 @@ extension PushAppDelegate: UNUserNotificationCenterDelegate {
     func userNotificationCenter(_ center: UNUserNotificationCenter,
                                 didReceive response: UNNotificationResponse) async {
         let info = response.notification.request.content.userInfo
+        // #190: a swipe-away or a tap is "seen": the broker takes the same notification off his other devices.
+        if let key = PushClear.key(of: response.notification.request.content) {
+            if response.actionIdentifier == UNNotificationDismissActionIdentifier {
+                await PushManager.shared.reportSeen(key: key)
+                return
+            }
+            if response.actionIdentifier == UNNotificationDefaultActionIdentifier {
+                Task { await PushManager.shared.reportSeen(key: key) }
+            }
+        }
         // #79: a notification about a place rather than a chat opens that place (Settings ▸ Channels at a request).
         if let open = info["sm_open"] as? String, !open.isEmpty {
             await MainActor.run { IosAppState.shared.setPendingPushOpen(route: open) }
