@@ -12,6 +12,7 @@
 
 import Foundation
 import Security
+import WidgetKit
 
 /// Any JSON value, kept as it came (the snapshot's `widget`, an action's args).
 enum JSONValue: Codable, Hashable {
@@ -247,6 +248,24 @@ enum WidgetHostAccess {
             case .refused(let why): return why
             }
         }
+    }
+
+    /// GET /applets/<name>/widget: the applet's current widget (v2 and v3) written into the snapshot, then WidgetKit
+    /// reloads. Used by the "widget changed" background push. False when the host can't be reached.
+    static func refresh(host: String, applet: String) async -> Bool {
+        guard let c = credentials(host: host) else { return false }
+        let enc = { (s: String) in s.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed.subtracting(CharacterSet(charactersIn: "/?#"))) ?? s }
+        guard let url = URL(string: "\(c.url.trimmingCharacters(in: CharacterSet(charactersIn: "/")))/applets/\(enc(applet))/widget") else { return false }
+        var req = URLRequest(url: url, timeoutInterval: 15)
+        req.setValue("Bearer \(c.token)", forHTTPHeaderField: "Authorization")
+        guard let (data, resp) = try? await URLSession.shared.data(for: req),
+              (resp as? HTTPURLResponse)?.statusCode == 200,
+              let body = try? JSONDecoder().decode(JSONValue.self, from: data) else { return false }
+        if let doc = body["widget"], doc != .null { AppletSnapshot.putWidget(host: host, applet: applet, doc: doc) }
+        if let doc3 = body["widget3"], doc3 != .null { AppletSnapshot.putWidget3(host: host, applet: applet, doc: doc3) }
+        else if body["widget3"] == .null { AppletSnapshot.update(host: host, applet: applet) { $0["widget3"] = nil } }
+        WidgetCenter.shared.reloadAllTimelines()
+        return true
     }
 
     /// POST /applets/<name>/widget/actions/<action>: the applet's new widget document, written into the snapshot.
