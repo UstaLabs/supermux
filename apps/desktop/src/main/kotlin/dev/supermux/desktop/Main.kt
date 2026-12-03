@@ -1234,6 +1234,8 @@ fun main(args: Array<String>) {
                     DisposableEffect(Unit) { onDispose { fleet.close() } }
                     // Keep that cache current: at most every 20 s while the lists change, off the UI thread.
                     LaunchedEffect(fleet) { fleet.keepSnapshots() }
+                    // #190: a toast seen on another device (or read there) is withdrawn here too.
+                    LaunchedEffect(fleet) { fleet.notificationsCleared.collect { DesktopNotifications.clear(it) } }
                     // Published up to the tray (session count, the remote host's name/reachability).
                     DisposableEffect(fleet) {
                         pairedFleet = fleet

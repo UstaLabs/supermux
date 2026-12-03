@@ -203,9 +203,22 @@ class SniTray(
     }
 
     /** A desktop notification through `org.freedesktop.Notifications`; dropped when there is no bus. */
-    fun notify(title: String, body: String) = onBus {
-        bus?.notify(DesktopNotification.of(title, body, notificationIdentity))
+    fun notify(title: String, body: String, key: String? = null) = onBus {
+        val id = bus?.notifyWithId(DesktopNotification.of(title, body, notificationIdentity))
+        // #190: remembered by key, so one seen on another device can be withdrawn.
+        if (key != null && id != null) shownByKey.getOrPut(key) { mutableListOf() }.add(id)
     }
+
+    /** #190: withdraw the notifications shown under these keys (seen on another device). */
+    fun closeNotifications(keys: List<String>) = onBus {
+        for (key in keys) {
+            val ids = shownByKey.remove(key) ?: continue
+            for (id in ids) bus?.closeNotification(id)
+        }
+    }
+
+    /** #190: key → the freedesktop ids shown under it. Touched on the tray thread only. */
+    private val shownByKey = HashMap<String, MutableList<Long>>()
 
     private fun activate() = ui { runCatching { onActivate?.invoke() } }
 

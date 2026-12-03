@@ -48,6 +48,12 @@ interface SniBus : AutoCloseable {
     /** A desktop notification through `org.freedesktop.Notifications`. */
     fun notify(n: DesktopNotification)
 
+    /** #190: [notify], returning the server's id for it (null where unknown). */
+    fun notifyWithId(n: DesktopNotification): Long? { notify(n); return null }
+
+    /** #190: `CloseNotification(id)`: withdraw one this bus showed. */
+    fun closeNotification(id: Long) = Unit
+
     /** Release the name and close the connection. */
     override fun close()
 }
@@ -172,9 +178,18 @@ class DbusJavaSniBus private constructor(private val conn: DBusConnection) : Sni
     }
 
     override fun notify(n: DesktopNotification) {
+        notifyWithId(n)
+    }
+
+    override fun notifyWithId(n: DesktopNotification): Long? {
         val hints = if (n.desktopEntry.isEmpty()) emptyMap() else mapOf<String, Variant<*>>("desktop-entry" to Variant(n.desktopEntry))
-        conn.getRemoteObject(NOTIFY_NAME, NOTIFY_PATH, FreedesktopNotifications::class.java)
+        return conn.getRemoteObject(NOTIFY_NAME, NOTIFY_PATH, FreedesktopNotifications::class.java)
             .Notify("supermux", UInt32(0), n.appIcon, n.summary, n.body, emptyList(), hints, -1)
+            ?.toLong()
+    }
+
+    override fun closeNotification(id: Long) {
+        conn.getRemoteObject(NOTIFY_NAME, NOTIFY_PATH, FreedesktopNotifications::class.java).CloseNotification(UInt32(id))
     }
 
     override fun close() {

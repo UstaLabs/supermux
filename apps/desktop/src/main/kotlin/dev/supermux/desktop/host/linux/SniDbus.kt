@@ -136,6 +136,9 @@ interface FreedesktopNotifications : DBusInterface {
         hints: Map<String, Variant<*>>,
         expireTimeout: Int,
     ): UInt32
+
+    /** #190: withdraw a notification this app showed. */
+    fun CloseNotification(id: UInt32)
 }
 
 private fun propsVariants(props: Map<String, Any>, names: List<String>): Map<String, Variant<*>> =

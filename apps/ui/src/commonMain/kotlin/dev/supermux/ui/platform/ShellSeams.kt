@@ -184,6 +184,12 @@ interface AppUpdater {
  */
 interface NotificationManager {
     fun notify(sessionId: String, title: String, message: String)
+
+    /**
+     * #190: take off the shown notifications with these keys (`chat:<sessionId>`, …): seen on another device. Where
+     * the OS can't withdraw one (an AWT tray balloon) it simply expires.
+     */
+    fun clear(keys: List<String>) = Unit
 }
 
 /** Null-object [NotificationManager] — the default for a host that shows nothing itself. */
