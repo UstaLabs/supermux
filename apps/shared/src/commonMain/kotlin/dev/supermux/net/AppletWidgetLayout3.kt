@@ -24,6 +24,8 @@ interface W3Env {
     fun measure(text: String, style: W3TextStyle, maxW: Double, lines: Int): W3TextSize
     /** A wall-clock time ("13:00") in the phone's own format. */
     fun clock(ms: Long): String
+    /** How far [ms] is from now, in the phone's own language ("in 2 hours", "5 minutes ago"). */
+    fun relative(ms: Long): String
 }
 
 /** A tap that runs the applet's widget action. */
@@ -345,10 +347,7 @@ class W3Layout(private val env: W3Env, private val W: Double, private val H: Dou
         return when (t.style) {
             "clock" -> env.clock(t.toMs)
             "timer" -> "$hh:${mm.toString().padStart(2, '0')}:${(s % 60).toString().padStart(2, '0')}"
-            else -> {
-                val span = if (hh > 0) "$hh hr $mm min" else "$mm min"
-                if (d >= 0) "in $span" else "$span ago"
-            }
+            else -> env.relative(t.toMs)
         }
     }
 

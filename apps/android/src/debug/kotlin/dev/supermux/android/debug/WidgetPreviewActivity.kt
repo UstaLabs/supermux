@@ -61,6 +61,7 @@ class WidgetPreviewActivity : Activity() {
                 if (Build.VERSION.SDK_INT >= 31) putParcelableArrayList(AppWidgetManager.OPTION_APPWIDGET_SIZES, arrayListOf(SizeF(w, h)))
             }
             if (!mgr.bindAppWidgetIdIfAllowed(id, provider, opts)) {
+                // i18n-ok: a debug-only hint for whoever drives the emulator
                 root.addView(TextView(this).apply { text = "Run: adb shell appwidget grantbind --package $packageName" })
                 return
             }

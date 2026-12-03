@@ -282,7 +282,7 @@ data class W3Palette(
     /** [paint] (a token or #hex, with optional /alpha suffixes) as 0xAARRGGBB. */
     fun argb(paint: String?): Long {
         if (paint.isNullOrBlank()) return 0
-        val parts = paint.trim().split('/')
+        val parts = paint.trim().split('/') // platform-ok: url (a colour's /alpha, not a path)
         var alpha = parts.drop(1).fold(1.0) { a, s -> a * (s.trim().toDoubleOrNull() ?: 1.0) }
         var name = parts[0].trim()
         when (name) {

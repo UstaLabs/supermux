@@ -306,6 +306,8 @@ internal class AndroidW3Env(private val context: Context) : W3Env {
     private val paints = HashMap<W3TextStyle, TextPaint>()
 
     override fun clock(ms: Long): String = android.text.format.DateFormat.getTimeFormat(context).format(java.util.Date(ms))
+    override fun relative(ms: Long): String =
+        android.text.format.DateUtils.getRelativeTimeSpanString(ms, nowMs, android.text.format.DateUtils.MINUTE_IN_MILLIS).toString()
 
     override fun measure(text: String, style: W3TextStyle, maxW: Double, lines: Int): W3TextSize {
         val paint = paints.getOrPut(style) {

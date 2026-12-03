@@ -180,6 +180,7 @@ class AppletWidgetDoc3Test {
         override val fontScale = 1.0
         override val nowMs = 0L
         override fun clock(ms: Long) = "13:00"
+        override fun relative(ms: Long) = "in 2 hours" // i18n-ok: a test fake
         override fun measure(text: String, style: W3TextStyle, maxW: Double, lines: Int): W3TextSize {
             val natural = text.length * style.size * 0.6
             val used = if (lines <= 1) 1 else minOf(lines, maxOf(1, ceil(natural / maxW).toInt()))

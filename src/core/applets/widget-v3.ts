@@ -39,7 +39,7 @@ const clean = <T extends Record<string, unknown>>(o: T): T => { for (const k of 
 /** A colour: a token or #rrggbb, with an optional /alpha. */
 export function paint(x: unknown): string | undefined {
   if (typeof x !== "string") return undefined
-  const [c, a] = x.trim().split("/")
+  const [c, a] = x.trim().split("/") // platform-ok: url (a colour's /alpha, not a path)
   if (!c || (!TOKENS.has(c) && !HEX.test(c))) return undefined
   if (a === undefined) return c.toLowerCase().startsWith("#") ? c.toLowerCase() : c
   const al = Number(a)
