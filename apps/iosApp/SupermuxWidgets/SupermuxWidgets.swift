@@ -183,7 +183,9 @@ struct AppletWidgetView: View {
         let target = W3Target(host: host, applet: a.name, confirm: a.confirm ?? [], docHref: doc.href, links: family != .systemSmall)
         switch family {
         case .accessoryCircular, .accessoryRectangular, .accessoryInline:
-            W3AccessoryView(doc: doc, family: family, target: target)
+            // The Lock Screen keeps the system's own margins (contentMarginsDisabled is for the Home Screen sizes,
+            // where v3 lays out its own content box): with none, a heading in the corner can lose its first letter.
+            W3AccessoryView(doc: doc, family: family, target: target).padding(margins)
         default:
             if let root = doc.layout(v3Class) {
                 VStack(spacing: 0) {
