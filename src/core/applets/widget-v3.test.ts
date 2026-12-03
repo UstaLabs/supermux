@@ -166,3 +166,15 @@ test("an applet answering v3 gives the apps widgetDoc3 plus a v2 widget and summ
   const c = await svc.checkWidget("issues")
   expect(c.ok && c.doc3).toBeNull()
 })
+
+// ---------- the reference renderer (supermux applet widget show) agrees with the phones ----------
+test("chart highlight: 0 lights the FIRST bar only, as on iPhone and Android", () => {
+  const src = readFileSync(join(import.meta.dir, "widget-v3-render.js.tmpl"), "utf8")
+  const window: { W3?: { barLit: (n: object, i: number, len: number) => boolean } } = {}
+  new Function("window", src)(window)
+  const lit = (h: unknown) => [0, 1, 2].map((i) => window.W3!.barLit(h === undefined ? {} : { highlight: h }, i, 3))
+  expect(lit(0)).toEqual([true, false, false])
+  expect(lit(2)).toEqual([false, false, true])
+  expect(lit("last")).toEqual([false, false, true])
+  expect(lit(undefined)).toEqual([true, true, true])
+})

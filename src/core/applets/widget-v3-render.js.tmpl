@@ -212,6 +212,13 @@ function svgToDraw(src) {
   return { view: [vb[2], vb[3]], origin: [vb[0], vb[1]], ops: walk(root) }
 }
 
+/** A bar drawn at full colour: every bar when nothing is highlighted, else only the highlighted one ("last" or an
+ *  index, 0 included: `!n.highlight` once dimmed every bar but the first's when it asked for the first). */
+function barLit(n, i, len) {
+  if (n.highlight === undefined || n.highlight === null) return true
+  return n.highlight === 'last' ? i === len - 1 : n.highlight === i
+}
+
 /* ---------- nodes ---------- */
 const el = (tag, cls) => { const e = document.createElement(tag); if (cls) e.className = cls; return e }
 const DEFER = [] // drawings painted after fitting, at their final size
@@ -337,8 +344,7 @@ const NODES = {
         const gap = Math.max(2, W / vals.length * 0.28), bw = (W - gap * (vals.length - 1)) / vals.length
         vals.forEach((v, i) => {
           const h = Math.max(2, (v / max) * H), x = i * (bw + gap)
-          const hi = n.highlight === 'last' ? i === vals.length - 1 : n.highlight === i
-          s.appendChild(svgEl('rect', { x, y: H - h, width: bw, height: h, rx: Math.min(bw / 2, 3), fill: hi || !n.highlight ? paint(n.color || 'accent', ac, 'fill') : paint((n.color || 'accent') + '/0.35', ac, 'fill') }))
+          s.appendChild(svgEl('rect', { x, y: H - h, width: bw, height: h, rx: Math.min(bw / 2, 3), fill: barLit(n, i, vals.length) ? paint(n.color || 'accent', ac, 'fill') : paint((n.color || 'accent') + '/0.35', ac, 'fill') }))
         })
       } else {
         const pts = vals.map((v, i) => [(i / (vals.length - 1)) * W, H - (v / max) * (H - 3) - 1.5])
@@ -501,4 +507,4 @@ function renderWidget(doc, host, { platform, look, w, h, name, scale = 1, xray =
   return { frame, dropped, pick }
 }
 
-window.W3 = { renderWidget, SIZES, ICONS, svgToDraw, makeTheme, contrast }
+window.W3 = { renderWidget, SIZES, ICONS, svgToDraw, makeTheme, contrast, barLit }
