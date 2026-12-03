@@ -134,7 +134,13 @@ struct AppletProvider: AppIntentTimelineProvider {
         let now = Date.now
         let first = entry(configuration, now)
         // A document's timeline changes the widget at its own times with no reload (#165).
-        let later = (first.applet?.doc?.changes(after: now) ?? []).prefix(10).map { entry(configuration, $0) }
+        let later: [AppletEntry]
+        if let doc3 = first.applet?.doc3 {
+            // v3 (section 9): one entry per `changes` moment in the next 24 hours, each drawn with its own date.
+            later = doc3.entryDates(now: now).dropFirst().map { entry(configuration, $0) }
+        } else {
+            later = (first.applet?.doc?.changes(after: now) ?? []).prefix(10).map { entry(configuration, $0) }
+        }
         return Timeline(entries: [first] + later, policy: .after(now.addingTimeInterval(1800)))
     }
 
@@ -174,6 +180,8 @@ struct AppletWidgetView: View {
         if let a = entry.applet, let host = entry.host, let doc3 = a.doc3 {
             // Widgets v3: the layout tree, drawn natively for this family.
             v3(host, a, doc3).widgetURL(AppletSnapshot.url(host: host, name: a.name, at: doc3.href))
+                // `when.from` / `when.until` are checked at this entry's date, not the wall clock (section 9).
+                .environment(\.w3Now, entry.date)
         } else {
             v2.padding(margins)
         }
@@ -183,7 +191,9 @@ struct AppletWidgetView: View {
         let target = W3Target(host: host, applet: a.name, confirm: a.confirm ?? [], docHref: doc.href, links: family != .systemSmall)
         switch family {
         case .accessoryCircular, .accessoryRectangular, .accessoryInline:
-            W3AccessoryView(doc: doc, family: family, target: target)
+            // The Lock Screen keeps the system's own margins (contentMarginsDisabled is for the Home Screen sizes,
+            // where v3 lays out its own content box): with none, a heading in the corner can lose its first letter.
+            W3AccessoryView(doc: doc, family: family, target: target).padding(margins)
         default:
             if let root = doc.layout(v3Class) {
                 VStack(spacing: 0) {

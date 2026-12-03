@@ -26,6 +26,8 @@ data class W3Doc(
     val label: String?,
     val theme: W3Theme,
     val layouts: Map<String, W3Node>,
+    /** The moments (epoch ms, ascending) when some `when.from`/`until` flips (spec §9); empty when nothing does. */
+    val changes: List<Long> = emptyList(),
 ) {
     /** The layout a widget of class [cls] draws: its own, else the nearest given one (the broker fills all six). */
     fun layout(cls: String): W3Node? =
@@ -55,10 +57,18 @@ fun w3SizeClass(w: Double, h: Double): String = when {
 /** The padding around a layout on Android (spec §2): 14, or 0 when its root bleeds. */
 fun w3AndroidPadding(root: W3Node?): Double = if (root?.c?.bleed == true) 0.0 else 14.0
 
-data class W3When(val minW: Double?, val maxW: Double?, val minH: Double?, val maxH: Double?) {
-    fun ok(w: Double, h: Double): Boolean =
-        !((minW != null && w < minW) || (maxW != null && w > maxW) || (minH != null && h < minH) || (maxH != null && h > maxH))
+/** A node's `when`: the content box sizes (spec §3) and the time span `from ≤ now < until` (epoch ms, spec §9). */
+data class W3When(
+    val minW: Double?, val maxW: Double?, val minH: Double?, val maxH: Double?,
+    val fromMs: Long? = null, val untilMs: Long? = null,
+) {
+    fun ok(w: Double, h: Double, nowMs: Long): Boolean =
+        !((minW != null && w < minW) || (maxW != null && w > maxW) || (minH != null && h < minH) || (maxH != null && h > maxH)) &&
+            (fromMs == null || nowMs >= fromMs) && (untilMs == null || nowMs < untilMs)
 }
+
+/** The first time after [nowMs] at which [doc] looks different by itself (spec §9), or null when nothing is ahead. */
+fun w3NextChange(doc: W3Doc, nowMs: Long): Long? = doc.changes.firstOrNull { it > nowMs }
 
 data class W3Border(val color: String, val w: Double)
 
@@ -379,13 +389,13 @@ data class W3Drop(val node: Int, val sub: Int = NODE) {
  * The droppable things visible in [root] at content box [w]×[h] with [hidden] already hidden, in the order they are
  * tried: ascending priority, ties to the later one in document order.
  */
-fun w3DropOrder(root: W3Node, w: Double, h: Double, hidden: Set<W3Drop> = emptySet()): List<W3Drop> {
+fun w3DropOrder(root: W3Node, w: Double, h: Double, nowMs: Long, hidden: Set<W3Drop> = emptySet()): List<W3Drop> {
     data class Cand(val d: W3Drop, val pri: Double, val order: Int)
     val out = ArrayList<Cand>()
     var order = 0
     fun walk(n: W3Node) {
         val wc = n.c.whenC
-        if (wc != null && !wc.ok(w, h)) return
+        if (wc != null && !wc.ok(w, h, nowMs)) return
         val self = W3Drop(n.id)
         if (self in hidden) return
         n.c.priority?.let { out += Cand(self, it, order++) }
@@ -422,6 +432,8 @@ fun w3DropOrder(root: W3Node, w: Double, h: Double, hidden: Set<W3Drop> = emptyS
 
 private class W3Parser {
     private var nextId = 0
+    /** Every `when.from`/`until` seen, for a document without a `changes` list (pre-normalization). */
+    private val times = mutableSetOf<Long>()
 
     fun doc(json: JsonElement?): W3Doc? {
         val o = json as? JsonObject ?: return null
@@ -438,7 +450,9 @@ private class W3Parser {
         // A pre-normalization document may give a single "body".
         if (layouts.isEmpty()) node(o["body"])?.let { b -> W3_SIZE_CLASSES.forEach { layouts[it] = b } }
         if (layouts.isEmpty()) return null
-        return W3Doc(o.str("title") ?: "", o.str("href"), o.str("label"), theme, layouts)
+        val changes = (o["changes"] as? JsonArray)?.mapNotNull { e -> e.prim()?.let { dev.supermux.chat.parseIso8601Millis(it) } }?.sorted()
+            ?: times.sorted()
+        return W3Doc(o.str("title") ?: "", o.str("href"), o.str("label"), theme, layouts, changes)
     }
 
     private fun common(o: JsonObject): W3Common {
@@ -454,7 +468,11 @@ private class W3Parser {
         val border = (o["border"] as? JsonObject)?.let { W3Border(it.str("color") ?: "sep", it.num("w") ?: 1.0) }
         return W3Common(
             priority = o.num("priority"),
-            whenC = wh?.let { W3When(it.num("minW"), it.num("maxW"), it.num("minH"), it.num("maxH")) },
+            whenC = wh?.let {
+                val from = it.str("from")?.let { t -> dev.supermux.chat.parseIso8601Millis(t) }?.also { t -> times += t }
+                val until = it.str("until")?.let { t -> dev.supermux.chat.parseIso8601Millis(t) }?.also { t -> times += t }
+                W3When(it.num("minW"), it.num("maxW"), it.num("minH"), it.num("maxH"), from, until)
+            },
             tint = o.str("tint") == "accent",
             pad = pad, bg = o.str("bg"), radius = o.num("radius"), border = border, opacity = o.num("opacity"),
             grow = o.bool("grow") == true, w = o.num("w"), h = o.num("h"),

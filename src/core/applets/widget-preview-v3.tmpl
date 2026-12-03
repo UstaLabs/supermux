@@ -20,7 +20,7 @@ h2 { font-size: 13px; font-weight: 600; margin: 18px 0 8px; color: #b9bac4; }
 /*__CSS__*/
 </style></head><body><main>
 <h1 id="title"></h1><div id="problems"></div>
-<div class="controls"><span id="plat"></span><span id="look"></span><label>Text size <input type="range" id="scale" min="0.85" max="1.35" step="0.05" value="1"></label><label><input type="checkbox" id="xray"> X-ray (tap areas, what each size dropped)</label></div>
+<div class="controls"><span id="plat"></span><span id="look"></span><span id="when"></span><label>Text size <input type="range" id="scale" min="0.85" max="1.35" step="0.05" value="1"></label><label><input type="checkbox" id="xray"> X-ray (tap areas, what each size dropped)</label></div>
 <div id="out"></div></main><div id="toast"></div>
 <script>
 const DATA = /*__DATA__*/null;
@@ -28,7 +28,7 @@ window.W3_BASE = DATA.base || '';
 /*__JS__*/
 </script>
 <script>
-const S = { platform: 'ios', look: 'light', scale: 1, xray: false }
+const S = { platform: 'ios', look: 'light', scale: 1, xray: false, now: String(Date.now()) }
 let tt; window.toast = (t) => { const e = document.getElementById('toast'); e.textContent = t; e.classList.add('on'); clearTimeout(tt); tt = setTimeout(() => e.classList.remove('on'), 2400) }
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]))
 document.getElementById('title').textContent = DATA.title + ' widget'
@@ -40,6 +40,9 @@ function segs(id, key, opts) {
 }
 segs('plat', 'platform', [['ios', 'iPhone / iPad'], ['android', 'Android']])
 segs('look', 'look', [['light', 'Light'], ['dark', 'Dark'], ['tinted', 'Tinted / Clear']])
+// "when" {from, until}: see the widget at each moment it changes by itself (the phones switch with no reload).
+const fmtAt = (iso) => new Date(iso).toLocaleString([], { weekday: 'short', hour: '2-digit', minute: '2-digit' })
+if (DATA.doc.changes && DATA.doc.changes.length) segs('when', 'now', [[S.now, 'Now'], ...DATA.doc.changes.filter((c) => Date.parse(c) > Date.now()).slice(0, 12).map((c) => [String(Date.parse(c)), 'At ' + fmtAt(c)])])
 document.getElementById('scale').oninput = (e) => { S.scale = parseFloat(e.target.value); draw() }
 document.getElementById('xray').onchange = (e) => { S.xray = e.target.checked; draw() }
 function draw() {
@@ -48,7 +51,7 @@ function draw() {
   const wall = document.createElement('div'); wall.className = `wall ${S.platform} ${S.look}`; out.appendChild(wall)
   for (const [name, w, hh] of W3.SIZES[S.platform]) {
     const cell = document.createElement('div'); cell.className = 'cell'; wall.appendChild(cell)
-    const r = W3.renderWidget(DATA.doc, cell, { ...S, w, h: hh, name })
+    const r = W3.renderWidget(DATA.doc, cell, { ...S, now: Number(S.now), w, h: hh, name })
     const cap = document.createElement('div'); cap.className = 'cap'
     cap.innerHTML = `${name} · ${w}×${hh}<br>layout “${r.pick.used}”${r.dropped.length ? ` · <span class="drop">dropped ${r.dropped.length}</span>` : ''}`
     cell.appendChild(cap)
@@ -58,7 +61,7 @@ function draw() {
     const lw = document.createElement('div'); lw.className = 'wall lockw'; out.appendChild(lw)
     for (const [kind, w, hh] of [['circular', 76, 76], ['rectangular', 172, 76]]) {
       const cell = document.createElement('div'); cell.className = 'cell'; lw.appendChild(cell)
-      W3.renderWidget(DATA.doc, cell, { ...S, w, h: hh, lock: kind })
+      W3.renderWidget(DATA.doc, cell, { ...S, now: Number(S.now), w, h: hh, lock: kind })
       const cap = document.createElement('div'); cap.className = 'cap'; cap.textContent = kind; cell.appendChild(cap)
     }
     const cell = document.createElement('div'); cell.className = 'cell'; cell.innerHTML = `<div style="color:#fff;font:600 15px var(--font);padding:8px 4px">${esc(DATA.doc.lock.inline)}</div><div class="cap">inline</div>`; lw.appendChild(cell)

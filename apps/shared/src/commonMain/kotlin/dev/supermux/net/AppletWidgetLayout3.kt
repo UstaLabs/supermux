@@ -86,7 +86,7 @@ fun w3Fit(root: W3Node, env: W3Env, w: Double, h: Double): W3Result {
     while (res.overflow > 1 && guard++ < 60) {
         val before = res.overflow
         var found = false
-        for (c in w3DropOrder(root, w, h, hidden)) {
+        for (c in w3DropOrder(root, w, h, env.nowMs, hidden)) {
             val trial = W3Layout(env, w, h, hidden + c, W3Layout.MORE_PLACEHOLDER).run(root)
             if (trial.overflow < before) { hidden += c; res = trial; found = true; break }
         }
@@ -120,7 +120,7 @@ class W3Layout(private val env: W3Env, private val W: Double, private val H: Dou
         return W3Result(l.items, hidden, over)
     }
 
-    private fun vis(n: W3Node) = (n.c.whenC?.ok(W, H) ?: true) && W3Drop(n.id) !in hidden
+    private fun vis(n: W3Node) = (n.c.whenC?.ok(W, H, env.nowMs) ?: true) && W3Drop(n.id) !in hidden
 
     private fun inset(n: W3Node): Pair<Double, Double> {
         val b = n.c.border?.w ?: 0.0
