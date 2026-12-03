@@ -1,4 +1,5 @@
 import XCTest
+import UserNotifications
 @testable import Supermux
 
 /// #190: notifications seen on another device come off this one.

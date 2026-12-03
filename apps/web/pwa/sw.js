@@ -64,6 +64,9 @@ self.addEventListener("push", (event) => {
   }
 
   event.waitUntil(
+    // #190: what was seen on another device since the last push goes first. Still always a notification after it:
+    // iOS Safari revokes the subscription of a push that shows nothing, so a clear never comes as a push of its own.
+    closeKeys(clearOf(data)).then(() =>
     // A payload with no `session` would title the notification "undefined".
     self.registration.showNotification(data.session ?? "Supermux", {
       body: data.text ?? "New message",
@@ -75,15 +78,17 @@ self.addEventListener("push", (event) => {
       // Re-alert (sound/vibrate) when a replacement lands, so a new message in an already-shown
       // chat isn't a silent in-place swap.
       renotify: true,
-      data: { session: data.session, sessionId: data.sessionId, ts: data.ts, open: openRoute(data) },
+      data: { session: data.session, sessionId: data.sessionId, ts: data.ts, open: openRoute(data), key: keyOf(data) },
       requireInteraction: false,
-    }),
+    })),
   )
 })
 
 self.addEventListener("notificationclick", (event) => {
   event.notification.close()
   const data = event.notification.data ?? {}
+  // #190: a tap is "seen": the broker takes the same notification off his other devices.
+  if (data.key) event.waitUntil(reportSeen(data.key))
   const sessionId = data.sessionId
   const open = openRoute(data)
   if (!sessionId && !open) {
@@ -109,4 +114,46 @@ self.addEventListener("notificationclick", (event) => {
   })()
 
   event.waitUntil(promise)
+})
+
+// ── #190: a notification seen on one device comes off the others ──────────────────────────────────────────────────
+
+// What it is about, the same on every device: the push's `key` (the broker sets it), else its chat's (an older broker).
+function keyOf(data) {
+  if (typeof data.key === "string" && data.key) return data.key
+  return data.sessionId ? `chat:${data.sessionId}` : undefined
+}
+
+function clearOf(data) {
+  return Array.isArray(data.clear) ? data.clear.filter((k) => typeof k === "string" && k).slice(0, 50) : []
+}
+
+// Closes the shown notifications with these keys (one shown before keys existed: its chat's tag).
+async function closeKeys(keys) {
+  if (!keys.length) return
+  const wanted = new Set(keys)
+  const tags = new Set(keys.filter((k) => k.startsWith("chat:")).map((k) => `cmux:${k.slice(5)}`))
+  let shown = []
+  try { shown = await self.registration.getNotifications() } catch { return }
+  for (const n of shown) {
+    if ((n.data && wanted.has(n.data.key)) || tags.has(n.tag)) { try { n.close() } catch {} }
+  }
+}
+
+// Tells the broker this notification was seen here (this site's sign-in); it takes it off every other device.
+async function reportSeen(key) {
+  try {
+    await fetch("/notifications/seen", {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ keys: [key] }),
+    })
+  } catch {}
+}
+
+// A swipe-away (Chrome, Firefox; Safari does not tell the worker) is "seen" too.
+self.addEventListener("notificationclose", (event) => {
+  const key = event.notification.data && event.notification.data.key
+  if (key) event.waitUntil(reportSeen(key))
 })
