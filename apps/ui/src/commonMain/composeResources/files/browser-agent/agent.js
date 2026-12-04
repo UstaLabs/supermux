@@ -11,6 +11,17 @@
  *   __smAgent.expect(ms) · __smAgent.touched() the person's own input: real (trusted) pointer, key or wheel events
  *                                             outside the windows the host announced for its own; touched() resets
  *
+ * The outline (like Playwright's ARIA snapshot and Chrome's accessibility tree, made compact):
+ *   - one line per thing a session can use or read: ARIA roles (explicit, else the element's own), named as the
+ *     accessibility tree names them; landmarks, lists, groups and tables as indentation;
+ *   - every control has a ref; links show href= (the path on this site, the origin+path elsewhere, a short query
+ *     only, ≤ 80 characters), once for a run of links to one address;
+ *   - a box made clickable without a role (cursor:pointer, onclick, tabindex) is `generic "its words"` only when it
+ *     holds no control of its own; one that holds links or buttons (a product card) is read into, and one with no
+ *     words is left out; a click on such a box goes to its link;
+ *   - a heading holding a link is read into (the link carries the title); text in a run of inline elements is one
+ *     line; pictures, hidden and aria-hidden content are left out; secrets read as ••••.
+ *
  * fx/fy/fw/fh are fractions of the top viewport, so the host maps them onto its view whatever the zoom or density.
  * Every answer is plain JSON. Nothing here waits: the host polls and times out.
  */
@@ -153,6 +164,7 @@
       if (/^(SCRIPT|STYLE|NOSCRIPT|TEMPLATE)$/.test(n.tagName)) return;
       if (n !== el && hidden(n)) return;
       if (n.tagName === 'IMG') { out.push(n.getAttribute('alt') || ''); return; }
+      if (n.tagName === 'svg' || n.tagName === 'SVG') { var st = n.querySelector('title'); out.push(n.getAttribute('aria-label') || (st && st.textContent) || ''); return; }
       var kids = n.shadowRoot ? n.shadowRoot.childNodes : n.childNodes;
       for (var i = 0; i < kids.length; i++) walk(kids[i]);
     })(el);
@@ -196,7 +208,7 @@
       var t = squash(textOf(root).replace(/\s*\n\s*/g, '\n'));
       return { doc: doc, url: location.href, title: document.title, text: (root.innerText || t).replace(/\n{3,}/g, '\n\n').trim(), count: 0 };
     }
-    var lines = [], more = 0, count = 0;
+    var lines = [], more = 0, count = 0, prevHref = null;
     function line(depth, s) { if (lines.length < limit) lines.push(new Array(depth + 1).join('  ') + '- ' + s); else more++; }
     function walk(n, depth) {
       if (n.nodeType === 3) {
@@ -233,16 +245,24 @@
       var into = depth;
       if (r) {
         var nm = name(el, r), act = INTERACTIVE[r] || r === 'generic';
-        var leaf = act || r === 'heading' || r === 'img' || r === 'option';
-        if (r === 'generic' && !nm) { /* an unnamed clickable box: name it by its text */ nm = squash(textOf(el), 100); }
-        if (r === 'img' && !nm) { /* decorative */ }
+        // A heading holding a link (a news front page's titles) is read into, so the link has its ref.
+        var leaf = act || (r === 'heading' && !el.querySelector(CONTROLS)) || r === 'img' || r === 'option';
+        if (r === 'generic' && !nm) nm = squash(textOf(el), 100);
+        // A clickable box with no words tells a session nothing: its contents (if any) are read instead.
+        if (r === 'generic' && !nm) r = null;
+        // Pictures are nothing a session acts on (a linked picture names its link): not in the outline.
+        if (r === 'img') { /* left out */ }
         else if (r === 'listitem' || r === 'list' || r === 'row' || r === 'group' || LANDMARK[r] || r === 'table' || r === 'cell' || r === 'columnheader' || r === 'progressbar' || leaf) {
           var bits = [r];
           if (nm) bits.push(q(nm));
-          if (r === 'link' && el.getAttribute('href')) bits.push('href=' + q(shortHref(el)));
+          if (r === 'link' && el.getAttribute('href')) {
+            // Several links to one address in a row (a product's title, picture, ratings): the address once.
+            var hr = shortHref(el);
+            if (hr !== prevHref) bits.push('href=' + q(hr));
+            prevHref = hr;
+          }
           bits = bits.concat(states(el, r));
           if (act || r === 'heading' || r === 'cell') { bits.push('[' + refFor(el) + ']'); count++; }
-          if (act && offscreen(el)) bits.push('(offscreen)');
           var show = !(r === 'listitem' || r === 'row' || r === 'cell') || nm;
           if (show) { line(depth, bits.join(' ')); into = depth + 1; }
           if (leaf) {
@@ -276,8 +296,14 @@
   /** A link's address as a session can use it: the path on this site, the whole URL elsewhere; at most 120 characters. */
   function shortHref(el) {
     var h = el.href || el.getAttribute('href') || '';
-    try { var u = new URL(h, location.href); h = u.origin === location.origin ? u.pathname + u.search + u.hash : u.href; } catch (e) { /* as written */ }
-    return h.length > 120 ? h.slice(0, 119) + '…' : h;
+    try {
+      var u = new URL(h, location.href);
+      // The path on this site, the origin and path elsewhere; a query only when short (long ones are tracking).
+      var path = (u.origin === location.origin ? '' : u.origin) + u.pathname;
+      var qs = u.search.length && u.search.length <= 40 ? u.search : u.search ? '?…' : '';
+      h = path + qs + (u.hash && u.hash.length <= 30 ? u.hash : '');
+    } catch (e) { /* as written */ }
+    return h.length > 80 ? h.slice(0, 79) + '…' : h;
   }
   function describe(el) {
     var r = role(el) || 'generic', n = name(el, r);

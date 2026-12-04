@@ -13,7 +13,7 @@ declare const window: any, document: any, PointerEvent: any
 const SCRIPT = readFileSync(join(import.meta.dir, "../apps/ui/src/commonMain/composeResources/files/browser-agent/agent.js"), "utf8")
 const PAGE = `<!doctype html><html><head><title>Bazaar</title><style>.card{cursor:pointer;position:relative}#cover{position:fixed;inset:auto 0 0 0;height:60px;background:#000}</style></head><body>
 <header><a href="#home">bazaar.</a><input type="search" placeholder="Search Bazaar" id="q"><a href="#cart">Cart</a></header>
-<main><h1>Results</h1><p>4 results for puzzles</p>
+<main><h1>Results</h1><h3><a href="/news/ferry">Ferries back on the Bosphorus</a></h3><img alt="A ferry at dusk" src="data:,"><p>4 results for puzzles</p>
 <div class="card" onclick="document.title='opened'"><b>Galata at Dusk</b> ₺349</div>
 <div class="card"><a href="/p/overlay-1" style="position:absolute;inset:0"></a><b>Bambu terlik</b> ₺149</div>
 <div class="card"><a href="https://shop.example/p/blank-9" target="_blank" title="Pelus terlik"><span>4</span></a><span>Pelus terlik ₺99</span></div>
@@ -57,10 +57,15 @@ run("read: roles, names, states and refs; hidden things left out; secrets masked
   expect(t).toMatch(/textbox value="••••" \[e\d+\]/)
   expect(t).not.toContain("secret")
   expect(t).toMatch(/checkbox "Keep me signed in" checked \[e\d+\]/)
-  expect(t).toMatch(/button "Far down" \[e\d+\] \(offscreen\)/)
+  expect(t).toMatch(/button "Far down" \[e\d+\]/)
+  expect(t).not.toContain("(offscreen)")
   expect(t).not.toContain("Hidden")
   expect(t).not.toContain("Nope")
   expect(t).toContain('text: "4 results for puzzles"')
+  // a heading's link has its ref; pictures stay out
+  expect(t).toMatch(/link "Ferries back on the Bosphorus" href="\/news\/ferry" \[e\d+\]/)
+  expect(t).not.toContain('heading "Ferries')
+  expect(t).not.toContain('img "A ferry at dusk"')
   expect(t).not.toContain('text: "Gift wrap"')
   expect(t).not.toContain('text: "Keep me signed in"')
   // the same element keeps its ref on a second read
