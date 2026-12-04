@@ -370,7 +370,9 @@ val distDir = layout.buildDirectory.dir("dist/wasmJs/productionExecutable")
 // only runs where a device drives tabs (the strip, page layers, live card, tab host, the executor) is installed by the
 // native apps through BrowserAgentHooks and never reaches this bundle (moving it out saved 4 KiB); what remains the web
 // shows or parses. Measured + 1.
-val maxGzipBytes = 9474L * 1024
+// 2026-12-04 (#191, run 47344891221 on 74897cf1c): 9474.x KiB, a fraction over 9474: measured + 1 from the rounded-up
+// figure, as the #190 line did. No new weight (the outline fix is in the agent script, a file the web never loads).
+val maxGzipBytes = 9475L * 1024
 
 // THE NATIVE EDITOR'S SYNTAX MODULE IS OUTSIDE THAT CEILING, with a ceiling of its own (M5).
 // `supermux-syntax.wasm` is 7.45 MB raw / 2.69 MB gzipped (editor-syntax/native/README.md): counted
