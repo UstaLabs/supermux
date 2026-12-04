@@ -429,7 +429,7 @@ jobs:
       SUPERMUX_REQUIRE_EDITOR_SYNTAX: "1"
       # Keep above any versionCode ever shipped from apps/android/build.gradle.kts
       # defaults (currently 32). Raise only if a manual/local build ever exceeds it.
-      ANDROID_VERSION_CODE_FLOOR: "1000"
+      ANDROID_VERSION_CODE_FLOOR: "1834"
     defaults:
       run:
         working-directory: apps
