@@ -372,7 +372,19 @@ val distDir = layout.buildDirectory.dir("dist/wasmJs/productionExecutable")
 // shows or parses. Measured + 1.
 // 2026-12-04 (#191, run 47344891221 on 74897cf1c): 9474.x KiB, a fraction over 9474: measured + 1 from the rounded-up
 // figure, as the #190 line did. No new weight (the outline fix is in the agent script, a file the web never loads).
-val maxGzipBytes = 9475L * 1024
+// 2026-12-04 (#192 Expand Tab): +17 KiB, measured 9477.x KiB on runs 47355837043 and 47364386194 (mux/expand-tab-192): a pane
+// laid over the whole pane area and back (PaneExpandState, the lifted layout, the strip's ⤢, the "Behind" pills with
+// their pulse, the Collapse pill and hint, a double-click on a tab, ⌘⇧↩ / Esc) and the phone's full screen (its grabber,
+// swipe-down and hints), ~16 strings × 2. Waste check: all of it runs on the web (wide web expands panes, compact web is
+// the phone layout); nothing native-only. Measured + 1.
+// 2026-12-04 train24 (#191 on dev + #192): the two lines above, each waste-checked by its author, add up: 9475 KiB
+// (#191 measured + 1) + 17 KiB (#192's own +17 over 9461) = 9492, + 1 for rounding. No other weight in the merge.
+// 2026-12-04 train25 (#191 outline rules 632627da2 + 25975bc79 on dev b22c89f14): measured 9493.x KiB on run 47399549299,
+// a fraction over 9493: measured + 1 from the rounded-up figure. Waste check: no web weight of its own. The outline and
+// card/link rules are in the agent script (files/browser-agent/agent.js, under composeResources, outside this ceiling,
+// and the web never loads it); the Kotlin changes are in the executor, which only the native apps start
+// (BrowserAgents.start), so the web's dead-code pass drops them. The fraction is train24's rounded sum.
+val maxGzipBytes = 9494L * 1024
 
 // THE NATIVE EDITOR'S SYNTAX MODULE IS OUTSIDE THAT CEILING, with a ceiling of its own (M5).
 // `supermux-syntax.wasm` is 7.45 MB raw / 2.69 MB gzipped (editor-syntax/native/README.md): counted
