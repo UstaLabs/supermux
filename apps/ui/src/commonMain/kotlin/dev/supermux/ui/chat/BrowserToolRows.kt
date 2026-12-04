@@ -13,7 +13,8 @@ internal fun browserPhrases(command: String, output: String?): Pair<String, Stri
     if (!c.startsWith("supermux browser ") && c != "supermux browser") return null
     val words = shellWords(c.removePrefix("supermux browser").trim())
     val verb = words.firstOrNull().orEmpty()
-    val args = words.drop(1).filterNot { it.startsWith("-") }
+    // The positional words: everything before the first flag (a flag's value is no argument).
+    val args = words.drop(1).takeWhile { !it.startsWith("-") }
     val first = output?.lineSequence()?.firstOrNull { it.isNotBlank() }?.trim()
     // "clicked button "Add to cart" (e12) · page changed: …" → button "Add to cart"
     val element = first?.let { Regex("""^\S+ (?:".*" into )?(.+?) \((e\d+)\)""").find(it)?.groupValues?.get(1) }

@@ -17,11 +17,13 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 
 /**
  * #191: the executor against a fake page that answers the agent script's calls the way agent.js does. The script itself
  * is tested in a real Chromium (tests/browser-agent-script.test.ts); this is the orchestration around it.
  */
+@OptIn(ExperimentalCoroutinesApi::class)
 class BrowserAgentTest {
     /** A page with an isolated world (or not), real input (or not), that records what was asked of it. */
     private class FakePage(val isolated: Boolean = true, val realInput: Boolean = true) : AgentPage {
@@ -40,7 +42,7 @@ class BrowserAgentTest {
             if (js == "1") return if (isolated) "1" else null
             if (!js.startsWith("(function(){var A=")) { installed = true; return "null" }
             if (!installed) return "{\"__missing\":true}"
-            val expr = js.substringAfter("return ").substringBeforeLast(";})()")
+            val expr = js.substringAfterLast("return ").substringBeforeLast(";})()")
             calls += expr
             return when {
                 expr.startsWith("A.touched()") -> touched.also { touched = false }.toString()
