@@ -166,6 +166,11 @@ fun BrowserPane(
     modifier: Modifier = Modifier,
     /** Desktop ([BrowserTabKeeper]): the page keeps running while its tab is in the back. */
     keepRunning: Boolean = false,
+    /**
+     * #191: the page starts though nothing shows it: a tab a session uses that no screen shows ([agent.AgentTabsHost]).
+     * A hidden view otherwise stays cold until it is shown.
+     */
+    preload: Boolean = false,
 ) {
     val platform = LocalPlatform.current
     val provided = LocalAppWebViews.current
@@ -494,7 +499,7 @@ fun BrowserPane(
     val livePage = remember(view.id, state) {
         movableContentOf { settings: WebSettings, keep: Boolean ->
             ProvideWebViewRuntime(webViews.runtime) {
-                WebView(state, Modifier.fillMaxSize(), settings = settings, client = client, activation = Activation.Eager, keepRunningWhileHidden = keep)
+                WebView(state, Modifier.fillMaxSize(), settings = settings, client = client, activation = if (preload) Activation.Preload else Activation.Eager, keepRunningWhileHidden = keep)
             }
         }
     }

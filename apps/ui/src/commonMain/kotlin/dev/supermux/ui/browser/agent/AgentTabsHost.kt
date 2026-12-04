@@ -45,16 +45,20 @@ fun AgentTabsHost(fleet: FleetStore, phone: Boolean) {
     DisposableEffect(owner) { onDispose { BrowserAgents.releaseHost(owner) } }
     if (!BrowserAgents.claimHost(owner)) return
     val stores by fleet.hostStores.collectAsState()
+    // Observed: a tab a session just opened reaches the workspaces after the session's hold on it.
+    val workspaces by fleet.workspaces.collectAsState()
     val held = BrowserAgents.tabs.tabs.keys.toList()
     val shown = ShownBrowserTabs.counts.keys
-    // Each held tab's view and the store whose workspace has it.
+    // Each held tab's view, its workspace, and the store that workspace is on.
     val hosted = held.filter { it !in shown }.mapNotNull { id ->
-        stores.firstNotNullOfOrNull { s -> s.workspaces.value.firstNotNullOfOrNull { w -> w.views.firstOrNull { it.id == id && it.kind == "browser" }?.let { Triple(it, w.id, s) } } }
+        val w = workspaces.firstOrNull { ws -> ws.views.any { it.id == id && it.kind == "browser" } } ?: return@mapNotNull null
+        val store = stores.firstOrNull { st -> st.workspaces.value.any { it.id == w.id } } ?: return@mapNotNull null
+        Triple(w.views.first { it.id == id }, w.id, store)
     }.take(if (phone) PHONE_PINS else DESKTOP_PINS)
     Layout(
         content = {
             hosted.forEach { (view: ViewDto, workspaceId: String, store) ->
-                key(view.id) { BrowserPane(view, workspaceId, rememberBrowserActions(store), Modifier, keepRunning = true) }
+                key(view.id) { BrowserPane(view, workspaceId, rememberBrowserActions(store), Modifier, keepRunning = true, preload = true) }
             }
         },
         measurePolicy = { measurables, _ ->

@@ -135,5 +135,6 @@ private object NativeBrowserAgentUi : dev.supermux.ui.browser.BrowserAgentUi {
     @androidx.compose.runtime.Composable override fun LiveCard(sessionId: String?, host: (String) -> String?, onOpen: (String) -> Unit) = AgentLiveCard(sessionId, host, onOpen)
     @androidx.compose.runtime.Composable override fun TabsHost(fleet: FleetStore, phone: Boolean) = AgentTabsHost(fleet, phone)
     @androidx.compose.runtime.Composable override fun Shown(view: String) = ShownBrowserTabs.Register(view)
+    @androidx.compose.runtime.Composable override fun holds(view: String): Boolean = BrowserAgents.tabs.tabs.containsKey(view)
     override fun foreground(on: Boolean) { BrowserAgents.foreground = on }
 }
