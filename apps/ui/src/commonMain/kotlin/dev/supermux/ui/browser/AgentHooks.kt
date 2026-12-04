@@ -18,6 +18,8 @@ interface BrowserAgentUi {
     @Composable fun TabsHost(fleet: FleetStore, phone: Boolean)
     /** A pane shows [view] (any window). */
     @Composable fun Shown(view: String)
+    /** A session uses [view]: its pane keeps the page running even where it is composed out of sight (a phone's). */
+    @Composable fun holds(view: String): Boolean
     fun foreground(on: Boolean)
 }
 

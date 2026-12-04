@@ -380,7 +380,11 @@ fun ViewHost(
             val keeper = dev.supermux.ui.browser.LocalBrowserTabKeeper.current
             dev.supermux.ui.browser.BrowserAgentHooks.ui?.Shown(view.id)
             if (keeper != null) keeper.Show(view, workspaceId, actions.browser, modifier)
-            else dev.supermux.ui.browser.BrowserPane(view, workspaceId, actions.browser, modifier)
+            else {
+                // #191: a tab a session uses keeps running while a phone holds its pane out of sight.
+                val held = dev.supermux.ui.browser.BrowserAgentHooks.ui?.holds(view.id) == true
+                dev.supermux.ui.browser.BrowserPane(view, workspaceId, actions.browser, modifier, keepRunning = held, preload = held)
+            }
         }
         else -> UnknownViewHint(view.kind, modifier)
     }

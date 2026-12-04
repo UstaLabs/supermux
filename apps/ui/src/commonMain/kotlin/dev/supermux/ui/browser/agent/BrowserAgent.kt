@@ -338,7 +338,7 @@ class BrowserAgent(
     private suspend fun screenshot(view: String, tab: AgentTab, p: AgentPage, a: JsonObject): JsonElement {
         if (a.bool("full")) throw Fail("full-page screenshots aren't available on this device yet", "failed")
         tab.now = AgentNow("screenshot", a.str("ref") ?: "")
-        var image = p.screenshot() ?: throw Fail("the page hasn't painted yet", "failed")
+        var image = p.screenshot() ?: throw Fail("no picture of the page yet: it hasn't painted, and a phone paints a tab only while it is on screen", "failed", "read works without it; ask the user to show the tab for a picture")
         val ref = a.str("ref")
         if (ref != null) {
             val t = agent(view, p, "A.target(${q(doc(view))},${q(ref)})").orFail()
@@ -382,7 +382,8 @@ class BrowserAgent(
     }
 
     private suspend fun waitLoaded(p: AgentPage, ms: Long = timing.loadMs) {
-        withTimeoutOrNull(ms) { while (!p.live || p.loading) delay(timing.pollMs) }
+        // A page committed and done: a tab a phone runs off screen reports no load until its first commit.
+        withTimeoutOrNull(ms) { while (!p.live || p.loading || p.url == null) delay(timing.pollMs) }
     }
 
     private fun changed(before: String?, p: AgentPage): String = if (p.url != null && p.url != before) " · page changed: ${p.url}" else ""
