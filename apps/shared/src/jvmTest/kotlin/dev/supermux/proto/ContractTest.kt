@@ -32,6 +32,7 @@ class ContractTest {
             "notification_prefs", "message_append_alert",
             "channels_account", "channels_account_removed", "channels_room", "channels_room_removed", "channels_request", "channels_login",
             "channels_message", "channels_draft", "message_append_room_card",
+            "browser_cmd",
         )
         for (n in names) {
             val frame = json.decodeFromString<ServerFrame>(load(n))
@@ -121,6 +122,11 @@ class ContractTest {
                 // The chosen answer has to survive the wire — the transcript line quotes it.
                 is ServerFrame.RequestClosed -> assertEquals("Allow always", frame.answerLabel)
                 is ServerFrame.Error -> {}
+                is ServerFrame.BrowserCmd -> {
+                    assertEquals("click", frame.verb)
+                    assertEquals("Miso", frame.session.name)
+                    assertEquals("e12", frame.args["ref"]?.toString()?.trim('"'))
+                }
                 is ServerFrame.WorktreeSizes -> {}
                 is ServerFrame.WorktreesRemoved -> {}
                 is ServerFrame.FsDir -> {}

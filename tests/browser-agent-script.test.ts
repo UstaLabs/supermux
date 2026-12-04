@@ -7,6 +7,9 @@ import { afterAll, beforeAll, expect, test } from "bun:test"
 import { existsSync, readFileSync } from "node:fs"
 import { join } from "node:path"
 
+// Run inside the page by Playwright: the DOM's names, which this (Node) program never uses itself.
+declare const window: any, document: any, PointerEvent: any
+
 const SCRIPT = readFileSync(join(import.meta.dir, "../apps/ui/src/commonMain/composeResources/files/browser-agent/agent.js"), "utf8")
 const PAGE = `<!doctype html><html><head><title>Bazaar</title><style>.card{cursor:pointer}#cover{position:fixed;inset:auto 0 0 0;height:60px;background:#000}</style></head><body>
 <header><a href="#home">bazaar.</a><input type="search" placeholder="Search Bazaar" id="q"><a href="#cart">Cart</a></header>
