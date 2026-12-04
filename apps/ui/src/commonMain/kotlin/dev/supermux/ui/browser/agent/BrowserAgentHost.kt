@@ -34,6 +34,17 @@ object BrowserAgents {
         if (store != null) scope.launch { runCatching { store.client.send(ClientFrame.BrowserStop(view, session)) } }
     })
 
+    /**
+     * The app is on screen (phones: in the foreground). In the background the OS pauses its pages: commands answer
+     * "asleep" at once, and the broker hears this device can't run tabs now.
+     */
+    var foreground: Boolean = true
+
+    private var hostOwner: Any? = null
+    /** [AgentTabsHost] runs once per process: the first window that composes it holds it. */
+    fun claimHost(owner: Any): Boolean { if (hostOwner == null) hostOwner = owner; return hostOwner === owner }
+    fun releaseHost(owner: Any) { if (hostOwner === owner) hostOwner = null }
+
     private var scriptCache: String? = null
     private suspend fun script(): String = scriptCache ?: Res.readBytes("files/browser-agent/agent.js").decodeToString().also { scriptCache = it }
 
@@ -78,6 +89,12 @@ object BrowserAgents {
         launch {
             store.client.frames.filterIsInstance<ServerFrame.BrowserCmd>().collect { cmd ->
                 owners[cmd.view] = store
+                if (!foreground) {
+                    // i18n-ok: the CLI's answer to a session, never shown to the person
+                    val asleep = ClientFrame.BrowserResult(cmd.id, ok = false, error = "supermux is in the background on this device", code = "asleep", hint = "ask the user to open supermux")
+                    scope.launch { runCatching { store.client.send(asleep) } }
+                    return@collect
+                }
                 scope.launch {
                     val result = locks.getOrPut(cmd.view) { Mutex() }.withLock { agent.run(cmd) }
                     runCatching { store.client.send(result) }
@@ -95,7 +112,7 @@ object BrowserAgents {
             if (store.brokerTakes("browser_live")) {
                 val frame = ClientFrame.BrowserLive(
                     views = AppWebViews.appIfMade?.liveViewIds().orEmpty().sorted(),
-                    drive = true,
+                    drive = foreground,
                     platform = platform,
                     states = tabs.states(),
                 )

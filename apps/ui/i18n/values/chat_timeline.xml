@@ -159,4 +159,27 @@
         <item quantity="other">Used %1$d tools</item>
     </plurals>
     <string name="chatline_media_download_failed_click">Download failed — click to retry</string>
+    <!-- #191: a session's `supermux browser` calls, as Browser rows -->
+    <string name="chatline_tool_mark_browser">Browser</string>
+    <string name="chatline_browser_tabs">Listed your open tabs</string>
+    <string name="chatline_browser_tabs_running">Looking at your open tabs</string>
+    <string name="chatline_browser_opened">Opened %1$s in a new tab</string>
+    <string name="chatline_browser_went">Went to %1$s</string>
+    <string name="chatline_browser_went_back">Went back</string>
+    <string name="chatline_browser_went_forward">Went forward</string>
+    <string name="chatline_browser_reloaded">Reloaded the page</string>
+    <string name="chatline_browser_read">Read the page</string>
+    <string name="chatline_browser_clicked">Clicked %1$s</string>
+    <string name="chatline_browser_typed">Typed into %1$s</string>
+    <string name="chatline_browser_chose">Chose in %1$s</string>
+    <string name="chatline_browser_pressed">Pressed %1$s</string>
+    <string name="chatline_browser_pointed">Pointed at %1$s</string>
+    <string name="chatline_browser_scrolled">Scrolled the page</string>
+    <string name="chatline_browser_shot">Took a picture of the page</string>
+    <string name="chatline_browser_waited">Waited for %1$s</string>
+    <string name="chatline_browser_asked">Asked you: “%1$s”</string>
+    <string name="chatline_browser_asking">Asking you: “%1$s”</string>
+    <string name="chatline_browser_released">Gave the tab back</string>
+    <string name="chatline_browser_closed">Closed the tab</string>
+    <string name="chatline_browser_working">Working in the page</string>
 </resources>

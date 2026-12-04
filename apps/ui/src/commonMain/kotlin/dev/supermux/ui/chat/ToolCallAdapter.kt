@@ -98,7 +98,9 @@ internal fun ActivityEvent.toToolCallData(
     val arg = bodyIn?.command?.takeIf { it.isNotBlank() }
         ?: detail?.takeIf { it.isNotBlank() }
         ?: title?.removePrefix("$tool: ")?.takeIf { it != tool }.orEmpty()
-    val (settled, running) = description?.takeIf { it.isNotBlank() }?.let { it to it } ?: phrases(tool, arg)
+    // #191: a session using a Browser tab reads as a Browser row, in words, not as a terminal command.
+    val browser = if (tool == "Bash") browserPhrases(arg, (resultBody?.output ?: output)) else null
+    val (settled, running) = description?.takeIf { it.isNotBlank() }?.let { it to it } ?: browser ?: phrases(tool, arg)
     val input = buildList {
         when {
             bodyIn?.command != null -> add("command" to bodyIn.command!!)
@@ -114,7 +116,7 @@ internal fun ActivityEvent.toToolCallData(
     val failed = status == ToolStatus.ERROR
     return ToolCallData(
         id = callId ?: "${ts}#${seq ?: 0}",
-        tool = toolMark(tool),
+        tool = if (browser != null) ToolMark(localized(Str.chatline_tool_mark_browser), Icons.Outlined.Public) else toolMark(tool),
         title = settled,
         status = when (status) {
             ToolStatus.RUNNING -> ToolCallStatus.Running
@@ -132,7 +134,7 @@ internal fun ActivityEvent.toToolCallData(
         },
         message = if (failed) outText?.lineSequence()?.firstOrNull { it.isNotBlank() }?.take(200) else null,
         durationMs = durationMs,
-        monoTitle = tool == "Bash" && description.isNullOrBlank(),
+        monoTitle = tool == "Bash" && description.isNullOrBlank() && browser == null,
     )
 }
 

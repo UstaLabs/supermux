@@ -196,4 +196,27 @@
     <string name="update_whats_new">What's new</string>
     <string name="update_whats_new_in">What's new in %1$s</string>
     <string name="update_full_notes">Full release notes</string>
+    <!-- #191: a session using the tab (strip, cursor, ask) -->
+    <string name="browser_agent_using">%1$s is using this tab</string>
+    <string name="browser_agent_asking">%1$s is asking you</string>
+    <string name="browser_agent_paused">You have the tab · %1$s is paused</string>
+    <string name="browser_agent_paused_short">You have the tab</string>
+    <string name="browser_agent_handed_back">%1$s handed this tab back</string>
+    <string name="browser_agent_take_over">Take over</string>
+    <string name="browser_agent_hand_back">Hand back</string>
+    <string name="browser_agent_stop">Stop</string>
+    <string name="browser_agent_now_click">Clicking %1$s</string>
+    <string name="browser_agent_now_type">Typing into %1$s</string>
+    <string name="browser_agent_now_select">Choosing in %1$s</string>
+    <string name="browser_agent_now_hover">Pointing at %1$s</string>
+    <string name="browser_agent_now_read">Reading the page</string>
+    <string name="browser_agent_now_open">Opening %1$s</string>
+    <string name="browser_agent_now_press">Pressing %1$s</string>
+    <string name="browser_agent_now_scroll">Scrolling</string>
+    <string name="browser_agent_now_wait">Waiting for %1$s</string>
+    <string name="browser_agent_now_screenshot">Taking a picture of the page</string>
+    <string name="browser_agent_asks">%1$s asks you</string>
+    <string name="browser_agent_tab_waits">The tab waits for your answer</string>
+    <string name="browser_agent_yes">Yes</string>
+    <string name="browser_agent_no">No</string>
 </resources>

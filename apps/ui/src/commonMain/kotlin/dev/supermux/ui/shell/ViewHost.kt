@@ -378,6 +378,7 @@ fun ViewHost(
         "browser" -> {
             // Desktop: the tab's page stays live while it's in the back ([BrowserTabKeeper]); elsewhere the pool parks it.
             val keeper = dev.supermux.ui.browser.LocalBrowserTabKeeper.current
+            dev.supermux.ui.browser.agent.ShownBrowserTabs.Register(view.id)
             if (keeper != null) keeper.Show(view, workspaceId, actions.browser, modifier)
             else dev.supermux.ui.browser.BrowserPane(view, workspaceId, actions.browser, modifier)
         }

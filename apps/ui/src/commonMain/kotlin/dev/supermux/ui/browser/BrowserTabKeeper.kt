@@ -75,7 +75,7 @@ fun KeepBrowserTabsLive(
     keeper.forget(browser.map { it.id }.toSet())
     val kept = browser.filter { it.id !in shown }.takeLast(BrowserTabKeeper.MAX_LIVE_TABS)
     Layout(
-        content = { kept.forEach { v -> key(v.id) { keeper.Kept(v, workspaceId, actions) } } },
+        content = { kept.forEach { v -> key(v.id) { dev.supermux.ui.browser.agent.ShownBrowserTabs.Register(v.id); keeper.Kept(v, workspaceId, actions) } } },
         measurePolicy = { measurables, constraints ->
             measurables.forEachIndexed { i, m ->
                 val size = keeper.sizeOf(kept[i].id)
