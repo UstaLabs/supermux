@@ -325,8 +325,9 @@ fun SupermuxApp(
     val compact = LocalWindowWidthClass.current == WindowWidthClass.Compact
     // #191: a tab a session uses stays live while no pane shows it; a phone says when it goes to the background.
     val keepsTabsLive = LocalPlatform.current.keepsBrowserTabsLive
-    if (!keepsTabsLive) LaunchedEffect(appForeground) { dev.supermux.ui.browser.agent.BrowserAgents.foreground = appForeground }
-    dev.supermux.ui.browser.agent.AgentTabsHost(fleet, phone = !keepsTabsLive)
+    val agentUi = dev.supermux.ui.browser.BrowserAgentHooks.ui
+    if (agentUi != null && !keepsTabsLive) LaunchedEffect(agentUi, appForeground) { agentUi.foreground(appForeground) }
+    agentUi?.TabsHost(fleet, phone = !keepsTabsLive)
     // The anchored popover needs a pointer (UsagePopover draws nothing without one), so a wide
     // touch-only host — an unfolded foldable, a tablet — gets the full-pane Usage route instead.
     val usageIsPopover = !compact && dev.supermux.ui.adaptive.LocalPointerAvailable.current

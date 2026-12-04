@@ -958,7 +958,7 @@ fun PhoneWorkspacePanes(
             }
         }
         // #191: the chat of a session using a tab says so, and opens it.
-        if (selectedView?.kind == "chat") dev.supermux.ui.browser.agent.AgentLiveCard(
+        if (selectedView?.kind == "chat") dev.supermux.ui.browser.BrowserAgentHooks.ui?.LiveCard(
             sessionId = selectedView.chatSessionId(),
             host = { id -> viewsById[id]?.stateString("url")?.substringAfter("://")?.substringBefore('/') },
             onOpen = { id -> app.setActiveView(current.id, id) },

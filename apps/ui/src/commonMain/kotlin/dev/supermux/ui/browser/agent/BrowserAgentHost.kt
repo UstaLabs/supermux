@@ -54,6 +54,7 @@ object BrowserAgents {
     fun start(fleet: FleetStore, platform: String, apple: Boolean) {
         if (started) return
         started = true
+        dev.supermux.ui.browser.BrowserAgentHooks.ui = NativeBrowserAgentUi
         scope.launch {
             fleet.hostStores.collect { stores ->
                 (jobs.keys - stores.toSet()).forEach { jobs.remove(it)?.cancel() }
@@ -125,4 +126,14 @@ object BrowserAgents {
             sinceSent++
         }
     }
+}
+
+/** #191: the agent UI the native apps install ([BrowserAgents.start]). */
+private object NativeBrowserAgentUi : dev.supermux.ui.browser.BrowserAgentUi {
+    @androidx.compose.runtime.Composable override fun Strip(view: String, touch: Boolean) = AgentStrip(view, touch)
+    @androidx.compose.runtime.Composable override fun PageLayers(view: String, touch: Boolean) = AgentPageLayers(view, touch)
+    @androidx.compose.runtime.Composable override fun LiveCard(sessionId: String?, host: (String) -> String?, onOpen: (String) -> Unit) = AgentLiveCard(sessionId, host, onOpen)
+    @androidx.compose.runtime.Composable override fun TabsHost(fleet: FleetStore, phone: Boolean) = AgentTabsHost(fleet, phone)
+    @androidx.compose.runtime.Composable override fun Shown(view: String) = ShownBrowserTabs.Register(view)
+    override fun foreground(on: Boolean) { BrowserAgents.foreground = on }
 }
