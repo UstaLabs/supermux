@@ -957,6 +957,12 @@ fun PhoneWorkspacePanes(
                 }
             }
         }
+        // #191: the chat of a session using a tab says so, and opens it.
+        if (selectedView?.kind == "chat") dev.supermux.ui.browser.agent.AgentLiveCard(
+            sessionId = selectedView.chatSessionId(),
+            host = { id -> viewsById[id]?.stateString("url")?.substringAfter("://")?.substringBefore('/') },
+            onOpen = { id -> app.setActiveView(current.id, id) },
+        )
         val liveIds = tabs.viewIds.toSet()
         // Keep the last 3 visited views composed (hidden) so WebView/terminal PTY survive tab
         // switches. Evict LRU beyond 3 — more would pin too many WebViews on a phone.

@@ -219,4 +219,5 @@
     <string name="browser_agent_tab_waits">Sekme cevabınızı bekliyor</string>
     <string name="browser_agent_yes">Evet</string>
     <string name="browser_agent_no">Hayır</string>
+    <string name="browser_agent_open_tab">Sekmeyi aç</string>
 </resources>

@@ -299,3 +299,40 @@ private fun AskCard(view: String, name: String, ask: AgentAsk, touch: Boolean, m
         }
     }
 }
+
+/**
+ * #191, phones: in the chat of a session using a tab, a slim card says so (using it, asking you, paused) with the tab's
+ * site, and opens the tab. Desktop needs none: the tab is beside the chat.
+ */
+@Composable
+fun AgentLiveCard(sessionId: String?, host: (String) -> String?, onOpen: (String) -> Unit) {
+    if (sessionId == null) return
+    val tab = BrowserAgents.tabs.tabs.values.firstOrNull { it.sessionId == sessionId && it.phase != AgentPhase.Done } ?: return
+    val c = kitColors()
+    val color = if (tab.phase == AgentPhase.Waiting) WAITING else ACTING
+    val says = when (tab.phase) {
+        AgentPhase.Waiting -> localized(Str.browser_agent_asking, tab.sessionName)
+        AgentPhase.Paused -> localized(Str.browser_agent_paused_short)
+        else -> localized(Str.browser_agent_using, tab.sessionName)
+    }
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp, vertical = 6.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .background(c.chrome)
+            .border(1.dp, color.copy(alpha = 0.5f), RoundedCornerShape(14.dp))
+            .clickable { onOpen(tab.view) }
+            .padding(horizontal = 12.dp, vertical = 10.dp)
+            .testTag("browser-agent-live-card"),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        AgentDot(color)
+        Column(Modifier.weight(1f)) {
+            Text(says, fontSize = 13.5.sp, fontWeight = FontWeight.Medium, color = c.text, maxLines = 1)
+            host(tab.view)?.let { Text(it, fontSize = 12.sp, color = c.dim, maxLines = 1) }
+        }
+        Text(localized(Str.browser_agent_open_tab), fontSize = 13.sp, fontWeight = FontWeight.Medium, color = color, maxLines = 1)
+    }
+}

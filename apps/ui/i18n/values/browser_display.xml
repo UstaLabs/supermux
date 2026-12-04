@@ -219,4 +219,5 @@
     <string name="browser_agent_tab_waits">The tab waits for your answer</string>
     <string name="browser_agent_yes">Yes</string>
     <string name="browser_agent_no">No</string>
+    <string name="browser_agent_open_tab">Open tab</string>
 </resources>
