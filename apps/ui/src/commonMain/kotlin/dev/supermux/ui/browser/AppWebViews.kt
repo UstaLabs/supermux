@@ -35,6 +35,12 @@ class AppWebViews(val runtime: WebViewRuntime) {
         return page
     }
 
+    /** #191: the tab's page if this app holds one, without touching its age. */
+    internal fun pageFor(viewId: String): BrowserTabPage? = tabs[viewId]
+
+    /** #191: the tabs whose page is live now: what sessions can use on this device. */
+    fun liveViewIds(): List<String> = tabs.filterValues { it.state.phase == dev.supermux.webview.WebViewPhase.Live }.keys.toList()
+
     /** The tab [viewId] was closed: its page goes with it. */
     fun closeTab(viewId: String) {
         tabs.remove(viewId)

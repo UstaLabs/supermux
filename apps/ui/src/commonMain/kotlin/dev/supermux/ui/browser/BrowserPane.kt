@@ -549,6 +549,8 @@ fun BrowserPane(
         )
         if (pick.on) PickStrip(touch = phone, onDone = { pick.on = false; pick.closeComment() })
         asking?.let { PermissionStrip(it, touch = phone) }
+        // #191: a session using this tab says so, with Take over and Stop.
+        BrowserAgentHooks.ui?.Strip(view.id, touch = phone)
         notice?.let { text ->
             Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp).testTag("browser-notice"), verticalAlignment = Alignment.CenterVertically) {
                 Text(text, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
@@ -567,6 +569,8 @@ fun BrowserPane(
                     }
                     if (deviceOn && !phone) DeviceStage(device, fit = fitting, onScale = { stageScale = it }) { pageAndPicks() }
                     else Box(Modifier.fillMaxSize().testTag("browser-viewport")) { pageAndPicks() }
+                    // #191: the session's glow, cursor, highlight and question, drawn over the page.
+                    BrowserAgentHooks.ui?.PageLayers(view.id, touch = phone)
                     // A page that didn't load says why, where it would have been, and can be tried again: a blank tab
                     // told nothing (a refused connection, a name that doesn't resolve, plain http the OS refused).
                     // Over the page, as one of its overlays: on macOS the page is a native view under the canvas.

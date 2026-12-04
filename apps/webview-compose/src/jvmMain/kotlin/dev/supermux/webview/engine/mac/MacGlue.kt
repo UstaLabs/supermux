@@ -12,9 +12,9 @@ internal object MacGlue {
      * The ABI this library speaks: `WV_ABI_VERSION` in `native/macos/WVGlue.h`. Change both together. 3: [setBackdrop]. 4:
      * [place]'s window, [syncFrames], [frameRecorded], [testFrameSync]. 5: [createPage]'s floor at a host of the bundles'
      * scheme, [testWebProcess]. 6: [find], [clearFind], [setPageZoom], [setCookie]. 7: [setUnderlay]. 8: downloads ([downloadPolicy], [downloadResponse], [answerDownload], [pauseDownload],
-     * [resumeDownload], [cancelDownload]). 9: [clearSiteData]. 10: [place]'s edges (#164), [testResizeDrag].
+     * [resumeDownload], [cancelDownload]). 9: [clearSiteData]. 10: [place]'s edges (#164), [testResizeDrag]. 11: [agentPointer] (#191).
      */
-    const val ABI: Int = 10
+    const val ABI: Int = 11
 
     /** The loaded glue's ABI; -1 if it couldn't find [onEvent] when it loaded. */
     @JvmStatic external fun abiVersion(): Int
@@ -109,6 +109,9 @@ internal object MacGlue {
     @JvmStatic external fun clearSiteData(page: Long, request: Long, hosts: Array<String>)
 
     @JvmStatic external fun evaluate(page: Long, request: Long, script: String, pageWorld: Boolean)
+
+    /** #191 (ABI 11): a real click (or a move, [clicks] 0) at ([fx], [fy]), fractions of the page's view. */
+    @JvmStatic external fun agentPointer(page: Long, fx: Double, fy: Double, button: Int, clicks: Int): Boolean
 
     @JvmStatic external fun deliver(page: Long, body: String, json: String, target: String, eventName: String)
 

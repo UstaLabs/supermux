@@ -423,6 +423,13 @@ internal class MacWebEngine(
 
     override suspend fun evaluate(script: String): String? = if (released) null else evaluateIn(pageWorld = true, script = script)
 
+    /** #191: WebKit's default client world: the page can't see what a session's script defines there. */
+    override suspend fun evaluateIsolated(script: String): String? = if (released) null else evaluateIn(pageWorld = false, script = script)
+
+    /** #191: a real click from AppKit events. Typing stays the script's (it would take the keyboard from the person). */
+    override suspend fun inputPointer(fx: Float, fy: Float, button: Int, clicks: Int): Boolean =
+        !released && placed && glue.agentPointer(fx.toDouble(), fy.toDouble(), button, clicks)
+
     override fun postMessage(json: String, targetOrigin: String) {
         if (!leaseCallAllowed()) return
         glue.deliver(scripts.deliveryBody, json, WebKitUrls.pageOrigin(targetOrigin, bundle), scripts.inEvent)

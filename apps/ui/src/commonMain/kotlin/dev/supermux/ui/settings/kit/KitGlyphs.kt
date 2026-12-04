@@ -24,6 +24,10 @@ object KitGlyphs {
     val Touch by lazy { glyph("touch", "M9 11V5.5a1.5 1.5 0 0 1 3 0V11", "M12 10.5a1.5 1.5 0 0 1 3 0V12", "M15 11.5a1.5 1.5 0 0 1 3 0v3.5a6 6 0 0 1-6 6h-.5a6 6 0 0 1-4.6-2.2L4.5 15.5a1.5 1.5 0 0 1 2.3-1.9L9 16") }
     /** A phone on its side under a turning arrow: device mode's rotate (#122). */
     val Rotate by lazy { glyph("rotate", rect(3.5f, 11.5f, 14f, 8f, 1.5f), "M8 7.5a8 8 0 0 1 11.5 2.5", "M19.5 6v4h-4") }
+    /** An open hand: take over a tab a session is using (#191). */
+    val Hand by lazy { glyph("hand", "M8 12V6.5a1.5 1.5 0 0 1 3 0V11", "M11 11V5a1.5 1.5 0 0 1 3 0v6", "M14 11V6.5a1.5 1.5 0 0 1 3 0V14a6 6 0 0 1-6 6h-.5a5.5 5.5 0 0 1-4.6-2.5L3.8 14a1.5 1.5 0 0 1 2.4-1.8L8 14") }
+    /** A rounded square: stop a session using a tab (#191). */
+    val StopSquare by lazy { glyph("stopSq", rect(7f, 7f, 10f, 10f, 2f)) }
     val Chevron by lazy { glyph("chev", "M9.5 6.5l5.5 5.5-5.5 5.5") }
     val ChevronDown by lazy { glyph("chevD", "M6.5 9.5l5.5 5.5 5.5-5.5") }
     val Close by lazy { glyph("x", "M6.5 6.5l11 11M17.5 6.5l-11 11") }

@@ -196,4 +196,28 @@
     <string name="update_whats_new">Yenilikler</string>
     <string name="update_whats_new_in">%1$s sürümündeki yenilikler</string>
     <string name="update_full_notes">Tüm sürüm notları</string>
+    <!-- #191: a session using the tab (strip, cursor, ask) -->
+    <string name="browser_agent_using">%1$s bu sekmeyi kullanıyor</string>
+    <string name="browser_agent_asking">%1$s size soruyor</string>
+    <string name="browser_agent_paused">Sekme sizde · %1$s duraklatıldı</string>
+    <string name="browser_agent_paused_short">Sekme sizde</string>
+    <string name="browser_agent_handed_back">%1$s sekmeyi size geri verdi</string>
+    <string name="browser_agent_take_over">Devral</string>
+    <string name="browser_agent_hand_back">Geri ver</string>
+    <string name="browser_agent_stop">Durdur</string>
+    <string name="browser_agent_now_click">Tıklıyor: %1$s</string>
+    <string name="browser_agent_now_type">Yazıyor: %1$s</string>
+    <string name="browser_agent_now_select">Seçiyor: %1$s</string>
+    <string name="browser_agent_now_hover">Gösteriyor: %1$s</string>
+    <string name="browser_agent_now_read">Sayfayı okuyor</string>
+    <string name="browser_agent_now_open">Açıyor: %1$s</string>
+    <string name="browser_agent_now_press">Basıyor: %1$s</string>
+    <string name="browser_agent_now_scroll">Kaydırıyor</string>
+    <string name="browser_agent_now_wait">Bekliyor: %1$s</string>
+    <string name="browser_agent_now_screenshot">Sayfanın resmini alıyor</string>
+    <string name="browser_agent_asks">%1$s size soruyor</string>
+    <string name="browser_agent_tab_waits">Sekme cevabınızı bekliyor</string>
+    <string name="browser_agent_yes">Evet</string>
+    <string name="browser_agent_no">Hayır</string>
+    <string name="browser_agent_open_tab">Sekmeyi aç</string>
 </resources>

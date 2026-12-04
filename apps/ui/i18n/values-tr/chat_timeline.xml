@@ -157,4 +157,27 @@
         <item quantity="other">%1$d araç kullanıldı</item>
     </plurals>
     <string name="chatline_media_download_failed_click">İndirilemedi — tekrar denemek için tıklayın</string>
+    <!-- #191: a session's `supermux browser` calls, as Browser rows -->
+    <string name="chatline_tool_mark_browser">Tarayıcı</string>
+    <string name="chatline_browser_tabs">Açık sekmelerinize baktı</string>
+    <string name="chatline_browser_tabs_running">Açık sekmelerinize bakıyor</string>
+    <string name="chatline_browser_opened">%1$s yeni sekmede açıldı</string>
+    <string name="chatline_browser_went">%1$s adresine gitti</string>
+    <string name="chatline_browser_went_back">Geri gitti</string>
+    <string name="chatline_browser_went_forward">İleri gitti</string>
+    <string name="chatline_browser_reloaded">Sayfayı yeniledi</string>
+    <string name="chatline_browser_read">Sayfayı okudu</string>
+    <string name="chatline_browser_clicked">Tıkladı: %1$s</string>
+    <string name="chatline_browser_typed">Yazdı: %1$s</string>
+    <string name="chatline_browser_chose">Seçti: %1$s</string>
+    <string name="chatline_browser_pressed">Bastı: %1$s</string>
+    <string name="chatline_browser_pointed">Gösterdi: %1$s</string>
+    <string name="chatline_browser_scrolled">Sayfayı kaydırdı</string>
+    <string name="chatline_browser_shot">Sayfanın resmini aldı</string>
+    <string name="chatline_browser_waited">Bekledi: %1$s</string>
+    <string name="chatline_browser_asked">Size sordu: “%1$s”</string>
+    <string name="chatline_browser_asking">Size soruyor: “%1$s”</string>
+    <string name="chatline_browser_released">Sekmeyi geri verdi</string>
+    <string name="chatline_browser_closed">Sekmeyi kapattı</string>
+    <string name="chatline_browser_working">Sayfada çalışıyor</string>
 </resources>

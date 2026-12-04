@@ -242,6 +242,8 @@ fun MainViewController(bridge: IosBridge = NoopIosBridge): UIViewController {
             }
 
             val fleet = remember { buildFleet(deps, appScope) }
+            // #191: sessions use this device's Browser tabs while the app runs.
+            LaunchedEffect(fleet) { dev.supermux.ui.browser.agent.BrowserAgents.start(fleet, "ios", apple = true) }
             val ui = remember {
                 ShellUiState().apply {
                     sidebarCollapsed = shellSeed.sidebarCollapsed

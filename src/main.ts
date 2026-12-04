@@ -1538,6 +1538,8 @@ const sessionManager = new SessionManager(registry, {
     // #117: `supermux applet …` from any session's shell.
     appletOp: (sessionId, name, args) => handleAppletOp(appletService, name, args, { sessionId, publicUrl: exposedProxyLinksBaseUrl() }),
     // #79: `supermux room …` — an Agent's rooms; from the operator socket (null), the owner's.
+    // #191: `supermux browser …` from any session's shell; the web channel relays it to the device with the tab.
+    browserOp: (sessionId, name, args) => webChannel ? webChannel.browser.op(sessionId, name, args ?? {}) : Promise.resolve({ ok: false, error: "the app connection is not running", code: "not_found" }),
     roomOp: (sessionId, name, args) => handleRoomOp(channelsCore, sessionId, name, args, { kind: "owner", user: OWNER, device: "cli" }),
     // spawn_session: the app's create path, so the new session gets its workspace and the full frames.
     spawnSession: async (args) => {
@@ -3210,6 +3212,7 @@ if (MUX_WEB_PORT && MUX_WEB_PUBLIC_URL) {
     }
   }
   webChannel = new WebChannel({
+    sessionName: (id) => registry.get(id)?.name,
     updateChecker,
     perf: perfLog,
     getHostInfo: () => ({

@@ -1125,7 +1125,25 @@ sealed interface ServerFrame {
         /** #104: the app's id of the send this refuses, when the broker names one (a send from an html card). */
         @SerialName("client_message_id") val clientMessageId: String? = null,
     ) : ServerFrame
+
+    /**
+     * #191: a session's `supermux browser …` command for one Browser tab ([view]) this device runs. [verb] is open,
+     * navigate, read, click, type…; [args] its arguments as the CLI sent them. Answer with [ClientFrame.BrowserResult]
+     * under the same [id].
+     */
+    @Serializable @SerialName("browser_cmd")
+    data class BrowserCmd(
+        val id: String,
+        val view: String,
+        val verb: String,
+        val args: kotlinx.serialization.json.JsonObject = kotlinx.serialization.json.JsonObject(emptyMap()),
+        val session: BrowserCmdSession,
+    ) : ServerFrame
 }
+
+/** #191: who sent a [ServerFrame.BrowserCmd]: the strip says "<name> is using this tab". */
+@Serializable
+data class BrowserCmdSession(val id: String, val name: String = "")
 
 @Serializable
 data class PromptRequestOption(
@@ -1267,6 +1285,33 @@ sealed interface ClientFrame {
 
     @Serializable @SerialName("lsp_close")
     data class LspClose(val session: String, val serverId: String) : ClientFrame
+
+    /** #191: the answer to [ServerFrame.BrowserCmd] [id]: a [value], or an [error] with a [code] the CLI turns into its exit. */
+    @Serializable @SerialName("browser_result")
+    data class BrowserResult(
+        val id: String,
+        val ok: Boolean,
+        val value: kotlinx.serialization.json.JsonElement? = null,
+        val error: String? = null,
+        val code: String? = null,
+        val hint: String? = null,
+    ) : ClientFrame
+
+    /**
+     * #191: the Browser tabs this device can run for sessions now ([views], their ids), whether it can at all ([drive]:
+     * false on the web app), and what each is doing (`acting`, `paused`, `waiting`). Sent when that changes.
+     */
+    @Serializable @SerialName("browser_live")
+    data class BrowserLive(
+        val views: List<String>,
+        val drive: Boolean,
+        val platform: String? = null,
+        val states: Map<String, String> = emptyMap(),
+    ) : ClientFrame
+
+    /** #191: the user pressed Stop on [view] while [session] used it: refuse it there until their next message to it. */
+    @Serializable @SerialName("browser_stop")
+    data class BrowserStop(val view: String, val session: String) : ClientFrame
 }
 
 /** One `client_logs` entry: [ts] is the app's own clock (ms since launch for "perf"). */

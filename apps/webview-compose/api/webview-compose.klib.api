@@ -185,7 +185,11 @@ abstract interface dev.supermux.webview.engine/WebEngine { // dev.supermux.webvi
     open fun setVisible(kotlin/Boolean) // dev.supermux.webview.engine/WebEngine.setVisible|setVisible(kotlin.Boolean){}[0]
     open fun setZoom(kotlin/Float): kotlin/Boolean // dev.supermux.webview.engine/WebEngine.setZoom|setZoom(kotlin.Float){}[0]
     open suspend fun clearSiteData(kotlin.collections/Set<kotlin/String>): kotlin/Boolean // dev.supermux.webview.engine/WebEngine.clearSiteData|clearSiteData(kotlin.collections.Set<kotlin.String>){}[0]
+    open suspend fun evaluateIsolated(kotlin/String): kotlin/String? // dev.supermux.webview.engine/WebEngine.evaluateIsolated|evaluateIsolated(kotlin.String){}[0]
     open suspend fun find(kotlin/String, kotlin/Boolean): dev.supermux.webview/FindResult? // dev.supermux.webview.engine/WebEngine.find|find(kotlin.String;kotlin.Boolean){}[0]
+    open suspend fun inputKey(kotlin/String, kotlin/Int): kotlin/Boolean // dev.supermux.webview.engine/WebEngine.inputKey|inputKey(kotlin.String;kotlin.Int){}[0]
+    open suspend fun inputPointer(kotlin/Float, kotlin/Float, kotlin/Int, kotlin/Int): kotlin/Boolean // dev.supermux.webview.engine/WebEngine.inputPointer|inputPointer(kotlin.Float;kotlin.Float;kotlin.Int;kotlin.Int){}[0]
+    open suspend fun inputText(kotlin/String): kotlin/Boolean // dev.supermux.webview.engine/WebEngine.inputText|inputText(kotlin.String){}[0]
     open suspend fun setCookie(dev.supermux.webview/WebCookie): kotlin/Boolean // dev.supermux.webview.engine/WebEngine.setCookie|setCookie(dev.supermux.webview.WebCookie){}[0]
 }
 
@@ -1399,8 +1403,13 @@ final class dev.supermux.webview/WebNavigator { // dev.supermux.webview/WebNavig
     final fun stop() // dev.supermux.webview/WebNavigator.stop|stop(){}[0]
     final suspend fun boxesOf(kotlin.collections/List<kotlin/String>): kotlin.collections/List<dev.supermux.webview/PageBox?> // dev.supermux.webview/WebNavigator.boxesOf|boxesOf(kotlin.collections.List<kotlin.String>){}[0]
     final suspend fun elementAt(kotlin/Float, kotlin/Float, kotlin/Int = ...): dev.supermux.webview/PageElement? // dev.supermux.webview/WebNavigator.elementAt|elementAt(kotlin.Float;kotlin.Float;kotlin.Int){}[0]
+    final suspend fun evaluateIsolated(kotlin/String): kotlin/String? // dev.supermux.webview/WebNavigator.evaluateIsolated|evaluateIsolated(kotlin.String){}[0]
+    final suspend fun evaluatePage(kotlin/String): kotlin/String? // dev.supermux.webview/WebNavigator.evaluatePage|evaluatePage(kotlin.String){}[0]
     final suspend fun favicon(): kotlin/String? // dev.supermux.webview/WebNavigator.favicon|favicon(){}[0]
     final suspend fun find(kotlin/String, kotlin/Boolean = ...): dev.supermux.webview/FindResult? // dev.supermux.webview/WebNavigator.find|find(kotlin.String;kotlin.Boolean){}[0]
+    final suspend fun inputKey(kotlin/String, kotlin/Int): kotlin/Boolean // dev.supermux.webview/WebNavigator.inputKey|inputKey(kotlin.String;kotlin.Int){}[0]
+    final suspend fun inputPointer(kotlin/Float, kotlin/Float, kotlin/Int, kotlin/Int): kotlin/Boolean // dev.supermux.webview/WebNavigator.inputPointer|inputPointer(kotlin.Float;kotlin.Float;kotlin.Int;kotlin.Int){}[0]
+    final suspend fun inputText(kotlin/String): kotlin/Boolean // dev.supermux.webview/WebNavigator.inputText|inputText(kotlin.String){}[0]
     final suspend fun screenshot(): androidx.compose.ui.graphics/ImageBitmap? // dev.supermux.webview/WebNavigator.screenshot|screenshot(){}[0]
     final suspend fun setCookie(dev.supermux.webview/WebCookie): kotlin/Boolean // dev.supermux.webview/WebNavigator.setCookie|setCookie(dev.supermux.webview.WebCookie){}[0]
 }

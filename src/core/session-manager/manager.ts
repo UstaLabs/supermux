@@ -62,6 +62,7 @@ import type { ReviewStore } from "../review/store"
 import type { WalkthroughStore } from "../walkthrough/store"
 import { authorSteps, toWalkthroughDto, type ToolStepInput } from "../walkthrough/author"
 import { letterAt } from "../council/letters"
+import { BROWSER_OP_SET } from "../../shared/browser-ops"
 import { agentChoices, effortError, type AgentChoices } from "../models/agent-choices"
 
 const log = makeLogger("session-manager")
@@ -200,6 +201,8 @@ export type SessionManagerPorts = {
     /** #79: `supermux room …` ops (room_*). sessionId null = the owner (operator socket). The handler decides who may
      *  do what (only Agents have rooms); undefined = Channels isn't running on this broker. */
     roomOp?(sessionId: string | null, name: string, args: Record<string, unknown> | undefined): Promise<OpResult>
+    /** #191: `supermux browser …` ops (BROWSER_OPS), open to every session; undefined = no app connection. */
+    browserOp?(sessionId: string, name: string, args: Record<string, unknown> | undefined): Promise<OpResult>
     /** #117: `supermux applet …` ops (applet_*), open to every session; undefined = no applets on this broker. */
     appletOp?(sessionId: string, name: string, args: Record<string, unknown> | undefined): Promise<{ ok: true; value: unknown } | { ok: false; error: string }>
     /** delegate (spec §3): start a child session for parentId and hand it the task. */
@@ -703,7 +706,7 @@ export class SessionManager {
     if (opts.dedup === false) return this.runOrchestration(fromSession, op).catch((err: unknown): OpResult => ({ ok: false, error: `handler threw: ${err instanceof Error ? err.message : String(err)}` }))
     // #117: `supermux applet` comes from a shell, never an MCP retry: an info right after a backup, or a second
     // `applet run`, must not get the previous call's answer.
-    if (op.name.startsWith("applet_") || op.name.startsWith("room_")) return this.runOrchestration(fromSession, op).catch((err: unknown): OpResult => ({ ok: false, error: `handler threw: ${err instanceof Error ? err.message : String(err)}` }))
+    if (op.name.startsWith("applet_") || op.name.startsWith("room_") || BROWSER_OP_SET.has(op.name)) return this.runOrchestration(fromSession, op).catch((err: unknown): OpResult => ({ ok: false, error: `handler threw: ${err instanceof Error ? err.message : String(err)}` }))
     const key = `${fromSession}|${op.name}|${JSON.stringify(op.args)}`
     const inflight = this.orchInflight.get(key)
     if (inflight) {
@@ -737,6 +740,11 @@ export class SessionManager {
       if (operator) return await rooms(null, op.name, op.args)
       if (!s) return { ok: false, error: "unknown session", code: "not_found" }
       return await rooms(s.id, op.name, op.args)
+    }
+    if (BROWSER_OP_SET.has(op.name)) {
+      if (!s) return { ok: false, error: "browser commands act for a session; run them from a session's shell", code: "usage" }
+      const browser = this.ports.orchestration.browserOp
+      return browser ? await browser(s.id, op.name, op.args) : { ok: false, error: "the Browser is not available on this broker", code: "not_found" }
     }
     if (op.name.startsWith("applet_")) {
       if (!s) return { ok: false, error: "unknown session" }
