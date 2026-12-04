@@ -364,7 +364,12 @@ val distDir = layout.buildDirectory.dir("dist/wasmJs/productionExecutable")
 // an open tab closes notifications seen on another device and the ones its chats were read past (NotificationSyncEffect,
 // WebPushRegistrar.clearKeys/reconcile with one getNotifications() pass in JS, the notifications_cleared frame). Waste
 // check: all of it runs on the web; nothing native-only reaches the bundle. Measured + 1 from the rounded-up figure.
-val maxGzipBytes = 9461L * 1024
+// 2026-12-04 (#192 Expand Tab): +17 KiB, measured 9477 KiB on run 47355837043 (mux/expand-tab-192 f5d4b0df2): a pane
+// laid over the whole pane area and back (PaneExpandState, the lifted layout, the strip's ⤢, the "Behind" pills with
+// their pulse, the Collapse pill and hint, a double-click on a tab, ⌘⇧↩ / Esc) and the phone's full screen (its grabber,
+// swipe-down and hints), ~16 strings × 2. Waste check: all of it runs on the web (wide web expands panes, compact web is
+// the phone layout); nothing native-only. Measured + 1.
+val maxGzipBytes = 9478L * 1024
 
 // THE NATIVE EDITOR'S SYNTAX MODULE IS OUTSIDE THAT CEILING, with a ceiling of its own (M5).
 // `supermux-syntax.wasm` is 7.45 MB raw / 2.69 MB gzipped (editor-syntax/native/README.md): counted
