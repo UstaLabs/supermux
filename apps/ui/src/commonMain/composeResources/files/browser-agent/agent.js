@@ -207,6 +207,13 @@
         if (fd && fd.body) walk(fd.body, depth + 1);
         return;
       }
+      // A label or a legend already names its control or group: its words aren't said twice.
+      if (el.tagName === 'LEGEND') return;
+      if (el.tagName === 'LABEL' && (el.htmlFor || el.querySelector('input,select,textarea'))) {
+        var inner = el.querySelectorAll('input,select,textarea,button,a[href]');
+        for (var li = 0; li < inner.length; li++) walk(inner[li], depth);
+        return;
+      }
       if (!r && el.firstChild && inlineOnly(el)) {
         var bt = squash(textOf(el), 160);
         if (bt.length > 1) line(depth, 'text: ' + q(bt));

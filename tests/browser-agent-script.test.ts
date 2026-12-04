@@ -58,6 +58,8 @@ run("read: roles, names, states and refs; hidden things left out; secrets masked
   expect(t).not.toContain("Hidden")
   expect(t).not.toContain("Nope")
   expect(t).toContain('text: "4 results for puzzles"')
+  expect(t).not.toContain('text: "Gift wrap"')
+  expect(t).not.toContain('text: "Keep me signed in"')
   // the same element keeps its ref on a second read
   const again = await A("read", {})
   expect(again.text).toBe(t)
