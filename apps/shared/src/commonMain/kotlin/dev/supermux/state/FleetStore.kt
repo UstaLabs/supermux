@@ -233,6 +233,9 @@ class FleetStore(
     /** Live [HostStore]s, republished whenever [conns] changes — the driver for the folds below. */
     private val hostApps = MutableStateFlow<List<HostStore>>(emptyList())
 
+    /** #191: every live [HostStore], for what runs once per connected broker (sessions using this device's tabs). */
+    val hostStores: StateFlow<List<HostStore>> = hostApps.asStateFlow()
+
     /**
      * The same connection set as [hostApps], with each app's record id captured IN THE SAME
      * snapshot of [conns]. A per-record fold keyed off this cannot lose a host across a

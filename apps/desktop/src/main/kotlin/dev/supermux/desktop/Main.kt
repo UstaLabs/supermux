@@ -1252,6 +1252,15 @@ fun main(args: Array<String>) {
                     DisposableEffect(Unit) { onDispose { fleet.close() } }
                     // Keep that cache current: at most every 20 s while the lists change, off the UI thread.
                     LaunchedEffect(fleet) { fleet.keepSnapshots() }
+                    // #191: sessions use this computer's Browser tabs (one runner for every window).
+                    LaunchedEffect(fleet) {
+                        val platform = when (dev.supermux.desktop.platform.DesktopOs.current) {
+                            dev.supermux.desktop.platform.DesktopOs.MACOS -> "macos"
+                            dev.supermux.desktop.platform.DesktopOs.WINDOWS -> "windows"
+                            dev.supermux.desktop.platform.DesktopOs.LINUX -> "linux"
+                        }
+                        dev.supermux.ui.browser.agent.BrowserAgents.start(fleet, platform, apple = platform == "macos")
+                    }
                     // #190: a toast seen on another device (or read there) is withdrawn here too.
                     LaunchedEffect(fleet) { fleet.notificationsCleared.collect { DesktopNotifications.clear(it) } }
                     // Published up to the tray (session count, the remote host's name/reachability).

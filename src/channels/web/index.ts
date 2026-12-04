@@ -752,7 +752,8 @@ export type ArchivedWorkspaceRow = Omit<import("../../core/workspace/dto").Works
 
 /** What the web channel can do. main.ts also formats a delegated child's row with it, web channel or not. */
 /** Card #62: client frames an older broker doesn't know, which this one takes; listed in every snapshot (`accepts`). */
-const ACCEPTED_OPTIONAL_FRAMES = ["live"]
+/** #191 adds browser_live: an app announces the tabs it runs for sessions only to a broker that routes them. */
+const ACCEPTED_OPTIONAL_FRAMES = ["live", "browser_live"]
 
 export const WEB_CAPABILITIES: ChannelCapabilities = {
   multiplexesSessions: false,

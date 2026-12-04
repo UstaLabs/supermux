@@ -401,6 +401,28 @@ public interface WebEngine {
     public suspend fun evaluate(script: String): String?
 
     /**
+     * #191: runs [script] in a script world of its own (its own globals; the page can't see, call or replace what it
+     * defines), in the main frame, and returns its result JSON-encoded. Null when the engine has no such world: a
+     * caller then decides whether the page's world will do.
+     */
+    public suspend fun evaluateIsolated(script: String): String? = null
+
+    /**
+     * #191: real (trusted) pointer input at ([fx], [fy]), fractions of the viewport: [clicks] presses of [button]
+     * (0 main, 2 secondary), or a move there with no press when [clicks] is 0. False when the engine can only script it.
+     */
+    public suspend fun inputPointer(fx: Float, fy: Float, button: Int, clicks: Int): Boolean = false
+
+    /** #191: [text] typed into what has focus, as real input. False when the engine can only script it. */
+    public suspend fun inputText(text: String): Boolean = false
+
+    /**
+     * #191: one key ([key] as the DOM names it: `Enter`, `ArrowDown`, `a`) with [modifiers] (1 Shift, 2 Ctrl, 4 Alt,
+     * 8 Meta) held, as real input. False when the engine can only script it.
+     */
+    public suspend fun inputKey(key: String, modifiers: Int): Boolean = false
+
+    /**
      * Delivers a bridge message to the main frame's shim (`window.__hostBridgeReceive`), only if the main frame's
      * document has origin [targetOrigin] (its `self.origin`) when the message arrives; otherwise drops it. Check at
      * delivery, never against a URL read earlier: use the reply proxy of that document's last message (Android), a

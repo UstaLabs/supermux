@@ -641,10 +641,15 @@ public final class dev/supermux/webview/WebNavigator {
 	public final fun elementAt (FFILkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public static synthetic fun elementAt$default (Ldev/supermux/webview/WebNavigator;FFILkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
 	public final fun emulateDevice (Ldev/supermux/webview/DeviceEmulation;)Z
+	public final fun evaluateIsolated (Ljava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public final fun evaluatePage (Ljava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun favicon (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun find (Ljava/lang/String;ZLkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public static synthetic fun find$default (Ldev/supermux/webview/WebNavigator;Ljava/lang/String;ZLkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
 	public final fun forward ()V
+	public final fun inputKey (Ljava/lang/String;ILkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public final fun inputPointer (FFIILkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public final fun inputText (Ljava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun load (Ljava/lang/String;)V
 	public final fun openInspector ()Ldev/supermux/webview/InspectorResult;
 	public final fun reload ()V
@@ -1164,6 +1169,7 @@ public abstract interface class dev/supermux/webview/engine/WebEngine {
 	public abstract fun configure (Ldev/supermux/webview/engine/PageSetup;)V
 	public fun emulateDevice (Ldev/supermux/webview/DeviceEmulation;)Z
 	public abstract fun evaluate (Ljava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public fun evaluateIsolated (Ljava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public fun find (Ljava/lang/String;ZLkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public abstract fun getClient ()Ldev/supermux/webview/engine/EngineClient;
 	public abstract fun getEvents ()Lkotlinx/coroutines/flow/Flow;
@@ -1172,6 +1178,9 @@ public abstract interface class dev/supermux/webview/engine/WebEngine {
 	public fun getOnUnusable ()Lkotlin/jvm/functions/Function0;
 	public abstract fun goBack ()V
 	public abstract fun goForward ()V
+	public fun inputKey (Ljava/lang/String;ILkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public fun inputPointer (FFIILkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public fun inputText (Ljava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public abstract fun isUsable ()Z
 	public abstract fun load (Ldev/supermux/webview/WebContent;)V
 	public fun openInspector ()Ldev/supermux/webview/InspectorResult;
@@ -1197,9 +1206,13 @@ public final class dev/supermux/webview/engine/WebEngine$DefaultImpls {
 	public static fun clearFind (Ldev/supermux/webview/engine/WebEngine;)V
 	public static fun clearSiteData (Ldev/supermux/webview/engine/WebEngine;Ljava/util/Set;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public static fun emulateDevice (Ldev/supermux/webview/engine/WebEngine;Ldev/supermux/webview/DeviceEmulation;)Z
+	public static fun evaluateIsolated (Ldev/supermux/webview/engine/WebEngine;Ljava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public static fun find (Ldev/supermux/webview/engine/WebEngine;Ljava/lang/String;ZLkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public static fun getNeedsCutouts (Ldev/supermux/webview/engine/WebEngine;)Z
 	public static fun getOnUnusable (Ldev/supermux/webview/engine/WebEngine;)Lkotlin/jvm/functions/Function0;
+	public static fun inputKey (Ldev/supermux/webview/engine/WebEngine;Ljava/lang/String;ILkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public static fun inputPointer (Ldev/supermux/webview/engine/WebEngine;FFIILkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public static fun inputText (Ldev/supermux/webview/engine/WebEngine;Ljava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public static fun openInspector (Ldev/supermux/webview/engine/WebEngine;)Ldev/supermux/webview/InspectorResult;
 	public static fun overlaysAtSnapshot (Ldev/supermux/webview/engine/WebEngine;Ldev/supermux/webview/runtime/OverlayCutouts;)V
 	public static fun requestFocus (Ldev/supermux/webview/engine/WebEngine;)V

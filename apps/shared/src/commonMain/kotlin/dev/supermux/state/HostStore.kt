@@ -446,6 +446,11 @@ class HostStore(
     @Volatile private var livePinned: List<String> = emptyList()
     /** The optional frames the broker said it takes (its last snapshot's `accepts`): nothing until it says. */
     @Volatile private var brokerAccepts: Set<String> = emptySet()
+    private val _brokerSnapshots = MutableStateFlow(0)
+    /** #191: how many snapshots arrived (one per (re)connect): per-socket state is said again after each. */
+    val brokerSnapshots: StateFlow<Int> = _brokerSnapshots.asStateFlow()
+    /** Whether the broker takes the optional client frame [type] (its last snapshot's `accepts`). */
+    fun brokerTakes(type: String): Boolean = type in brokerAccepts
     /** A broker answered "unknown frame type" on this store already: said once in the log, never to the user. */
     @Volatile private var unknownFrameLogged = false
     private var viewingHeartbeat: Job? = null
@@ -921,6 +926,7 @@ class HostStore(
                 lastSentViewing = null
                 sendViewingIfChanged()
                 brokerAccepts = frame.accepts.toSet()
+                _brokerSnapshots.value += 1
                 // The broker keeps live pins per socket: a new socket is told again (if it takes them at all).
                 if (livePinned.isNotEmpty()) sendLivePins()
                 refreshAgentModels()
