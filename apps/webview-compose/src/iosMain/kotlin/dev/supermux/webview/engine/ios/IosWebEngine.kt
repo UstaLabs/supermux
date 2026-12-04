@@ -539,6 +539,9 @@ internal class IosWebEngine private constructor(
 
     override suspend fun evaluate(script: String): String? = if (released) null else evaluateIn(WKContentWorld.pageWorld, script)
 
+    /** #191: a content world of a session's own: the page can't see what its script defines. iOS has no real input. */
+    override suspend fun evaluateIsolated(script: String): String? = if (released) null else evaluateIn(WKContentWorld.worldWithName("supermux-agent"), script)
+
     override fun postMessage(json: String, targetOrigin: String) {
         if (!leaseCallAllowed()) return
         val arguments = mapOf<Any?, Any?>("json" to json, "target" to WebKitUrls.pageOrigin(targetOrigin, bundle), "name" to scripts.inEvent)

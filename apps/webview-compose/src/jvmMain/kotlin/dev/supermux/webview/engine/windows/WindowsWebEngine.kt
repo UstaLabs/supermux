@@ -360,6 +360,63 @@ internal class WindowsWebEngine(
         return if (result.ok) evaluatedJson(result.json) else null
     }
 
+    // ---- #191: a session using this tab: an isolated world and real input, both through DevTools ----------------------
+
+    /** The agent world's execution context for the main frame's current document (`frameId/loaderId` → context). */
+    private var agentContext: Pair<String, Int>? = null
+
+    private suspend fun cdp(method: String, params: String): JsonObject? {
+        if (released) return null
+        val r = call(EVAL_MILLIS) { page.devtools(it, method, params) } ?: return null
+        if (!r.ok) return null
+        return r.json?.let { runCatching { Json.parseToJsonElement(it) as? JsonObject }.getOrNull() } ?: JsonObject(emptyMap())
+    }
+
+    /** CDP's isolated world `supermux-agent` in the main frame: the page can't see what runs there. One per document. */
+    private suspend fun agentContextId(): Int? {
+        val frame = cdp("Page.getFrameTree", "{}")?.get("frameTree")?.jsonObject?.get("frame")?.jsonObject ?: return null
+        val key = "${frame["id"]?.jsonPrimitive?.contentOrNull}/${frame["loaderId"]?.jsonPrimitive?.contentOrNull}"
+        agentContext?.let { (k, id) -> if (k == key) return id }
+        val made = cdp("Page.createIsolatedWorld", buildJsonObject {
+            put("frameId", frame["id"]?.jsonPrimitive?.contentOrNull ?: return null)
+            put("worldName", AGENT_WORLD)
+            put("grantUniveralAccess", false)
+        }.toString()) ?: return null
+        val id = made["executionContextId"]?.jsonPrimitive?.longOrNull?.toInt() ?: return null
+        agentContext = key to id
+        return id
+    }
+
+    override suspend fun evaluateIsolated(script: String): String? {
+        if (released) return null
+        repeat(2) {
+            val context = agentContextId() ?: return null
+            val params = buildJsonObject {
+                put("expression", script)
+                put("contextId", context)
+                put("returnByValue", true)
+                put("userGesture", false)
+            }.toString()
+            val r = call(EVAL_MILLIS) { page.devtools(it, "Runtime.evaluate", params) }
+            if (r != null && r.ok) return evaluatedJson(r.json)
+            agentContext = null // the document changed under it: make the world again, once
+        }
+        return null
+    }
+
+    override suspend fun inputPointer(fx: Float, fy: Float, button: Int, clicks: Int): Boolean {
+        val viewport = cdp("Page.getLayoutMetrics", "{}")?.get("cssLayoutViewport")?.jsonObject ?: return false
+        val w = viewport["clientWidth"]?.jsonPrimitive?.contentOrNull?.toDoubleOrNull() ?: return false
+        val h = viewport["clientHeight"]?.jsonPrimitive?.contentOrNull?.toDoubleOrNull() ?: return false
+        return agentMouseEvents(fx * w, fy * h, button, clicks).all { cdp("Input.dispatchMouseEvent", it) != null }
+    }
+
+    override suspend fun inputText(text: String): Boolean =
+        cdp("Input.insertText", buildJsonObject { put("text", text) }.toString()) != null
+
+    override suspend fun inputKey(key: String, modifiers: Int): Boolean =
+        agentKeyEvents(key, modifiers).all { cdp("Input.dispatchKeyEvent", it) != null }
+
     /**
      * Runs [expression] in the main frame's page world, as CDP's `Runtime.evaluate` with no user gesture, and answers
      * [request] with CDP's result. Never through `ExecuteScript` ([WinPage.execute]): WebView2 runs that as a user gesture
@@ -1663,6 +1720,51 @@ internal class WindowsWebEngine(
             val at = values.withIndex().firstOrNull { (i, name) -> i % 2 == 0 && name.equals("accept", ignoreCase = true) }?.index ?: return emptyList()
             return values.getOrNull(at + 1).orEmpty().split(',').map { it.trim() }.filter { it.isNotEmpty() }
         }
+
+        /** #191: the isolated world a session's script runs in. */
+        const val AGENT_WORLD = "supermux-agent"
+
+        /** #191: a move to (x, y) in CSS pixels, then [clicks] presses and releases of [button] (0 main, 2 secondary). */
+        fun agentMouseEvents(x: Double, y: Double, button: Int, clicks: Int): List<String> {
+            val name = if (button == 2) "right" else "left"
+            val events = mutableListOf(buildJsonObject { put("type", "mouseMoved"); put("x", x); put("y", y) }.toString())
+            for (n in 1..clicks) for (type in listOf("mousePressed", "mouseReleased")) events += buildJsonObject {
+                put("type", type); put("x", x); put("y", y); put("button", name); put("buttons", if (type == "mousePressed") (if (button == 2) 2 else 1) else 0); put("clickCount", n)
+            }.toString()
+            return events
+        }
+
+        /** #191: a key down and up as CDP takes it; [modifiers] ours (1 Shift, 2 Ctrl, 4 Alt, 8 Meta) → CDP's (8 Shift, 2 Ctrl, 1 Alt, 4 Meta). */
+        fun agentKeyEvents(key: String, modifiers: Int): List<String> {
+            val cdpMods = (if (modifiers and 1 != 0) 8 else 0) or (if (modifiers and 2 != 0) 2 else 0) or (if (modifiers and 4 != 0) 1 else 0) or (if (modifiers and 8 != 0) 4 else 0)
+            val k = if (key == "Space") " " else key
+            val vk = AGENT_VK[k] ?: if (k.length == 1) k.uppercase()[0].code else 0
+            val code = when {
+                k == " " -> "Space"
+                k.length == 1 && k[0].isLetter() -> "Key${k.uppercase()}"
+                k.length == 1 && k[0].isDigit() -> "Digit$k"
+                else -> k
+            }
+            // Text only for what types something, and never with Ctrl/Meta held (those are shortcuts).
+            val text = when {
+                cdpMods and (2 or 4) != 0 -> null
+                k == "Enter" -> "\r"
+                k.length == 1 -> if (modifiers and 1 != 0) k.uppercase() else k
+                else -> null
+            }
+            val down = buildJsonObject {
+                put("type", if (text != null) "keyDown" else "rawKeyDown")
+                put("key", k); put("code", code); put("windowsVirtualKeyCode", vk); put("modifiers", cdpMods)
+                if (text != null) { put("text", text); put("unmodifiedText", text) }
+            }.toString()
+            val up = buildJsonObject { put("type", "keyUp"); put("key", k); put("code", code); put("windowsVirtualKeyCode", vk); put("modifiers", cdpMods) }.toString()
+            return listOf(down, up)
+        }
+
+        private val AGENT_VK = mapOf(
+            "Enter" to 13, "Escape" to 27, "Tab" to 9, "Backspace" to 8, "Delete" to 46, " " to 32,
+            "ArrowLeft" to 37, "ArrowUp" to 38, "ArrowRight" to 39, "ArrowDown" to 40, "Home" to 36, "End" to 35, "PageUp" to 33, "PageDown" to 34,
+        )
 
         /** `Runtime.evaluate`'s parameters for [expression]: its value returned as JSON, and never as a user gesture. */
         fun evaluateParams(expression: String): String = buildJsonObject {
