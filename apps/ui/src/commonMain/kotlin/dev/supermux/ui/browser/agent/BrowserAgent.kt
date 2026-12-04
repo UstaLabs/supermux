@@ -205,13 +205,16 @@ class BrowserAgent(
         val button = if (a.bool("right")) 2 else 0
         val clicks = if (a.bool("double")) 2 else 1
         val mods = modifiers(a.str("mod"), apple)
-        val real = mods == 0 && realPointer(view, p, t, button, clicks)
+        // A link that opens a new window would be a popup the app blocks: the script follows it in this tab instead.
+        val blank = t["blank"]?.jsonPrimitive?.booleanOrNull == true && button == 0
+        val real = mods == 0 && !blank && realPointer(view, p, t, button, clicks)
         if (!real) {
             val args = buildJsonObject { if (a.bool("double")) put("double", true); if (a.bool("right")) put("right", true) }
             agent(view, p, "A.act(${q(doc(view))},${q(ref)},'click',${args})").orFail()
         }
         settle(p)
         tab.highlight = null
+        if (blank) return summary("opened ${t.str("el")} ($ref) here: its link opens a new window" + changed(before, p))
         val verb = if (clicks == 2) "double-clicked" else if (button == 2) "right-clicked" else "clicked"
         return summary("$verb ${t.str("el")} ($ref)" + changed(before, p))
     }

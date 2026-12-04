@@ -11,10 +11,13 @@ import { join } from "node:path"
 declare const window: any, document: any, PointerEvent: any
 
 const SCRIPT = readFileSync(join(import.meta.dir, "../apps/ui/src/commonMain/composeResources/files/browser-agent/agent.js"), "utf8")
-const PAGE = `<!doctype html><html><head><title>Bazaar</title><style>.card{cursor:pointer}#cover{position:fixed;inset:auto 0 0 0;height:60px;background:#000}</style></head><body>
+const PAGE = `<!doctype html><html><head><title>Bazaar</title><style>.card{cursor:pointer;position:relative}#cover{position:fixed;inset:auto 0 0 0;height:60px;background:#000}</style></head><body>
 <header><a href="#home">bazaar.</a><input type="search" placeholder="Search Bazaar" id="q"><a href="#cart">Cart</a></header>
-<main><h1>Results</h1><p>4 results for puzzles</p>
+<main><h1>Results</h1><h3><a href="/news/ferry">Ferries back on the Bosphorus</a></h3><img alt="A ferry at dusk" src="data:,"><p>4 results for puzzles</p>
 <div class="card" onclick="document.title='opened'"><b>Galata at Dusk</b> ₺349</div>
+<div class="card"><a href="/p/overlay-1" style="position:absolute;inset:0"></a><b>Bambu terlik</b> ₺149</div>
+<div class="card"><a href="https://shop.example/p/blank-9" target="_blank" title="Pelus terlik"><span>4</span></a><span>Pelus terlik ₺99</span></div>
+<div class="card" id="pcard"><a href="/p/terlik-344"><img alt="Gezer terlik"></a><span>Gezer terlik · 4.5 · 344</span><span>₺199</span></div>
 <label for="wrap">Gift wrap</label><select id="wrap"><option>No gift wrap</option><option value="yes">Yes, gift wrap (+₺40)</option></select>
 <form onsubmit="event.preventDefault();document.title='sent:'+this.q2.value"><input name="q2" aria-label="Coupon"><button>Apply</button></form>
 <input type="password" id="pw" value="secret"><label><input type="checkbox" checked> Keep me signed in</label>
@@ -44,7 +47,7 @@ run("read: roles, names, states and refs; hidden things left out; secrets masked
   expect(r.title).toBe("Bazaar")
   const t: string = r.text
   expect(t).toContain('- banner')
-  expect(t).toMatch(/link "bazaar\." \[e\d+\]/)
+  expect(t).toMatch(/link "bazaar\." href="[^"]*" \[e\d+\]/)
   expect(t).toMatch(/searchbox "Search Bazaar" \[e\d+\]/)
   expect(t).toMatch(/heading "Results" level=1 \[e\d+\]/)
   expect(t).toMatch(/generic "Galata at Dusk ₺349" \[e\d+\]/)
@@ -54,10 +57,15 @@ run("read: roles, names, states and refs; hidden things left out; secrets masked
   expect(t).toMatch(/textbox value="••••" \[e\d+\]/)
   expect(t).not.toContain("secret")
   expect(t).toMatch(/checkbox "Keep me signed in" checked \[e\d+\]/)
-  expect(t).toMatch(/button "Far down" \[e\d+\] \(offscreen\)/)
+  expect(t).toMatch(/button "Far down" \[e\d+\]/)
+  expect(t).not.toContain("(offscreen)")
   expect(t).not.toContain("Hidden")
   expect(t).not.toContain("Nope")
   expect(t).toContain('text: "4 results for puzzles"')
+  // a heading's link has its ref; pictures stay out
+  expect(t).toMatch(/link "Ferries back on the Bosphorus" href="\/news\/ferry" \[e\d+\]/)
+  expect(t).not.toContain('heading "Ferries')
+  expect(t).not.toContain('img "A ferry at dusk"')
   expect(t).not.toContain('text: "Gift wrap"')
   expect(t).not.toContain('text: "Keep me signed in"')
   // the same element keeps its ref on a second read
@@ -106,6 +114,31 @@ run("typeActive types into the focused field, and says nothing has focus when no
   expect(await A("act", null, null, "typeActive", { text: "Galata" })).toMatchObject({ ok: true, summary: 'typed "Galata" into searchbox "Search Bazaar"' })
   expect(await page.$eval("#q", (e: any) => e.value)).toBe("Galata")
   expect(await A("act", "olddoc", "e1", "type", { text: "x" })).toMatchObject({ code: "stale_ref", hint: expect.stringContaining("now at ") })
+})
+
+run("a product card with its link inside: the link is read with its href, and a click on the card goes to the link", async () => {
+  await load()
+  const t: string = (await A("read", {})).text
+  expect(t).toMatch(/link "Gezer terlik" href="\/p\/terlik-344" \[e\d+\]/)
+  expect(t).not.toMatch(/generic "Gezer terlik · 4\.5/)
+  // a link whose words are a stray "4" but whose title names it
+  expect(t).toMatch(/link "Pelus terlik" href="https:\/\/shop\.example\/p\/blank-9" \[e\d+\]/)
+  // an empty link laid over its card takes the card's words as its name
+  expect(t).toMatch(/link "Bambu terlik ₺149" href="\/p\/overlay-1" \[e\d+\]/)
+  // a box with nothing to use inside is still one element
+  expect(t).toMatch(/generic "Galata at Dusk ₺349" \[e\d+\]/)
+  // a card a page made clickable as a whole, holding a link: a click on it lands on the link
+  await page.evaluate(() => { const c = document.getElementById("pcard")!; (c as any).tabIndex = 0; c.querySelector("a")!.addEventListener("click", (e: any) => { e.preventDefault(); document.title = "link" }) })
+  const r = await A("read", {})
+  const box = r.text.match(/link "Gezer terlik" href="[^"]+" \[(e\d+)\]/)![1]
+  expect(await A("act", r.doc, box, "click", {})).toMatchObject({ ok: true })
+  expect(await page.title()).toBe("link")
+  // a new-window link: target() says so, and a click follows it in this tab
+  const blankRef = r.text.match(/link "Pelus terlik" href="[^"]+" \[(e\d+)\]/)![1]
+  expect(await A("target", r.doc, blankRef)).toMatchObject({ ok: true, blank: true })
+  const nav = page.waitForRequest((q: any) => q.url().startsWith("https://shop.example/p/blank-9"), { timeout: 5000 }).catch(() => null)
+  expect(await A("act", r.doc, blankRef, "click", {})).toMatchObject({ ok: true, summary: expect.stringContaining("opens a new window") })
+  expect(await nav).not.toBeNull()
 })
 
 run("check: text, gone, url globs; the api can't be replaced by the page", async () => {

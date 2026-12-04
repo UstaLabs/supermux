@@ -41,6 +41,8 @@ class BrowserAgentTest {
         /** The page swaps its document when it is clicked (Google's search box on a phone): refs from before go stale. */
         var swapsOnPointer = false
         var swapped = false
+        /** The element's link opens a new window (target=_blank). */
+        var blank = false
 
         private fun answer(js: String): String? {
             if (js == "1") return if (isolated) "1" else null
@@ -54,7 +56,7 @@ class BrowserAgentTest {
                 expr.startsWith("A.read(") -> """{"doc":"d1","url":"$url","title":"$title","text":"- button \"Add to cart\" [e12]","count":1}"""
                 swapped && expr.startsWith("A.act(\"d1\"") -> """{"error":"the page changed since you read it (read again)","code":"stale_ref"}"""
                 expr.startsWith("A.act(null,null,'typeActive'") -> { acts += expr; """{"ok":true,"summary":"typed \"x\" into searchbox \"Search\""}""" }
-                expr.startsWith("A.target(\"d1\"") -> """{"ok":true,"el":"button \"Add to cart\"","fx":0.5,"fy":0.4,"bx":0.4,"by":0.35,"bw":0.2,"bh":0.1,"editable":true}"""
+                expr.startsWith("A.target(\"d1\"") -> """{"ok":true,"blank":$blank,"el":"button \"Add to cart\"","fx":0.5,"fy":0.4,"bx":0.4,"by":0.35,"bw":0.2,"bh":0.1,"editable":true}"""
                 expr.startsWith("A.target(") || expr.startsWith("A.act(\"old\"") -> """{"error":"the page changed since you read it (read again)","code":"stale_ref"}"""
                 expr.startsWith("A.act(") -> { acts += expr; onAct(expr); """{"ok":true,"summary":"selected \"Yes\" in combobox \"Gift wrap\" (e9)"}""" }
                 expr.startsWith("A.check(") -> "true"
@@ -235,6 +237,19 @@ class BrowserAgentTest {
         assertTrue(r.ok, r.error)
         assertTrue(page.acts.last().startsWith("A.act(null,null,'typeActive'"), "${page.acts}")
         assertEquals("typed \"x\" into searchbox \"Search\"", r.value!!.jsonObject["summary"]!!.jsonPrimitive.content)
+    }
+
+    @Test
+    fun aLinkThatOpensANewWindowIsFollowedInThisTabByScript_neverByRealInput() = runTest {
+        // #191, the Fold on hepsiburada: a real tap on a product's target=_blank link was a popup the app blocked.
+        val page = FakePage().apply { blank = true }
+        val a = agent(page)
+        a.run(cmd("read"))
+        val r = a.run(cmd("click", "ref" to "e12"))
+        assertTrue(r.ok, r.error)
+        assertTrue(page.pointers.isEmpty(), "no real tap: ${page.pointers}")
+        assertTrue(page.acts.any { it.startsWith("A.act(\"d1\",\"e12\",'click'") }, "${page.acts}")
+        assertTrue(r.value!!.jsonObject["summary"]!!.jsonPrimitive.content.contains("opens a new window"))
     }
 
     @Test
