@@ -12,6 +12,10 @@
     <string name="browser_comment_on_page">Comment on the page</string>
     <string name="browser_device_mode">Device mode</string>
     <string name="browser_more">More</string>
+    <string name="browser_full_screen">Full screen</string>
+    <string name="browser_full_screen_swipe">Swipe down to exit full screen</string>
+    <string name="browser_full_screen_release">Release to exit full screen</string>
+    <string name="browser_full_screen_exit">Exit full screen</string>
     <string name="browser_find_in_page">Find in page</string>
     <string name="browser_send_screenshot">Send screenshot to chat</string>
     <string name="browser_screenshot_to_chat">Screenshot to chat</string>

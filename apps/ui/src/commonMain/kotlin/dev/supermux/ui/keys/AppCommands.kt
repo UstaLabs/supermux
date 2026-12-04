@@ -30,6 +30,10 @@ object AppCommands {
     val PasteImage = AppCommand("composer.pasteImage", "Paste an image into the message", CommandGroup.Chat)  // i18n-ok: English title, search matches it; UI shows localizedTitle
     val SplitRight = AppCommand("workspace.splitRight", "Split right (a new column)", CommandGroup.Workspace)  // i18n-ok: English title, search matches it; UI shows localizedTitle
     val SplitDown = AppCommand("workspace.splitDown", "Split down (a new row)", CommandGroup.Workspace)  // i18n-ok: English title, search matches it; UI shows localizedTitle
+    /** One pane over the whole pane area, the sidebar staying (#192); the same key puts it back. */
+    val ExpandPane = AppCommand("pane.expand", "Expand or collapse the pane", CommandGroup.Workspace)  // i18n-ok: English title, search matches it; UI shows localizedTitle
+    /** Esc while a pane is expanded (#192): only registered then, so Esc is everyone else's the rest of the time. */
+    val CollapsePane = AppCommand("pane.collapse", "Collapse the expanded pane", CommandGroup.Workspace)  // i18n-ok: English title, search matches it; UI shows localizedTitle
     val CloseTab = AppCommand("tab.close", "Close tab", CommandGroup.Workspace)  // i18n-ok: English title, search matches it; UI shows localizedTitle
     /** Chrome's tab keys (#122): the next or previous tab of the pane last worked in, and its tab 1–8 or last (9). */
     /** The last closed Browser tab back, as Chrome's ⌘⇧T (#122). Off Apple its key stays New terminal in a terminal. */
@@ -64,7 +68,7 @@ object AppCommands {
 
     val all: List<AppCommand> = listOf(
         NewSession, MoveToNewWindow, NewTerminal, ToggleSidebar, GoToFile, Find, FindNext, FindPrevious,
-        OpenSettings, ShowShortcuts, PasteImage, SplitRight, SplitDown, CloseTab, ReopenClosedTab, TabNext, TabPrevious,
+        OpenSettings, ShowShortcuts, PasteImage, SplitRight, SplitDown, ExpandPane, CollapsePane, CloseTab, ReopenClosedTab, TabNext, TabPrevious,
         BrowserFocusAddress, BrowserReload, BrowserBack, BrowserForward, BrowserZoomIn, BrowserZoomOut, BrowserZoomReset, BrowserOpenExternally,
         BrowserInspect, BrowserStop, BrowserNewTab, BrowserScreenshot, BrowserDeviceMode, BrowserPick,
     ) + tabNumbers
@@ -100,6 +104,8 @@ private fun commandTitleRes(cmd: AppCommand): StringKey? = when (cmd.id) {
     AppCommands.PasteImage.id -> Str.keys_cmd_paste_image
     AppCommands.SplitRight.id -> Str.keys_cmd_split_right
     AppCommands.SplitDown.id -> Str.keys_cmd_split_down
+    AppCommands.ExpandPane.id -> Str.keys_cmd_expand_pane
+    AppCommands.CollapsePane.id -> Str.keys_cmd_collapse_pane
     AppCommands.CloseTab.id -> Str.keys_cmd_close_tab
     AppCommands.ReopenClosedTab.id -> Str.keys_cmd_reopen_closed_tab
     AppCommands.TabNext.id -> Str.keys_cmd_tab_next

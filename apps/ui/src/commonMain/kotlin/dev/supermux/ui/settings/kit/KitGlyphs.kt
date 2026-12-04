@@ -102,6 +102,9 @@ object KitGlyphs {
     val User by lazy { glyph("user", circle(12f, 8.5f, 3.5f), "M5 19.5c1.2-3.3 3.8-5 7-5s5.8 1.7 7 5") }
     val Key by lazy { glyph("key", circle(8f, 14f, 4f), "M11 11l8.5-8.5M16 6l2.5 2.5") }
     val Phone by lazy { glyph("phone", rect(7f, 3f, 10f, 18f, 2f), "M11 17.5h2") }
+    /** Two corners pulling apart: expand a pane over the pane area (#192). [Collapse] is the same corners pulled in. */
+    val Expand by lazy { glyph("expand", "M14 4.5h5.5V10", "M19.5 4.5L13.5 10.5", "M10 19.5H4.5V14", "M4.5 19.5l6-6") }
+    val Collapse by lazy { glyph("collapse", "M19.5 4.5l-5.5 5.5", "M14 5.5V10h4.5", "M4.5 19.5l5.5-5.5", "M10 18.5V14H5.5") }
     val More by lazy { glyph("more", circle(6f, 12f, 1f), circle(12f, 12f, 1f), circle(18f, 12f, 1f)) }
     val Lock by lazy { glyph("lock", rect(5.5f, 10.5f, 13f, 9.5f, 1.5f), "M8.5 10.5V8a3.5 3.5 0 0 1 7 0v2.5") }
     /** Notifications (#163): a bell; [BellOff] is the same bell struck through (a chat or applet set to Off). */

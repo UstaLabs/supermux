@@ -483,9 +483,14 @@ fun BrowserPane(
     RegisterCommand(AppCommands.BrowserDeviceMode, enabled = !phone) { deviceOn = !deviceOn; true }
     RegisterCommand(AppCommands.BrowserPick, enabled = pickOffered) { pick.on = !pick.on; if (!pick.on) pick.hover = null; true }
     val screenshotAction: (() -> Unit)? = if (toChat != null) { { sendScreenshot() } } else null
-    // Esc stops a loading page; on a loaded one it declines, so the page keeps it.
+    // Esc stops a loading page; on a loaded one it collapses an expanded pane (#192), else it declines, so the page keeps it.
+    val expander = dev.supermux.ui.panes.LocalPaneExpander.current
     RegisterCommand(AppCommands.BrowserStop) {
-        (state.loading is LoadingState.Loading).also { if (it) state.navigator.stop() }
+        when {
+            state.loading is LoadingState.Loading -> { state.navigator.stop(); true }
+            expander?.expanded == true -> { expander.collapse(); true }
+            else -> false
+        }
     }
 
     // One page, moved (not rebuilt) between the pane and device mode's stage, so turning it on keeps the live page. What
@@ -518,7 +523,8 @@ fun BrowserPane(
         modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface).testTag("browser-${view.id}"),
     ) {
         val loading = state.loading is LoadingState.Loading
-        BrowserToolbar(
+        // A phone's full screen (#192) is the page alone: its bar goes with the workspace's.
+        if (!(phone && expander?.expanded == true)) BrowserToolbar(
             shown = shown?.let { displayAddress(it, previews.orEmpty(), byPort).text() }.orEmpty(),
             preview = shown?.let { displayAddress(it, previews.orEmpty(), byPort) } is DisplayAddress.Preview,
             full = shown,
@@ -542,6 +548,8 @@ fun BrowserPane(
             onPick = { pick.on = !pick.on; if (!pick.on) pick.hover = null },
             desktopSite = desktopSite.takeIf { desktopSiteOffered },
             onDesktopSite = { desktopSite = !desktopSite },
+            expanded = expander?.expanded,
+            onExpand = { expander?.toggle() },
         )
         if (deviceOn && !phone) DeviceBar(
             device, emulation = platform.caps.pageEmulation, scale = stageScale.takeIf { fitting }, ratioAndTouch = emulates,

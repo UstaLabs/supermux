@@ -40,6 +40,8 @@
     <string name="keys_cmd_browser_pick">Sayfaya yorum yap</string>
     <string name="keys_cmd_browser_inspect">Sayfayı incele</string>
     <string name="keys_cmd_browser_stop">Yüklemeyi durdur</string>
+    <string name="keys_cmd_expand_pane">Paneli genişlet veya daralt</string>
+    <string name="keys_cmd_collapse_pane">Genişletilmiş paneli daralt</string>
     <string name="notify_photo">📷 Fotoğraf</string>
     <string name="notify_voice_message">🎙 Sesli mesaj</string>
     <string name="notify_audio">🎵 Ses</string>
@@ -150,6 +152,11 @@
     <string name="panes_move_here">Buraya taşı</string>
     <string name="panes_select_tab">Sekmeyi seç</string>
     <string name="panes_close_view">Görünümü kapat</string>
+    <string name="panes_expand">Genişlet</string>
+    <string name="panes_collapse">Daralt</string>
+    <string name="panes_behind">Arkada</string>
+    <string name="panes_working">çalışıyor</string>
+    <string name="panes_collapse_hint">Daraltmak için %1$s veya %2$s</string>
     <string name="shell_kind_chat">Sohbet</string>
     <string name="shell_kind_terminal">Terminal</string>
     <string name="shell_kind_files">Dosyalar</string>

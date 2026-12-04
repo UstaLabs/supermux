@@ -10,6 +10,9 @@
 package dev.supermux.ui.shell
 
 import dev.supermux.ui.editor.ScmDiffTab
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.Animatable
@@ -443,6 +446,18 @@ private fun WorkspacePanesBody(
     for (n in 1..9) {
         RegisterCommand(AppCommands.tabNumber(n), enabled = !ui.overlayOpen, scope = keyScope) { showTab(tabNumbered(layout, ws.focusedViewId, n)) }
     }
+    // #192: the pane last worked in over the whole pane area, and back (Esc too, only while one is expanded).
+    val expand = remember(current.id) { dev.supermux.ui.panes.PaneExpandState() }
+    RegisterCommand(AppCommands.ExpandPane, enabled = !ui.overlayOpen && layout is LayoutNode.Split, scope = keyScope) {
+        val group = expand.target ?: ws.focusedViewId?.let { groupIdOf(layout, it) } ?: firstGroupId(layout)
+        group?.let { expand.toggle(it) }
+        group != null
+    }
+    RegisterCommand(AppCommands.CollapsePane, enabled = expand.anyExpanded, scope = keyScope) {
+        expand.collapse()
+        true
+    }
+    val agentState by app.agentState.collectAsState()
     RegisterCommand(AppCommands.CloseTab, enabled = !ui.overlayOpen, scope = keyScope) {
         val view = closeTabTarget(layout, ws.focusedViewId)?.let { viewsById[it] }
         view?.let { onCloseCandidate(it) }
@@ -462,6 +477,9 @@ private fun WorkspacePanesBody(
             }
         },
         stripEnd = splitButtons,
+        expand = expand,
+        busyFor = { vid -> viewsById[vid]?.chatSessionId()?.let { agentState[it]?.busy } == true },
+        onJumpBack = { vid -> ws.focusedViewId = vid },
         dragState = tabDragState,
         // Desktop tears a tab dropped outside every pane into a new window. Not on touch: a
         // finger that lets go a little off-target must not spawn a window.
@@ -781,6 +799,20 @@ fun PhoneWorkspacePanes(
         }
     }
 
+    // #192: the tab on screen full screen — its bars and the workspace's slide away; a swipe down from the top, or
+    // Back, brings them back. Another tab on screen ends it.
+    var fullScreen by remember(current.id) { mutableStateOf(false) }
+    val pull = remember(current.id) { Animatable(0f) }
+    LaunchedEffect(tabs.selectedId) { fullScreen = false }
+    BackHandler(enabled = fullScreen && !switcherOpen) { fullScreen = false }
+    val fullScreenExpander = remember(current.id) {
+        object : dev.supermux.ui.panes.PaneExpander {
+            override val expanded: Boolean get() = fullScreen
+            override fun toggle() { fullScreen = !fullScreen }
+            override fun collapse() { fullScreen = false }
+        }
+    }
+
     val anyUnread = tabs.viewIds.any { viewsById[it].tabUnread(it == tabs.selectedId, unreadSessions) }
     val tabsButton = PhoneTabsButton(tabs.viewIds.size, anyUnread) { openSwitcher() }
     if (switcherOpen && tabs.viewIds.isEmpty()) {
@@ -848,7 +880,7 @@ fun PhoneWorkspacePanes(
     val density = LocalDensity.current
     val statusTop = WindowInsets.statusBars.getTop(density).toFloat()
     val swipeShift = Modifier.graphicsLayer { translationX = swipeX.value }
-    fun canSwipe() = !switcherOpen && morph == null && handoffId == null && idsNow.size > 1
+    fun canSwipe() = !switcherOpen && morph == null && handoffId == null && idsNow.size > 1 && !fullScreen
     // A scrollable that has hit its end hands the rest of the drag up here.
     val swipeNested = remember(current.id) {
         object : NestedScrollConnection {
@@ -927,7 +959,11 @@ fun PhoneWorkspacePanes(
                     .background(MaterialTheme.colorScheme.surfaceContainerLow)
                     .statusBarsPadding(),
             ) {
-                if (selectedView?.kind != "chat") {
+                AnimatedVisibility(
+                    visible = selectedView?.kind != "chat" && !fullScreen,
+                    enter = expandVertically(tween(dev.supermux.ui.panes.PaneExpandState.COLLAPSE_MS, easing = FastOutSlowInEasing)),
+                    exit = shrinkVertically(tween(dev.supermux.ui.panes.PaneExpandState.EXPAND_MS, easing = FastOutSlowInEasing)),
+                ) {
                     // A file's Save and preview toggle ride on its TAB on wide layouts; with no tabs
                     // here they ride in this bar (PhoneFileBar.kt).
                     val file = selectedView?.let { v -> v.filePathOrNull()?.let { path -> v.id to path } }
@@ -957,11 +993,24 @@ fun PhoneWorkspacePanes(
                 }
             }
         }
+        // Full screen: a slim grabber over the page's top, the one place a swipe down ends it (the page below keeps
+        // its own touches).
+        if (fullScreen) PhoneFullScreenGrabber(pull, onExit = { fullScreen = false })
         val liveIds = tabs.viewIds.toSet()
         // Keep the last 3 visited views composed (hidden) so WebView/terminal PTY survive tab
         // switches. Evict LRU beyond 3 — more would pin too many WebViews on a phone.
         val retained = rememberVisitedWorkspaces(tabs.selectedId, liveIds, maxSize = 3)
-        Box(Modifier.weight(1f).fillMaxWidth().onGloballyPositioned { page = it }.then(swipeShift).nestedScroll(swipeNested)) {
+        Box(
+            Modifier.weight(1f).fillMaxWidth().onGloballyPositioned { page = it }.then(swipeShift).nestedScroll(swipeNested)
+                .graphicsLayer {
+                    // Pulled down from full screen: the page follows the finger, half as far, and shrinks a touch.
+                    translationY = pull.value * 0.55f
+                    val k = 1f - (pull.value / 2400f).coerceAtMost(0.08f)
+                    scaleX = k
+                    scaleY = k
+                    transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 0f)
+                },
+        ) {
             if (retained.isEmpty()) {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     Text(localized(Str.shell_no_views), color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -986,6 +1035,7 @@ fun PhoneWorkspacePanes(
                         KeepAlivePanel(visible = shown) {
                             CompositionLocalProvider(
                                 LocalPhoneTabsButton provides tabsButton,
+                                dev.supermux.ui.panes.LocalPaneExpander provides fullScreenExpander.takeIf { shown },
                                 // Hidden, here or with its whole workspace, a tab registers no commands.
                                 LocalKeyScopeActive provides (LocalKeyScopeActive.current && shown),
                             ) {
@@ -1014,6 +1064,7 @@ fun PhoneWorkspacePanes(
             }
         }
     }
+        PhoneFullScreenHint(fullScreen, pull)
         if (switcherOpen) {
             PhoneTabSwitcher(
                 viewIds = tabs.viewIds,
@@ -1797,4 +1848,10 @@ internal fun ForgetClosedTabs(ws: WorkspaceSession, serverViews: List<ViewDto>) 
 private fun hasGroup(node: LayoutNode, groupId: String): Boolean = when (node) {
     is LayoutNode.Group -> node.id == groupId
     is LayoutNode.Split -> node.children.any { hasGroup(it, groupId) }
+}
+
+/** The first pane of [layout], in order: what ⌘⇧↩ expands when no pane has been worked in yet (#192). */
+private fun firstGroupId(layout: LayoutNode): String? = when (layout) {
+    is LayoutNode.Group -> layout.id
+    is LayoutNode.Split -> layout.children.firstNotNullOfOrNull { firstGroupId(it) }
 }
