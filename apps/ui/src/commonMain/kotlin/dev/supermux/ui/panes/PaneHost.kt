@@ -231,10 +231,43 @@ fun PaneHost(
     sheetColor: @Composable (viewId: String?) -> Color = { MaterialTheme.colorScheme.surfaceContainerLow },
     /** Drawn at the right end of one pane's strip, which reserves room for it. */
     stripEnd: PaneStripEnd? = null,
+    /**
+     * Which pane is expanded over the whole pane area (#192), when the caller drives it (a key, a toolbar button).
+     * Null: this layer keeps its own, which the strips' ⤢ and a double-click on a tab still work.
+     */
+    expand: PaneExpandState? = null,
+    /** Whether [viewId] is busy (a chat whose agent works): its pill behind an expanded pane pulses (#192). */
+    busyFor: (viewId: String) -> Boolean = { false },
+    /** A pill behind an expanded pane was clicked: the pane collapsed, and [viewId] is the one to work in (#192). */
+    onJumpBack: (viewId: String) -> Unit = {},
     content: @Composable (viewId: String) -> Unit,
 ) {
     val ownedDrag = remember { PaneDragController() }
     val drag = dragState ?: ownedDrag
+    val ownedExpand = remember { PaneExpandState() }
+    val expandState = expand ?: ownedExpand
+    // #192: the lifted pane grows and shrinks here; a pane that left the tree, or a tree of one pane, has none.
+    LaunchedEffect(expandState, expandState.target) { expandState.settle() }
+    LaunchedEffect(expandState, expandState.flash) { expandState.runFlash() }
+    SideEffect { expandState.forgetGone(layout) }
+    // A tab drag works on the panes as they are: the expanded one goes back to its place first.
+    LaunchedEffect(drag, expandState) { snapshotFlow { drag.isDragging }.collect { if (it) expandState.collapse() } }
+    // Read through state, so a new tree or new callbacks reach the strips without handing every pane a new local.
+    val busyNow = rememberUpdatedState(busyFor)
+    val jumpBackNow = rememberUpdatedState(onJumpBack)
+    val titleNow = rememberUpdatedState(titleFor)
+    val layoutNow = rememberUpdatedState(layout)
+    val expandable = layout is LayoutNode.Split
+    val expandContext = remember(expandState, expandable) {
+        PaneExpandContext(
+            state = expandState,
+            layout = { layoutNow.value },
+            expandable = expandable,
+            titleFor = { titleNow.value(it) },
+            busyFor = { busyNow.value(it) },
+            onJumpBack = { jumpBackNow.value(it) },
+        )
+    }
     val layoutState = rememberUpdatedState(layout)
     val onLayoutChangeState = rememberUpdatedState(onLayoutChange)
     val onEditState = rememberUpdatedState(onEdit)
@@ -319,6 +352,7 @@ fun PaneHost(
             LocalSoleView provides (layout as? LayoutNode.Group)?.viewIds?.singleOrNull(),
             LocalSheetColor provides sheetColor,
             LocalStripEnd provides stripEnd,
+            LocalPaneExpand provides expandContext,
         ) {
         PaneHostNode(
             layout = layout,
@@ -338,7 +372,9 @@ fun PaneHost(
                     }
                     val p = measurable.measure(constraints)
                     layout(p.width, p.height) { p.place(0, 0) }
-                },
+                }
+                // What an expanded pane grows to fill (#192): the whole pane area, inside its outer gutter.
+                .onGloballyPositioned { expandState.area = it.boundsInRoot() },
             titleFor = titleFor,
             onCloseView = onCloseView,
             addSlot = addSlot,
@@ -349,6 +385,7 @@ fun PaneHost(
             content = content,
         )
         }
+        ExpandHint(expandState, hostRoot)
         // The tab being dragged, and one easing into its slot after a drop, drawn above every
         // strip as the tab itself — so it reads as the same tab from press to landing.
         val activeIds = remember(layout) { collectActiveViewIds(layout).toSet() }
@@ -386,6 +423,12 @@ fun PaneHost(
         }
     }
 }
+
+/** The empty strip tail a pane's ⤢ needs to show in (#192): its 26 dp button and a little air. */
+private val ExpandEndRoom = 40.dp
+
+/** Above a split's seams (20): the child holding an expanded pane (#192). */
+private const val RaisedPaneZ = 30f
 
 /** Smallest a pane gets when the whole pane area shrinks; past it the next pane inward gives. */
 private val PaneMinSize = 120.dp
@@ -765,13 +808,27 @@ private fun GroupHost(
     val active = group.activeViewId ?: group.viewIds.first()
     // The tone of the active view's content: its sheet, and the tab cut from it.
     val sheet = LocalSheetColor.current(active)
+    // #192: this pane drawn over the whole pane area, or covered by the one that is.
+    val ex = LocalPaneExpand.current
+    val lifted = ex != null && ex.state.shown == group.id
+    val covered = ex != null && !lifted && ex.state.othersCovered
+    var slot by remember { mutableStateOf<Rect?>(null) }
+    val expander = remember(ex, group.id) { ex?.let { paneExpanderFor(it.state, group.id, it.expandable) } }
+    val frameTone = MaterialTheme.colorScheme.surfaceContainerHigh
     var activeFlushStart by remember { mutableStateOf(false) }
     val sheetStartCorner by animateDpAsState(
         targetValue = if (activeFlushStart) 0.dp else SheetCorner,
         animationSpec = Motion.stateChange(),
         label = "sheet-start-corner", // i18n-ok: animation label
     )
-    Column(modifier.fillMaxSize().padding(horizontal = PaneGutter)) {
+    Column(
+        modifier
+            .fillMaxSize()
+            // Where this pane sits in the tree: an expanded pane grows out of here and shrinks back to it.
+            .onGloballyPositioned { slot = it.boundsInRoot() }
+            .then(if (lifted && ex != null) Modifier.liftedOver(ex.state) { slot }.background(frameTone) else Modifier)
+            .padding(horizontal = PaneGutter),
+    ) {
         PaneTabStrip(
             groupId = group.id,
             viewIds = group.viewIds,
@@ -788,6 +845,9 @@ private fun GroupHost(
             onDragEndMiss = onDragEndMiss,
             addSlot = addSlot?.let { slot -> { slot(group.id) } },
             chrome = chrome,
+            expandEnd = if (ex != null && ex.expandable) ({ hovered -> PaneExpandEnd(ex, group.id, hovered) }) else null,
+            onDoubleClick = if (ex != null && ex.expandable) ({ _ -> ex.state.toggle(group.id) }) else null,
+            expandEndReserves = ex?.state?.isExpanded(group.id) == true,
             tabSlot = tabSlot ?: { itemId, state ->
                 DefaultTabChip(itemId, titleFor(itemId), state, labelFont, onCloseView)
             },
@@ -814,9 +874,14 @@ private fun GroupHost(
                 .onGloballyPositioned { coords ->
                     dragState.registerPane(group.id, coords.boundsInRoot())
                 }
-                .onSizeChanged { paneSize = it },
+                .onSizeChanged { paneSize = it }
+                .then(if (ex != null) Modifier.jumpBackFlash(ex.state, group.id, MaterialTheme.colorScheme.primary) else Modifier),
         ) {
-            content(active)
+            // Covered by an expanded pane, a pane draws no content: it is not seen, and a page that sits above
+            // Compose (macOS, the web) must not show through. Its work goes on, as a tab's in the back does.
+            if (!covered) {
+                CompositionLocalProvider(LocalPaneExpander provides expander) { content(active) }
+            }
             val hoverThis = dragState.hoverPaneId == group.id
             if (hoverThis && paneSize.width > 0 && paneSize.height > 0) {
                 val foreignDrag = dragState.originGroupId != null &&
@@ -901,6 +966,8 @@ private fun SplitHost(
             applyEdit { root -> writes.fold(root) { t, (p, sizes) -> setSplitSizes(t, p, sizes) } }
         },
         liveSizes = { fit?.sizesAt(path) },
+        // #192: the child holding the expanded pane draws (and takes input) over its siblings and their seams.
+        raised = LocalPaneExpand.current?.state?.shown?.let { g -> split.children.indexOfFirst { it.hasGroup(g) } }?.takeIf { it >= 0 },
         modifier = modifier,
     ) { index ->
         PaneHostNode(
@@ -998,6 +1065,15 @@ fun PaneTabStrip(
      * the tab's edge runs straight down into the sheet's.
      */
     onActiveFlushStart: (Boolean) -> Unit = {},
+    /** #192: the pane's expand control at the strip's right end (⤢, or what runs behind and Collapse), told whether the strip is hovered. */
+    expandEnd: (@Composable (stripHovered: Boolean) -> Unit)? = null,
+    /** #192: a double-click (or double-tap) on a tab. */
+    onDoubleClick: ((String) -> Unit)? = null,
+    /**
+     * #192: whether [expandEnd] takes room from the tabs (its pane is expanded: the strip has the whole width). In its
+     * place it takes none: it shows in the strip's empty tail only, so a narrow strip keeps every tab and its +.
+     */
+    expandEndReserves: Boolean = false,
 ) = BoxWithConstraints(modifier.fillMaxWidth()) {
     val cs = MaterialTheme.colorScheme
     val density = LocalDensity.current
@@ -1018,7 +1094,10 @@ fun PaneTabStrip(
     val rowPadPx = with(density) { TabRowPadding.toPx() }
     // The one strip [PaneHost] puts something at the right end of keeps its tabs clear of it.
     val end = LocalStripEnd.current?.takeIf { groupId.isNotEmpty() && it.groupId == groupId }
-    val endWidth = end?.width ?: 0.dp
+    // The expand control sits just before [end], as wide as it draws itself (it grows while its pane is expanded).
+    var expandEndPx by remember { mutableStateOf(0) }
+    val expandEndWidth = if (expandEnd != null && expandEndReserves) with(density) { expandEndPx.toDp() } else 0.dp
+    val endWidth = (end?.width ?: 0.dp) + expandEndWidth
     val endPx = with(density) { endWidth.toPx() }
     // The part of the strip its chrome keeps clear (the window's own buttons over a strip in the
     // top band): the tabs share only the rest, so the + never scrolls out of view beside them.
@@ -1080,6 +1159,7 @@ fun PaneTabStrip(
     val viewIdsNow = rememberUpdatedState(viewIds)
     val activeNow = rememberUpdatedState(activeViewId)
     val soleViewNow = rememberUpdatedState(LocalSoleView.current)
+    val onDoubleClickNow = rememberUpdatedState(onDoubleClick)
     val scroll = rememberScrollState()
     // The strip's on-screen viewport, for edge auto-scroll. Read only by the effect below, never
     // by composition, so writing it on every placement recomposes nothing.
@@ -1280,6 +1360,7 @@ fun PaneTabStrip(
                                             tearOff = { tearOffNow.value },
                                             windowSize = { windowSizeNow.value },
                                             soleView = { soleViewNow.value },
+                                            onDoubleClick = onDoubleClickNow.value?.let { { id: String -> onDoubleClickNow.value?.invoke(id) } },
                                         )
                                     } else {
                                         Modifier.clickable { onSelect(id) }
@@ -1361,6 +1442,22 @@ fun PaneTabStrip(
                 }
             }
         }
+        // In its place the expand control has no room of its own: it shows only where the tabs leave the strip empty.
+        val freeTailPx = stripWidthPx - chromeKeepsPx - endPx - stripContentWidthPx
+        if (expandEnd != null && (expandEndReserves || freeTailPx >= with(density) { ExpandEndRoom.toPx() })) {
+            Box(
+                Modifier
+                    .align(Alignment.CenterEnd)
+                    .padding(end = end?.width ?: 0.dp)
+                    .fillMaxHeight()
+                    .padding(top = TabTopInset)
+                    .onSizeChanged { if (it.width != expandEndPx) expandEndPx = it.width }
+                    .then(chrome.tabs("strip-expand-$chromeKey")),
+                contentAlignment = Alignment.CenterEnd,
+            ) {
+                expandEnd(stripHovered)
+            }
+        }
         if (end != null) {
             // Out of the tabs' scroll, pinned to the strip's right edge; like the tabs row, not a
             // window-drag surface.
@@ -1427,6 +1524,7 @@ private fun Modifier.tabDragGestures(
     tearOff: () -> TabTearOff? = { null },
     windowSize: () -> IntSize = { IntSize.Zero },
     soleView: () -> String? = { null },
+    onDoubleClick: ((String) -> Unit)? = null,
 ): Modifier = this
     // performClick() uses the semantics onClick action, not a real pointer stream.
     .semantics {
@@ -1437,7 +1535,18 @@ private fun Modifier.tabDragGestures(
     }
     // Keys: only viewId + groupId. stripOrder/label are read at press so a live
     // reorder recompose does not cancel this coroutine and freeze the drag.
-    .pointerInput(viewId, groupId) {
+    .pointerInput(viewId, groupId, onDoubleClick != null) {
+        // The last click (or tap) on this tab that moved nothing, for a double-click (#192).
+        var lastClickAt = 0L
+        fun clicked(at: Long) {
+            val double = onDoubleClick
+            if (double != null && lastClickAt != 0L && at - lastClickAt <= viewConfiguration.doubleTapTimeoutMillis) {
+                lastClickAt = 0L
+                double(viewId)
+            } else {
+                lastClickAt = at
+            }
+        }
         awaitEachGesture {
             val down = awaitFirstDown(requireUnconsumed = false)
             val mouse = down.type == PointerType.Mouse
@@ -1464,7 +1573,7 @@ private fun Modifier.tabDragGestures(
                     end
                 }
                 when (endedEarly) {
-                    TouchEnd.Tap -> { onSelect(viewId); return@awaitEachGesture }
+                    TouchEnd.Tap -> { onSelect(viewId); clicked(currentEvent.changes.firstOrNull()?.uptimeMillis ?: 0L); return@awaitEachGesture }
                     TouchEnd.Swipe -> return@awaitEachGesture
                     null -> Unit
                 }
@@ -1522,7 +1631,10 @@ private fun Modifier.tabDragGestures(
                             dragState.cancel()
                             // A release the tab's own × took (it closes the tab) selects nothing: selecting
                             // first showed the tab for a split second before the close took it away (#151).
-                            if (!change.isConsumed) onSelect(viewId)
+                            if (!change.isConsumed) {
+                                onSelect(viewId)
+                                clicked(change.uptimeMillis)
+                            }
                         } else {
                             val target = dragState.finish()
                             when {
@@ -1634,6 +1746,8 @@ fun PaneSplit(
      * area was resized. Null or a wrong-length list falls back to [sizes].
      */
     liveSizes: () -> List<Double>? = { null },
+    /** The child drawn over the others and their seams (#192: it holds the expanded pane); null for none. */
+    raised: Int? = null,
     child: @Composable (index: Int) -> Unit,
 ) {
     val n = sizes.size
@@ -1707,7 +1821,8 @@ fun PaneSplit(
         }
         layout(w, h) {
             panes.forEachIndexed { i, p ->
-                if (horizontal) p.place(edges[i], 0) else p.place(0, edges[i])
+                val z = if (i == raised) RaisedPaneZ else 0f
+                if (horizontal) p.place(edges[i], 0, zIndex = z) else p.place(0, edges[i], zIndex = z)
             }
             seams.forEachIndexed { i, p ->
                 val at = edges[i + 1] - (if (horizontal) p.width else p.height) / 2

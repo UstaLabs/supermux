@@ -12,6 +12,10 @@
     <string name="browser_comment_on_page">Sayfaya yorum yap</string>
     <string name="browser_device_mode">Cihaz modu</string>
     <string name="browser_more">Diğer</string>
+    <string name="browser_full_screen">Tam ekran</string>
+    <string name="browser_full_screen_swipe">Tam ekrandan çıkmak için aşağı kaydırın</string>
+    <string name="browser_full_screen_release">Tam ekrandan çıkmak için bırakın</string>
+    <string name="browser_full_screen_exit">Tam ekrandan çık</string>
     <string name="browser_find_in_page">Sayfada bul</string>
     <string name="browser_send_screenshot">Ekran görüntüsünü sohbete gönder</string>
     <string name="browser_screenshot_to_chat">Ekran görüntüsü sohbete</string>

@@ -76,6 +76,10 @@ val DefaultKeymap = Keymap(
         bind("Mod-\\", AppCommands.SplitRight, appFirst = true),
         bind("Mod-Alt-\\", AppCommands.SplitDown),
         bind("Mod-w", AppCommands.CloseTab),
+        // #192: the pane you work in over the whole pane area, and back. Past a terminal too, as ⌘ keys are on Apple.
+        bind("Mod-Shift-Enter", AppCommands.ExpandPane, overOwner = true),
+        // Only while a pane is expanded; a Browser tab's own Esc (stop) collapses once the page has loaded.
+        bind("Escape", AppCommands.CollapsePane),
         bindOther("Ctrl-Shift-w", AppCommands.CloseTab, overOwner = true),
         // Chrome's tab keys (#122). Chrome's Ctrl+Tab on a Mac is left out: on Apple the app's keys are ⌘ only (#96).
         bindApple("Mod-Shift-]", AppCommands.TabNext),

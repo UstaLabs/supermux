@@ -156,6 +156,9 @@ internal fun BrowserToolbar(
     /** A phone's localized(Str.browser_desktop_site) is on (checked), off, or null where it isn't offered (#122 2c). */
     desktopSite: Boolean? = null,
     onDesktopSite: () -> Unit = {},
+    /** #192: the pane is expanded over the pane area (a phone: full screen), not, or null where it can't be. */
+    expanded: Boolean? = null,
+    onExpand: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val c = kitColors()
@@ -235,6 +238,13 @@ internal fun BrowserToolbar(
             picking?.let { on -> BarButton(KitGlyphs.Target, localized(Str.browser_comment_on_page), "browser-pick", onPick, on = on) }
             device?.let { on -> BarButton(KitGlyphs.Phone, localized(Str.browser_device_mode), "browser-device", onDevice, on = on) }
             if (!phone) BarButton(KitGlyphs.External, localized(Str.browser_open_in_browser), "browser-external", onOpenExternally)
+            expanded?.let { on ->
+                val label = when {
+                    phone -> localized(if (on) Str.browser_full_screen_exit else Str.browser_full_screen)
+                    else -> localized(if (on) Str.panes_collapse else Str.panes_expand)
+                }
+                BarButton(if (on) KitGlyphs.Collapse else KitGlyphs.Expand, label, "browser-expand", onExpand, size = button, on = on && !phone)
+            }
             Box {
                 BarButton(KitGlyphs.More, localized(Str.browser_more), "browser-menu", { menu = true }, size = button)
                 if (!phone) {
