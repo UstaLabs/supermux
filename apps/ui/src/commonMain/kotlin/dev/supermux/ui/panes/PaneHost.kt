@@ -424,6 +424,9 @@ fun PaneHost(
     }
 }
 
+/** The empty strip tail a pane's ⤢ needs to show in (#192): its 26 dp button and a little air. */
+private val ExpandEndRoom = 40.dp
+
 /** Above a split's seams (20): the child holding an expanded pane (#192). */
 private const val RaisedPaneZ = 30f
 
@@ -844,6 +847,7 @@ private fun GroupHost(
             chrome = chrome,
             expandEnd = if (ex != null && ex.expandable) ({ hovered -> PaneExpandEnd(ex, group.id, hovered) }) else null,
             onDoubleClick = if (ex != null && ex.expandable) ({ _ -> ex.state.toggle(group.id) }) else null,
+            expandEndReserves = ex?.state?.isExpanded(group.id) == true,
             tabSlot = tabSlot ?: { itemId, state ->
                 DefaultTabChip(itemId, titleFor(itemId), state, labelFont, onCloseView)
             },
@@ -1065,6 +1069,11 @@ fun PaneTabStrip(
     expandEnd: (@Composable (stripHovered: Boolean) -> Unit)? = null,
     /** #192: a double-click (or double-tap) on a tab. */
     onDoubleClick: ((String) -> Unit)? = null,
+    /**
+     * #192: whether [expandEnd] takes room from the tabs (its pane is expanded: the strip has the whole width). In its
+     * place it takes none: it shows in the strip's empty tail only, so a narrow strip keeps every tab and its +.
+     */
+    expandEndReserves: Boolean = false,
 ) = BoxWithConstraints(modifier.fillMaxWidth()) {
     val cs = MaterialTheme.colorScheme
     val density = LocalDensity.current
@@ -1087,7 +1096,7 @@ fun PaneTabStrip(
     val end = LocalStripEnd.current?.takeIf { groupId.isNotEmpty() && it.groupId == groupId }
     // The expand control sits just before [end], as wide as it draws itself (it grows while its pane is expanded).
     var expandEndPx by remember { mutableStateOf(0) }
-    val expandEndWidth = if (expandEnd != null) with(density) { expandEndPx.toDp() } else 0.dp
+    val expandEndWidth = if (expandEnd != null && expandEndReserves) with(density) { expandEndPx.toDp() } else 0.dp
     val endWidth = (end?.width ?: 0.dp) + expandEndWidth
     val endPx = with(density) { endWidth.toPx() }
     // The part of the strip its chrome keeps clear (the window's own buttons over a strip in the
@@ -1433,7 +1442,9 @@ fun PaneTabStrip(
                 }
             }
         }
-        if (expandEnd != null) {
+        // In its place the expand control has no room of its own: it shows only where the tabs leave the strip empty.
+        val freeTailPx = stripWidthPx - chromeKeepsPx - endPx - stripContentWidthPx
+        if (expandEnd != null && (expandEndReserves || freeTailPx >= with(density) { ExpandEndRoom.toPx() })) {
             Box(
                 Modifier
                     .align(Alignment.CenterEnd)

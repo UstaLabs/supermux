@@ -283,6 +283,8 @@ fun WorkspacePanes(
 ) {
     // Desktop (#105): every open Browser tab's page stays live, hidden, while another tab is in front.
     val keeper = if (LocalPlatform.current.keepsBrowserTabsLive) remember(hostId, current.id) { dev.supermux.ui.browser.BrowserTabKeeper() } else null
+    // #192: which pane is expanded over the others. The keeper below keeps a covered pane's page running.
+    val expand = remember(hostId, current.id) { dev.supermux.ui.panes.PaneExpandState() }
     if (keeper == null) {
         WorkspacePanesBody(
             hostId = hostId,
@@ -303,6 +305,7 @@ fun WorkspacePanes(
             unreadSessions = unreadSessions,
             onTearOutTab = onTearOutTab,
             stripChrome = stripChrome,
+            expand = expand,
             modifier = modifier,
         )
     } else {
@@ -327,13 +330,15 @@ fun WorkspacePanes(
                     unreadSessions = unreadSessions,
                     onTearOutTab = onTearOutTab,
                     stripChrome = stripChrome,
+                    expand = expand,
                     modifier = Modifier.matchParentSize(),
                 )
                 dev.supermux.ui.browser.KeepBrowserTabsLive(
                     ws.viewsById.values,
                     // Only this window's tabs: one torn out into another window is that window's to keep.
                     inLayout = collectViewIds(layout).toSet(),
-                    shown = collectActiveViewIds(layout).toSet(),
+                    // A pane covered by an expanded one shows nothing, so its page is kept here meanwhile.
+                    shown = if (expand.othersCovered) setOfNotNull(expand.target?.let { activeViewOfGroup(layout, it) }) else collectActiveViewIds(layout).toSet(),
                     workspaceId = current.id,
                     actions = dev.supermux.ui.browser.rememberBrowserActions(app),
                 )
@@ -368,6 +373,7 @@ private fun WorkspacePanesBody(
     modifier: Modifier,
     onTearOutTab: (String) -> Unit = {},
     stripChrome: PaneStripChrome = PaneStripChrome.None,
+    expand: dev.supermux.ui.panes.PaneExpandState,
 ) {
     val layoutSync = ws.layoutSync
     val viewsById = ws.viewsById
@@ -447,7 +453,6 @@ private fun WorkspacePanesBody(
         RegisterCommand(AppCommands.tabNumber(n), enabled = !ui.overlayOpen, scope = keyScope) { showTab(tabNumbered(layout, ws.focusedViewId, n)) }
     }
     // #192: the pane last worked in over the whole pane area, and back (Esc too, only while one is expanded).
-    val expand = remember(current.id) { dev.supermux.ui.panes.PaneExpandState() }
     RegisterCommand(AppCommands.ExpandPane, enabled = !ui.overlayOpen && layout is LayoutNode.Split, scope = keyScope) {
         val group = expand.target ?: ws.focusedViewId?.let { groupIdOf(layout, it) } ?: firstGroupId(layout)
         group?.let { expand.toggle(it) }
@@ -1854,4 +1859,10 @@ private fun hasGroup(node: LayoutNode, groupId: String): Boolean = when (node) {
 private fun firstGroupId(layout: LayoutNode): String? = when (layout) {
     is LayoutNode.Group -> layout.id
     is LayoutNode.Split -> layout.children.firstNotNullOfOrNull { firstGroupId(it) }
+}
+
+/** The active view of [groupId] in [layout], or null. */
+private fun activeViewOfGroup(layout: LayoutNode, groupId: String): String? = when (layout) {
+    is LayoutNode.Group -> if (layout.id == groupId) layout.activeViewId ?: layout.viewIds.firstOrNull() else null
+    is LayoutNode.Split -> layout.children.firstNotNullOfOrNull { activeViewOfGroup(it, groupId) }
 }
