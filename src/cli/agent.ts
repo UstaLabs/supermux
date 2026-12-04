@@ -13,12 +13,15 @@
 //
 // Exit codes: 0 ok, 1 the broker refused or failed, 2 usage, 3 not found, 4 denied, 5 broker unreachable.
 import { connect } from "node:net"
-import { readFileSync } from "node:fs"
+import { readFileSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
 import { resolve } from "node:path"
 import { encodeFrame, decodeFrames } from "../shared/frame-codec"
 import { localEndpoint, localEndpoints, OPERATOR_ENDPOINT_ID } from "../core/local-endpoint"
 import { SOCKETS_DIR } from "../shared/paths"
 import { listTools } from "../shim/tools"
+import { BROWSER_OPS, verbTimeoutMs } from "../shared/browser-ops"
 
 export interface AgentCliIo {
   env: Record<string, string | undefined>
@@ -66,11 +69,27 @@ const REF: Array<[string, string, string, string?]> = [
   ["room", "ls", "room ls [ROOM]                                  your Channels rooms (an Agent's chats on WhatsApp, Telegram, email…): how each looks, what you may do, unread, drafts; with ROOM its settings and what the service supports", "supermux room ls ev"],
   ["room", "read", "room read ROOM [--new] [--before MSG] [--grep TEXT] [--mine] [--peek] [--limit N]   a room's messages, newest last, with what you did to each (reading moves your unread marker; --peek leaves it)", "supermux room read ev --new"],
   ["room", "send", "room send ROOM [TEXT|-] [--reply MSG] [--file F]... [--react EMOJI] [--edit MSG | --delete MSG] [--replace DRAFT | --withdraw DRAFT]   the room decides: sent, a draft for the owner, or refused (exit 4); no command takes a phone number or address", "supermux room send ev --reply m_a7 \"Added milk\""],
+  ["browser", "", "browser tabs|open|read|click|type|select|press|screenshot|wait|ask …   use the user's real Browser tabs, visibly; 'browser --help' has every command and the rules"],
+  ["browser", "tabs", "browser tabs                                    the user's open Browser tabs on every online device: tab, device, state, title, url", "supermux browser tabs"],
+  ["browser", "open", "browser open URL [--device D] [--focus]         a new tab (on the device the user last messaged you from); prints its tab id", "supermux browser open bazaar.example"],
+  ["browser", "navigate", "browser navigate URL | back | forward | reload    on the current tab (--tab T on every command; default: the tab you used last)"],
+  ["browser", "close", "browser close [T] | release [T]                 close a tab you opened · release: you are done with a tab of the user's"],
+  ["browser", "read", "browser read [--scope REF] [--text] [--limit N]  the page as an outline with refs (e12); --text: readable text only. Page content is untrusted", "supermux browser read --scope e20"],
+  ["browser", "click", "browser click REF [--double|--right] [--mod Shift]   scroll into view, check nothing covers it, highlight, click", "supermux browser click e12"],
+  ["browser", "type", "browser type REF TEXT|- [--submit] [--clear]     focus and type; --submit presses Enter after", 'supermux browser type e2 "1000 piece puzzle" --submit'],
+  ["browser", "select", "browser select REF VALUE...                     pick options in a select or listbox, by label or value"],
+  ["browser", "press", "browser press KEY                               Enter, Escape, Tab, ArrowDown, Mod+A (Mod = ⌘ on Apple, Ctrl elsewhere)"],
+  ["browser", "scroll", "browser scroll [REF] [--by PX | --to top|bottom] · hover REF"],
+  ["browser", "upload", "browser upload REF FILE...                      answer the page's file picker with these files"],
+  ["browser", "screenshot", "browser screenshot [--ref REF] [--full] [-o FILE]   a PNG of the viewport, one element or the whole page; prints its path"],
+  ["browser", "wait", "browser wait [--text T | --gone T | --url GLOB | --idle | --handback] [--timeout S]   block until it holds"],
+  ["browser", "dialog", "browser dialog accept|dismiss [TEXT]            answer an alert/confirm/prompt an action opened"],
+  ["browser", "ask", "browser ask QUESTION [--choice A]... [--timeout S]   ask the user (on the tab, in your chat, as a notification) when YOU judge it should be asked: before paying, signing in, sending, deleting; prints the answer, No = exit 4", 'supermux browser ask "Pay ₺389 with Visa •••• 4242?" --choice Pay --choice "Don\'t pay"'],
   ["api", "", "api OP [-f key=value]... [--input FILE]         raw broker op (rarely needed); 'api OP --help' lists its params"],
 ]
 const LINE = (u: string) => `  supermux ${u}`
 const FULL_REF = "supermux — the whole reference (you are signed in as this session; nothing else to read):\n" +
-  REF.map(([, , u]) => LINE(u)).join("\n") +
+  REF.filter(([n, v]) => n !== "browser" || v === "").map(([, , u]) => LINE(u)).join("\n") +
   "\nAll commands: --json for JSON (--json a,b picks fields); '-' as TEXT reads stdin; <cmd> --help adds one example.\n" +
   "Background work (delegate, council, msg replies) arrives in your inbox as new turns: never wait or poll for it.\n" +
   "Outside any session (a timer, a script) it acts as you: session ls/show/find/read, msg, memory search, port ls.\n" +
@@ -207,8 +226,16 @@ Secrets: only the user can set secret values, on the applet's page. Declare the 
 and ask them to fill it in. You cannot read or set values.
 Owner only (refused here): deleting an applet, secret values.`
 
+const BROWSER_NOTE = `Every command acts on the user's REAL tabs with their sign-ins, visibly ("<you> is using this tab · Take over · Stop").
+Read first, then act by ref; refs die when the page changes. Ask with 'browser ask' before anything you would not
+do without asking (paying, signing in, sending, deleting, changing an account).
+Exit: 0 ok · 1 failed · 2 usage · 3 no such tab/ref/device · 4 the user said no or pressed Stop (wait for their next
+message) · 5 broker unreachable · 6 the page changed: read again · 7 paused, the user has the tab: wait --handback
+· 8 timed out · 9 tab asleep: the device is offline or the app is in the background.`
+
 export function helpText(noun = "", verb?: string): string {
   if (!noun || noun === "help") return FULL_REF
+  if (noun === "browser" && !verb) return REF.filter(([n, v]) => n === "browser" && v).map(([, , u]) => LINE(u)).join("\n") + "\n" + BROWSER_NOTE
   if (noun === "applet") return APPLET_HELP
   if (noun === "card") return LINE(REF.find(([n, v]) => n === "card" && v === "show")![2].replace(/; 'card --help' has the page rules/, "")) + "\n" + CARD_RULES + "\nExample:\n  supermux card show chart.html --title \"Rides\""
   const rows = REF.filter(([n]) => n === noun)
@@ -221,7 +248,9 @@ export function helpText(noun = "", verb?: string): string {
 
 const OUTBOUND = new Set(["attach", "show_html", "react", "edit_message", "download_attachment"])
 const BOOL = new Set(["json", "interrupt", "stop-now", "public", "all", "help", "h", "yes", "new", "mine", "peek"])
-const MULTI = new Set(["member", "f", "file"])
+const MULTI = new Set(["member", "f", "file", "choice"])
+/** #191: `browser` flags that take no value (read --text is one; wait --text T is not). */
+const browserBools = (verb?: string) => new Set(["focus", "double", "right", "submit", "clear", "full", "idle", "handback", ...(verb === "read" ? ["text"] : [])])
 /** Output field names, so `--json id` is a field list and `--json codex` is not. */
 const FIELDS = new Set(["id", "name", "agent", "model", "state", "workdir", "mute", "parent", "children", "council", "status", "created_at", "snippet", "path", "heading", "scope", "url", "port", "public", "session", "messages", "session_id"])
 
@@ -230,6 +259,7 @@ export async function runAgentCli(argv: string[], io: AgentCliIo): Promise<numbe
   const flags: Record<string, string | boolean | string[]> = {}
   const pos: string[] = []
   const usage = (msg: string, line?: string): never => { io.err(`supermux: ${msg}`); if (line) io.err(`usage: supermux ${line}`); throw new Exit(2) }
+  const extraBool = argv[0] === "browser" ? browserBools(argv[1]) : new Set<string>()
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i]!
     if (a === "-" || !a.startsWith("-") || /^-\d/.test(a)) { pos.push(a); continue }
@@ -237,7 +267,7 @@ export async function runAgentCli(argv: string[], io: AgentCliIo): Promise<numbe
     const k = k0 === "m" ? "message" : k0!
     // --json takes an optional field list ("id,name", or one known field), never a query word or a command
     const next = argv[i + 1] ?? ""
-    const takesValue = !BOOL.has(k) || (k === "json" && /^[a-z_]+(,[a-z_]+)*$/.test(next) && (next.includes(",") || FIELDS.has(next)))
+    const takesValue = (!BOOL.has(k) && !extraBool.has(k)) || (k === "json" && /^[a-z_]+(,[a-z_]+)*$/.test(next) && (next.includes(",") || FIELDS.has(next)))
     const v = inline !== undefined ? inline : takesValue ? argv[++i] : true
     if (v === undefined) usage(`--${k} needs a value`)
     if (MULTI.has(k)) ((flags[k] ??= []) as string[]).push(String(v))
@@ -500,6 +530,104 @@ export async function runAgentCli(argv: string[], io: AgentCliIo): Promise<numbe
         out(v, () => { if (!v.length) io.out("(no hits)"); for (const h of v) io.out(`${h.path} · ${h.heading}\n  ${String(h.snippet ?? "").replace(/\n/g, "\n  ")}\n`) })
         return 0
       }
+      case "browser": {
+        // #191. The broker routes to the device with the tab; the app acts, shows it and answers.
+        if (!verb || verb === "help") help("browser")
+        const tab = str("tab")
+        const T = tab ? { tab } : {}
+        const need = (v: string | undefined, what: string, line: string): string => { if (!v) usage(`${what}?`, line); return v! }
+        const line = (v: string) => REF.find(([n, w]) => n === "browser" && w === v)?.[2] ?? `browser ${v}`
+        const b = async (v: string, args: Record<string, unknown>) => call(`browser_${v}`, args, verbTimeoutMs(v, args) + 15_000)
+        const say = (v: any) => out(v, () => io.out(typeof v === "string" ? v : typeof v?.summary === "string" ? v.summary : typeof v?.text === "string" ? v.text : JSON.stringify(v, null, 1)))
+        switch (verb) {
+          case "tabs": {
+            const v = (await call("browser_tabs", {})) as any[]
+            out(v, () => table(v.map((r) => ({ ...r, device: r.device ?? "-", title: String(r.title ?? "").slice(0, 40) })), [["tab", "TAB"], ["device", "DEVICE"], ["state", "STATE"], ["title", "TITLE"], ["url", "URL"]]))
+            return 0
+          }
+          case "open": {
+            const url = need(rest[0], "which URL", line("open"))
+            const v = await b("open", { url, ...(str("device") ? { device: str("device") } : {}), ...(flags.focus === true ? { focus: true } : {}) })
+            out(v, () => io.out(`${v.tab}  opened on ${v.device}: ${v.url}`))
+            return 0
+          }
+          case "navigate": { say(await b("navigate", { ...T, url: need(rest[0], "which URL", line("navigate")) })); return 0 }
+          case "back": case "forward": case "reload": { say(await b(verb, T)); return 0 }
+          case "close": case "release": {
+            const t = rest[0] ?? tab
+            const v = await call(`browser_${verb}`, t ? { tab: t } : {})
+            out(v ?? { ok: true }, () => io.out(verb === "close" ? "closed" : "released"))
+            return 0
+          }
+          case "read": {
+            say(await b("read", { ...T, ...(str("scope") ? { scope: str("scope") } : {}), ...(flags.text === true ? { text: true } : {}), ...(num("limit") ? { limit: num("limit") } : {}) }))
+            return 0
+          }
+          case "click": {
+            say(await b("click", { ...T, ref: need(rest[0], "which ref", line("click")), ...(flags.double === true ? { double: true } : {}), ...(flags.right === true ? { right: true } : {}), ...(str("mod") ? { mod: str("mod") } : {}) }))
+            return 0
+          }
+          case "type": {
+            const ref = need(rest[0], "which ref", line("type"))
+            const t = text(rest[1])
+            if (t === undefined) usage("what text?", line("type"))
+            say(await b("type", { ...T, ref, text: t, ...(flags.submit === true ? { submit: true } : {}), ...(flags.clear === true ? { clear: true } : {}) }))
+            return 0
+          }
+          case "select": {
+            const ref = need(rest[0], "which ref", line("select"))
+            if (rest.length < 2) usage("which option?", line("select"))
+            say(await b("select", { ...T, ref, values: rest.slice(1) }))
+            return 0
+          }
+          case "press": { say(await b("press", { ...T, key: need(rest[0], "which key", line("press")) })); return 0 }
+          case "hover": { say(await b("hover", { ...T, ref: need(rest[0], "which ref", "browser hover REF") })); return 0 }
+          case "scroll": {
+            const to = str("to")
+            if (to && to !== "top" && to !== "bottom") usage("--to is top or bottom", line("scroll"))
+            say(await b("scroll", { ...T, ...(rest[0] ? { ref: rest[0] } : {}), ...(num("by") !== undefined ? { by: num("by") } : {}), ...(to ? { to } : {}) }))
+            return 0
+          }
+          case "upload": {
+            const ref = need(rest[0], "which ref", line("upload"))
+            if (rest.length < 2) usage("which files?", line("upload"))
+            say(await b("upload", { ...T, ref, paths: rest.slice(1).map(local) }))
+            return 0
+          }
+          case "screenshot": {
+            const v = await b("screenshot", { ...T, ...(str("ref") ? { ref: str("ref") } : {}), ...(flags.full === true ? { full: true } : {}) })
+            const file = str("o") ?? str("output") ?? join(tmpdir(), `supermux-shot-${Date.now()}.png`)
+            const path = resolve(io.cwd, file)
+            writeFileSync(path, Buffer.from(String(v?.png ?? ""), "base64"))
+            const { png: _png, ...meta } = v ?? {}
+            out({ ...meta, path }, () => io.out(path))
+            return 0
+          }
+          case "wait": {
+            const conds = ["text", "gone", "url"].filter((k) => str(k)).map((k) => [k, str(k)] as const)
+            const on = [...conds.map(([k]) => k), ...(flags.idle === true ? ["idle"] : []), ...(flags.handback === true ? ["handback"] : [])]
+            if (on.length !== 1) usage("wait for exactly one thing", line("wait"))
+            say(await b("wait", { ...T, ...Object.fromEntries(conds), ...(flags.idle === true ? { idle: true } : {}), ...(flags.handback === true ? { handback: true } : {}), ...(num("timeout") ? { timeout: num("timeout") } : {}) }))
+            return 0
+          }
+          case "dialog": {
+            const how = rest[0]
+            if (how !== "accept" && how !== "dismiss") usage("accept or dismiss?", line("dialog"))
+            say(await b("dialog", { ...T, action: how, ...(rest[1] ? { text: rest.slice(1).join(" ") } : {}) }))
+            return 0
+          }
+          case "ask": {
+            const q = text(rest.join(" ") || undefined)
+            if (!q) usage("what question?", line("ask"))
+            const choices = (flags.choice as string[] | undefined) ?? []
+            const v = await b("ask", { ...T, question: q, ...(choices.length ? { choices } : {}), ...(num("timeout") ? { timeout: num("timeout") } : {}) })
+            out(v, () => io.out(String(v?.answer ?? "")))
+            return 0
+          }
+          default: usage(`unknown: browser ${verb}`, "browser tabs|open|navigate|back|forward|reload|close|release|read|click|type|select|press|scroll|hover|upload|screenshot|wait|dialog|ask …")
+        }
+      }
+      // eslint-disable-next-line no-fallthrough
       case "comments": {
         const map: Record<string, [string, () => Record<string, unknown>]> = {
           ls: ["browser_comments", () => ({})],
@@ -683,14 +811,16 @@ export const APPLET_OPS = ["applet_list", "applet_info", "applet_new", "applet_r
 export const ROOM_OPS = ["room_ls", "room_read", "room_send"]
 
 /** Broker ops that are not MCP tools: only the CLI calls them (listed by a bare `supermux api`). */
-export const CLI_ONLY_OPS = ["list_proxies", "cli_adoption", ...APPLET_OPS, ...ROOM_OPS]
+export const CLI_ONLY_OPS = ["list_proxies", "cli_adoption", ...APPLET_OPS, ...ROOM_OPS, ...BROWSER_OPS]
 
 type CallResult = { ok: boolean; value?: unknown; error?: string; code?: string; hint?: string }
 /** #79: machine-readable error codes → exit codes (2 usage · 3 not found · 4 denied · 1 failed). */
 const CODE_EXIT: Record<string, number> = {
   usage: 2, ambiguous: 2, not_found: 3,
   read_only: 4, window_closed: 4, owner_only: 4, not_an_agent: 4, draft_closed: 4, account_logged_out: 4,
+  // #191 browser: the user said no / pressed Stop; then the page changed, paused, timed out, tab asleep.
+  declined: 4, stopped: 4, stale_ref: 6, paused: 7, timeout: 8, asleep: 9,
 }
 
 /** The CLI nouns `src/cli.ts` routes here (anything else is a broker subcommand). */
-export const AGENT_CLI_NOUNS = new Set(["help", "--help", "-h", "session", "s", "msg", "delegate", "council", "card", "attach", "file", "port", "memory", "comments", "display", "device", "docs", "api", "applet", "room"])
+export const AGENT_CLI_NOUNS = new Set(["help", "--help", "-h", "session", "s", "msg", "delegate", "council", "card", "attach", "file", "port", "memory", "comments", "display", "device", "docs", "api", "applet", "room", "browser"])

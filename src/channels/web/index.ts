@@ -23,6 +23,7 @@ import { handleAppletApi } from "./applet-api"
 import { isOwnerOnly } from "../../core/applets/manifest"
 import { AUTH_COOKIE, PREVIEW_COOKIE, authToken, authedViaBearer, bearerToken, buildAuthCookie, buildClearCookie, crossSiteRefusal, previewCookieSpec, previewCookieToken, sameOriginOk } from "./cookies"
 import { browserStateError } from "../../core/workspace/browser-state"
+import { BrowserRelay } from "./browser-relay"
 
 const isEmptyObject = (v: unknown): boolean => typeof v === "object" && v !== null && !Array.isArray(v) && Object.keys(v).length === 0
 import { FileSystemService } from "../../core/fs/file-system-service"
@@ -526,6 +527,8 @@ export interface WebChannelOpts {
   reopenClosedSession?: (workspaceId: string, sessionId: string, groupId?: string)
     => Promise<import("../../core/workspace/dto").ViewDto>
   /** Look up a view by id, so the route can reject a client-minted duplicate with 409 before insert. */
+  /** #191: a session's display name, for the "<name> is using this tab" strip. */
+  sessionName?: (sessionId: string) => string | undefined
   getWorkspaceView?: (viewId: string) => import("../../core/workspace/dto").ViewDto | undefined
   patchWorkspaceView?: (viewId: string, patch: { title?: string; state?: unknown })
     => import("../../core/workspace/dto").ViewDto
@@ -804,7 +807,32 @@ export class WebChannel implements Channel {
   // from sharing one bucket and spuriously rate-limiting each other's requests.
   private readonly authFailures = new Map<string, { count: number; firstAt: number }>()
 
+  /** #191: sessions driving the user's Browser tabs; `supermux browser …` lands in `browser.op`. */
+  readonly browser: BrowserRelay
+
   constructor(private readonly opts: WebChannelOpts) {
+    this.browser = new BrowserRelay({
+      listWorkspaces: () => opts.listWorkspaces?.() ?? [],
+      getView: (id) => opts.getWorkspaceView?.(id),
+      addView: (workspaceId, url, title) => {
+        if (!opts.addWorkspaceView) throw new Error("workspaces are not available on this broker")
+        const view = opts.addWorkspaceView(workspaceId, { kind: "browser", state: { url }, title })
+        this.broadcastToAll({ type: "view_added", workspaceId, view })
+        const w = opts.getWorkspace?.(workspaceId)
+        if (w) this.broadcastToAll({ type: "workspace_changed", workspace: w })
+        return view
+      },
+      closeView: async (viewId) => {
+        const workspaceId = opts.getWorkspaceView?.(viewId)?.workspace_id
+        await opts.closeWorkspaceView?.(viewId)
+        if (!workspaceId) return
+        this.broadcastToAll({ type: "view_removed", workspaceId, viewId })
+        const w = opts.getWorkspace?.(workspaceId)
+        if (w) this.broadcastToAll({ type: "workspace_changed", workspace: w })
+      },
+      sendToDevice: (device, frame) => this.sendToDevice(device, frame),
+      sessionName: (id) => opts.sessionName?.(id),
+    })
     this.store = new DeviceStore(opts.devicesFile)
     this.fileStore = opts.fileStore
     this.cardSends = new CardSendGuard((session, id) => opts.findCard?.(session, id))
@@ -1580,6 +1608,22 @@ export class WebChannel implements Channel {
       if (c.ws === ws) { this.wsConnections.delete(c); break }
     }
     this.opts.viewingTracker?.clear(ws.data.deviceName)
+    if (!ws.data.terminal && !ws.data.display && !ws.data.scrcpy && ![...this.wsConnections].some((c) => c.deviceName === ws.data.deviceName && !c.ws.data.terminal && !c.ws.data.display && !c.ws.data.scrcpy)) {
+      this.browser.onDeviceGone(ws.data.deviceName)
+    }
+  }
+
+  /** #191: one frame to every app socket of one device (not its terminal or display sockets). False: none open. */
+  private sendToDevice(deviceName: string, frame: object): boolean {
+    const data = JSON.stringify(frame)
+    let sent = false
+    for (const c of this.wsConnections) {
+      if (c.deviceName !== deviceName) continue
+      const d = c.ws.data
+      if (d.terminal || d.display || d.scrcpy) continue
+      try { c.ws.send(data); sent = true } catch { /* closing */ }
+    }
+    return sent
   }
 
   /** Bytes out, plus the drain promise that turns a congested socket into
@@ -2130,8 +2174,13 @@ export class WebChannel implements Channel {
       this.pinLive(ws, sessions)
       return
     }
+    // #191: a device's drivable tabs, a command's result, the user pressing Stop on a tab a session used.
+    if (frame.type === "browser_live") { this.browser.onLive(ws.data.deviceName, frame); return }
+    if (frame.type === "browser_result") { this.browser.onResult(ws.data.deviceName, frame); return }
+    if (frame.type === "browser_stop") { this.browser.onStop(ws.data.deviceName, frame); return }
     if (frame.type === "viewing") {
       const visible = typeof frame.visible === "boolean" ? frame.visible : undefined
+      if (visible) this.browser.touch(ws.data.deviceName)
       if (visible === undefined) {
         log.warn("ws.viewing.bad_frame", { device: ws.data.deviceName })
         return
@@ -2307,6 +2356,7 @@ export class WebChannel implements Channel {
       ...(attachments && attachments.length > 0 ? { attachments } : {}),
       ...(args.fromCard ? { from_card: args.fromCard } : {}),
     }
+    this.browser.noteSend(deviceName, session)
     this.opts.onSendFromWeb(msg)
     for (const h of this.inboundHandlers) h(msg)
     return { ok: true }
