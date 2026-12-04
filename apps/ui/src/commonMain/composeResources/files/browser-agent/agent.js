@@ -131,8 +131,18 @@
     if (t === 'IFRAME') return squash(el.getAttribute('title') || el.getAttribute('name'));
     if (t === 'FIELDSET') { var lg = el.querySelector('legend'); if (lg) return squash(lg.textContent); }
     if (t === 'TABLE') { var cap = el.querySelector('caption'); if (cap) return squash(cap.textContent); }
-    if (r && FROM_CONTENT[r]) { var tx = textOf(el); if (tx) return squash(tx, 100); }
-    return squash(el.getAttribute('title'));
+    var tt = squash(el.getAttribute('title'));
+    if (r && FROM_CONTENT[r]) {
+      var tx = squash(textOf(el), 100);
+      // A link whose own words are a stray badge ("4") but whose title names it: the title.
+      if (tx && (tx.length >= 3 || !tt)) return tx;
+    }
+    if (tt) return tt;
+    // An empty link laid over a card (a product grid's): the card's words name it.
+    if (r === 'link') {
+      for (var up = el.parentElement, n = 0; up && n < 3; up = up.parentElement, n++) { var ct = squash(textOf(up), 100); if (ct) return ct; }
+    }
+    return '';
   }
   /** Visible text under an element, images as their alt, never script/style. */
   function textOf(el) {
@@ -199,8 +209,9 @@
       if (/^(SCRIPT|STYLE|NOSCRIPT|TEMPLATE|HEAD|META|LINK)$/.test(el.tagName)) return;
       if (hidden(el)) return;
       var r = role(el);
-      if (!r && (clickable(el) || (isFocusable(el) && el.tagName !== 'DIV' && el.tagName !== 'SPAN'))) r = 'generic';
-      if (!r && isFocusable(el)) r = 'generic';
+      // A clickable box (a product card) whose own links or buttons are inside: those are what a session uses, so
+      // the box is no element of its own and its contents are read. Only a box with nothing to use inside is one.
+      if (!r && (clickable(el) || isFocusable(el)) && !el.querySelector(CONTROLS)) r = 'generic';
       if (r === 'iframe') {
         var fd = null; try { fd = el.contentDocument; } catch (e) { fd = null; }
         line(depth, 'iframe' + (name(el) ? ' ' + q(name(el)) : '') + (fd ? '' : ' (another site: not read)'));
@@ -228,6 +239,7 @@
         else if (r === 'listitem' || r === 'list' || r === 'row' || r === 'group' || LANDMARK[r] || r === 'table' || r === 'cell' || r === 'columnheader' || r === 'progressbar' || leaf) {
           var bits = [r];
           if (nm) bits.push(q(nm));
+          if (r === 'link' && el.getAttribute('href')) bits.push('href=' + q(shortHref(el)));
           bits = bits.concat(states(el, r));
           if (act || r === 'heading' || r === 'cell') { bits.push('[' + refFor(el) + ']'); count++; }
           if (act && offscreen(el)) bits.push('(offscreen)');
@@ -248,6 +260,7 @@
     return { doc: doc, url: location.href, title: document.title, text: lines.join('\n'), count: count };
   }
 
+ var CONTROLS = 'a[href],button,input:not([type=hidden]),select,textarea,summary,[role=link],[role=button],[role=checkbox],[role=radio],[role=tab],[role=menuitem],[role=option],[contenteditable]';
   var NAMED = 'a[href],button,input,select,textarea,summary,[role],[tabindex],[contenteditable],[onclick],h1,h2,h3,h4,h5,h6,img[alt]:not([alt=""]),iframe,video,audio';
   /** A block whose content is all inline and holds nothing worth its own line: one text line, not one per <b>. */
   function inlineOnly(el) {
@@ -259,6 +272,12 @@
       if (v.getComputedStyle(c).cursor === 'pointer') return false;
     }
     return true;
+  }
+  /** A link's address as a session can use it: the path on this site, the whole URL elsewhere; at most 120 characters. */
+  function shortHref(el) {
+    var h = el.href || el.getAttribute('href') || '';
+    try { var u = new URL(h, location.href); h = u.origin === location.origin ? u.pathname + u.search + u.hash : u.href; } catch (e) { /* as written */ }
+    return h.length > 120 ? h.slice(0, 119) + '…' : h;
   }
   function describe(el) {
     var r = role(el) || 'generic', n = name(el, r);
@@ -292,7 +311,9 @@
     while (over && over !== el && !el.contains(over)) { var h = over.getRootNode && over.getRootNode().host; if (h === el || (h && el.contains(h))) { over = el; break; } over = null; }
     if (hit && !over) return { error: describe(el) + ' (' + ref + ') is covered by ' + describe(hit), code: 'failed', hint: 'close it first (it may be a cookie banner or a dialog)' };
     var t = topBox(el), vw = window.top.innerWidth || innerWidth, vh = window.top.innerHeight || innerHeight;
-    return { ok: true, el: describe(el), fx: (t.x + Math.min(t.w / 2, t.w - 2)) / vw, fy: (t.y + t.h / 2) / vh, bx: t.x / vw, by: t.y / vh, bw: t.w / vw, bh: t.h / vh, disabled: !!el.disabled, editable: isEditable(el) };
+    var lk = el.tagName === 'A' ? el : role(el) ? null : el.querySelector('a[href]');
+    var blank = !!(lk && /^_blank$/i.test(lk.getAttribute('target') || '') && /^https?:/.test(lk.href));
+    return { ok: true, blank: blank, el: describe(el), fx: (t.x + Math.min(t.w / 2, t.w - 2)) / vw, fy: (t.y + t.h / 2) / vh, bx: t.x / vw, by: t.y / vh, bw: t.w / vw, bh: t.h / vh, disabled: !!el.disabled, editable: isEditable(el) };
   }
   function isEditable(el) { return el.isContentEditable || el.tagName === 'TEXTAREA' || (el.tagName === 'INPUT' && !/^(checkbox|radio|button|submit|reset|image|file|range|color)$/i.test(el.type)); }
 
@@ -394,7 +415,19 @@
     var f = find(d, ref); if (!f.el) return f;
     var el = f.el, what = describe(el) + ' (' + ref + ')';
     switch (action) {
-      case 'click': synthClick(el, args); return { ok: true, summary: (args.double ? 'double-clicked ' : args.right ? 'right-clicked ' : 'clicked ') + what };
+      case 'click': {
+        // A clickable box whose page only navigates from the link inside it: the link takes the click.
+        var link = role(el) ? null : el.querySelector('a[href]');
+        var on = link && !hidden(link) ? link : el;
+        // A link that opens a new window (a product grid's): the session's tab follows it instead, so it stays the
+        // session's (a new window would be a popup the app blocks).
+        if (on.tagName === 'A' && /^_blank$/i.test(on.getAttribute('target') || '') && /^https?:/.test(on.href) && !args.right) {
+          location.assign(on.href);
+          return { ok: true, summary: 'opened ' + what + ' here (its link opens a new window): ' + shortHref(on) };
+        }
+        synthClick(on, args);
+        return { ok: true, summary: (args.double ? 'double-clicked ' : args.right ? 'right-clicked ' : 'clicked ') + what + (on !== el ? ' (its link ' + q(shortHref(on)) + ')' : '') };
+      }
       case 'hover': { var b = el.getBoundingClientRect(); fire(el, 'pointerover', b.left + 2, b.top + 2); fire(el, 'mouseover', b.left + 2, b.top + 2); fire(el, 'pointermove', b.left + 3, b.top + 3); fire(el, 'mousemove', b.left + 3, b.top + 3); return { ok: true, summary: 'hovered ' + what }; }
       case 'focus': if (el.focus) el.focus(); if (args.clear) typeInto(el, '', true); return { ok: true, focused: el.ownerDocument.activeElement === el || el.contains(el.ownerDocument.activeElement) };
       case 'type':
