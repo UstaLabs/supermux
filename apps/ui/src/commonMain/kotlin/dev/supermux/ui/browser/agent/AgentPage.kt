@@ -35,7 +35,11 @@ interface AgentPage {
 
 /** A Browser tab's page ([dev.supermux.ui.browser.BrowserTabPage.state]) as an [AgentPage]. */
 class WebViewAgentPage(private val state: WebViewState) : AgentPage {
-    override val live: Boolean get() = state.phase == WebViewPhase.Live
+    /**
+     * An engine holds the page: Live, or Activating (leased, not painted yet). A tab a phone keeps for a session off
+     * screen is never painted (iOS paints only what is in a window) and still runs its page and the session's script.
+     */
+    override val live: Boolean get() = state.phase == WebViewPhase.Live || state.phase == WebViewPhase.Activating
     override val url: String? get() = state.url
     override val title: String? get() = state.title
     override val loading: Boolean get() = state.loading is LoadingState.Loading

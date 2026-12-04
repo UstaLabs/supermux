@@ -317,6 +317,9 @@ static int64_t web_create(WvOp *op)
     w->ucm = ucm;
     w->decisions = g_hash_table_new_full(g_direct_hash, g_direct_equal, NULL, g_object_unref);
     w->calls = g_cancellable_new();
+    /* #191: WebKit lets a named script world go once nothing holds it, and a session's script (refs and all) with it.
+     * A handler registered in it holds the world for the view's life, as the relay's does for its own. */
+    webkit_user_content_manager_register_script_message_handler(w->ucm, "smAgentKeep", "supermux-agent");
     w->frames = wv_frames_ref(wv_view_frames(wpe));
     g_object_set_data(G_OBJECT(web), "wv-web", w);
     wv_view_set_owner(wpe, w->id);
@@ -359,6 +362,7 @@ static void web_destroy(WvWeb *w)
     g_signal_handlers_disconnect_by_data(w->ucm, w);
     if (w->handler)
         webkit_user_content_manager_unregister_script_message_handler(w->ucm, w->handler, w->world);
+    webkit_user_content_manager_unregister_script_message_handler(w->ucm, "smAgentKeep", "supermux-agent");
     wv_client_disconnect(w->web, w->id);
     g_object_set_data(G_OBJECT(w->web), "wv-web", NULL);
     /* A script call still waiting holds the view: cancelled, it lets go (its answer goes to no one). */

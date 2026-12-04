@@ -118,7 +118,8 @@ fun AgentStrip(view: String, touch: Boolean) {
         if (now != null) Text("· $now", fontSize = 12.5.sp, color = c.dim, maxLines = 1, modifier = Modifier.weight(1f, fill = false)) // i18n-ok: a separator before localized text
         Spacer(Modifier.weight(1f))
         when (tab.phase) {
-            AgentPhase.Acting -> StripButton(localized(Str.browser_agent_take_over), KitGlyphs.Hand, touch, tag = "browser-agent-take-over") { BrowserAgents.tabs.takeOver(view) }
+            // A phone's strip is narrow: Take over is its hand alone there, so Stop keeps its word.
+            AgentPhase.Acting -> StripButton(if (touch) null else localized(Str.browser_agent_take_over), KitGlyphs.Hand, touch, tag = "browser-agent-take-over") { BrowserAgents.tabs.takeOver(view) }
             AgentPhase.Paused -> StripButton(localized(Str.browser_agent_hand_back), null, touch, fill = ACTING, tag = "browser-agent-hand-back") { BrowserAgents.tabs.handBack(view) }
             else -> {}
         }
@@ -137,7 +138,7 @@ private fun AgentDot(color: Color) {
 
 @Composable
 private fun StripButton(
-    label: String,
+    label: String?,
     icon: androidx.compose.ui.graphics.vector.ImageVector?,
     touch: Boolean,
     fill: Color? = null,
@@ -159,7 +160,7 @@ private fun StripButton(
     ) {
         val ink = if (fill != null) ON_AGENT else text ?: c.text
         if (icon != null) Icon(icon, null, tint = ink, modifier = Modifier.size(13.dp))
-        Text(label, fontSize = if (touch) 13.sp else 12.5.sp, color = ink, maxLines = 1)
+        if (label != null) Text(label, fontSize = if (touch) 13.sp else 12.5.sp, color = ink, maxLines = 1)
     }
 }
 

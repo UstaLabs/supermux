@@ -229,18 +229,37 @@ class BrowserAgent(
         val t = show(view, tab, p, ref, "type")
         if (t["editable"]?.jsonPrimitive?.booleanOrNull == false) throw Fail("${t.str("el")} ($ref) can't take text", "failed")
         val before = p.url
-        // Focus it the way a person would (a real click where the engine can), then type.
-        if (!realPointer(view, p, t, 0, 1)) agent(view, p, "A.act(${q(doc(view))},${q(ref)},'focus',{})")
-        if (a.bool("clear")) agent(view, p, "A.act(${q(doc(view))},${q(ref)},'focus',{clear:true})")
-        agent(view, p, "A.expect(${1500 + text.length * 20})")
-        if (!p.text(text)) agent(view, p, "A.act(${q(doc(view))},${q(ref)},'type',${obj("text" to text)})").orFail()
+        val clear = a.bool("clear")
+        var typed: String? = null
+        if (realPointer(view, p, t, 0, 1)) {
+            // Focused the way a person would; then real typing where the engine has it.
+            if (clear) agent(view, p, "A.act(${q(doc(view))},${q(ref)},'focus',{clear:true})")
+            agent(view, p, "A.expect(${1500 + text.length * 20})")
+            if (!p.text(text)) typed = typeByScript(view, p, ref, text, clear = false)
+        } else {
+            // One call focuses and types (#191, iPhone): a page that changes when its field takes focus (Google's
+            // search turns into its search page) must not get between a focus and the typing.
+            typed = typeByScript(view, p, ref, text, clear)
+        }
         if (a.bool("submit")) {
             agent(view, p, "A.expect(1500)")
             if (!p.key("Enter", 0)) agent(view, p, "A.act(null,null,'press',{key:'Enter'})").orFail()
             settle(p)
         }
         tab.highlight = null
-        return summary("typed ${quote(text)} into ${t.str("el")} ($ref)" + (if (a.bool("submit")) " and pressed Enter" else "") + changed(before, p))
+        return summary("typed ${quote(text)} into " + (typed ?: "${t.str("el")} ($ref)") + (if (a.bool("submit")) " and pressed Enter" else "") + changed(before, p))
+    }
+
+    /**
+     * Types [text] into [ref] by script; the element's description. When the page replaced its document as the field
+     * took focus, the ref is gone but the field has the focus: the text goes there.
+     */
+    private suspend fun typeByScript(view: String, p: AgentPage, ref: String, text: String, clear: Boolean): String? {
+        val args = buildJsonObject { put("text", text); if (clear) put("clear", true) }
+        val r = agent(view, p, "A.act(${q(doc(view))},${q(ref)},'type',$args)") as? JsonObject
+        if (r?.get("code")?.jsonPrimitive?.contentOrNull != "stale_ref") { r?.orFail() ?: throw Fail("the page answered nothing", "failed"); return null }
+        // The ref is gone but the field kept the focus: type there, and say which element that is.
+        return agent(view, p, "A.act(null,null,'typeActive',$args)").orFail().str("summary")?.substringAfterLast(" into ")
     }
 
     private suspend fun select(view: String, tab: AgentTab, p: AgentPage, a: JsonObject): JsonElement {

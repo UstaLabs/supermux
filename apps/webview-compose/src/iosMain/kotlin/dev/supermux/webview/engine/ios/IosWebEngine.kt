@@ -539,8 +539,15 @@ internal class IosWebEngine private constructor(
 
     override suspend fun evaluate(script: String): String? = if (released) null else evaluateIn(WKContentWorld.pageWorld, script)
 
-    /** #191: a content world of a session's own: the page can't see what its script defines. iOS has no real input. */
-    override suspend fun evaluateIsolated(script: String): String? = if (released) null else evaluateIn(WKContentWorld.worldWithName("supermux-agent"), script)
+    /**
+     * #191: a content world of a session's own (the page can't see what its script defines), HELD for the engine's
+     * life. WebKit discards a named world once nothing references it: made afresh per call, it was gone between calls
+     * whenever the last one was released, and the session's script lost its refs ("the page changed") at random.
+     */
+    private val agentWorld: WKContentWorld by lazy { WKContentWorld.worldWithName("supermux-agent") }
+
+    /** #191: runs a session's script in [agentWorld]. iOS has no real input. */
+    override suspend fun evaluateIsolated(script: String): String? = if (released) null else evaluateIn(agentWorld, script)
 
     override fun postMessage(json: String, targetOrigin: String) {
         if (!leaseCallAllowed()) return

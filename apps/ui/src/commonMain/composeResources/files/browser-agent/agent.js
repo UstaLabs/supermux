@@ -266,7 +266,7 @@
     return r + (n ? ' ' + q(squash(n, 60)) : '');
   }
   function find(d, ref) {
-    if (d !== doc) return { error: 'the page changed since you read it (read again)', code: 'stale_ref' };
+    if (d !== doc) return { error: 'the page changed since you read it (read again)', code: 'stale_ref', hint: 'now at ' + location.href };
     var el = elOf(ref);
     if (!el) return { error: 'no element ' + ref + ' on this page (read again)', code: 'stale_ref' };
     return { el: el };
@@ -379,6 +379,13 @@
   function act(d, ref, action, args) {
     args = args || {};
     if (action === 'press') { synthPress(String(args.key || '')); return { ok: true, summary: 'pressed ' + args.key }; }
+    // Typing into what has focus now: a page that swapped its document when the field took focus keeps the field.
+    if (action === 'typeActive') {
+      var ae = document.activeElement;
+      if (!ae || ae === document.body || !isEditable(ae)) return { error: 'nothing that takes text has focus', code: 'stale_ref', hint: 'read the page again' };
+      typeInto(ae, String(args.text || ''), !!args.clear);
+      return { ok: true, summary: 'typed ' + q(isSecret(ae) ? '••••' : squash(args.text, 60)) + ' into ' + describe(ae) };
+    }
     if (action === 'scroll' && !ref) {
       if (args.to === 'top') window.scrollTo(0, 0); else if (args.to === 'bottom') window.scrollTo(0, document.documentElement.scrollHeight);
       else window.scrollBy(0, +args.by || innerHeight * 0.8);
