@@ -99,6 +99,15 @@ run("act: type + Enter submits, select picks by label, click runs the page's han
   expect(await A("target", r.doc, low)).toMatchObject({ code: "stale_ref" })
 })
 
+run("typeActive types into the focused field, and says nothing has focus when nothing that takes text does", async () => {
+  await load()
+  expect(await A("act", null, null, "typeActive", { text: "x" })).toMatchObject({ code: "stale_ref" })
+  await page.focus("#q")
+  expect(await A("act", null, null, "typeActive", { text: "Galata" })).toMatchObject({ ok: true, summary: 'typed "Galata" into searchbox "Search Bazaar"' })
+  expect(await page.$eval("#q", (e: any) => e.value)).toBe("Galata")
+  expect(await A("act", "olddoc", "e1", "type", { text: "x" })).toMatchObject({ code: "stale_ref", hint: expect.stringContaining("now at ") })
+})
+
 run("check: text, gone, url globs; the api can't be replaced by the page", async () => {
   await load()
   expect(await A("check", { text: "4 results" })).toBe(true)

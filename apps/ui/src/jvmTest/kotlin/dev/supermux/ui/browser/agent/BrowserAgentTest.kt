@@ -26,7 +26,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 @OptIn(ExperimentalCoroutinesApi::class)
 class BrowserAgentTest {
     /** A page with an isolated world (or not), real input (or not), that records what was asked of it. */
-    private class FakePage(val isolated: Boolean = true, val realInput: Boolean = true) : AgentPage {
+    private class FakePage(val isolated: Boolean = true, val realInput: Boolean = true, val realText: Boolean = realInput) : AgentPage {
         override var live = true
         override var url: String? = "https://bazaar.example/"
         override var title: String? = "Bazaar"
@@ -37,6 +37,10 @@ class BrowserAgentTest {
         val pointers = mutableListOf<String>()
         val texts = mutableListOf<String>()
         var onAct: (String) -> Unit = {}
+        val acts = mutableListOf<String>()
+        /** The page swaps its document when it is clicked (Google's search box on a phone): refs from before go stale. */
+        var swapsOnPointer = false
+        var swapped = false
 
         private fun answer(js: String): String? {
             if (js == "1") return if (isolated) "1" else null
@@ -48,9 +52,11 @@ class BrowserAgentTest {
                 expr.startsWith("A.touched()") -> touched.also { touched = false }.toString()
                 expr.startsWith("A.expect(") -> "true"
                 expr.startsWith("A.read(") -> """{"doc":"d1","url":"$url","title":"$title","text":"- button \"Add to cart\" [e12]","count":1}"""
+                swapped && expr.startsWith("A.act(\"d1\"") -> """{"error":"the page changed since you read it (read again)","code":"stale_ref"}"""
+                expr.startsWith("A.act(null,null,'typeActive'") -> { acts += expr; """{"ok":true,"summary":"typed \"x\" into searchbox \"Search\""}""" }
                 expr.startsWith("A.target(\"d1\"") -> """{"ok":true,"el":"button \"Add to cart\"","fx":0.5,"fy":0.4,"bx":0.4,"by":0.35,"bw":0.2,"bh":0.1,"editable":true}"""
                 expr.startsWith("A.target(") || expr.startsWith("A.act(\"old\"") -> """{"error":"the page changed since you read it (read again)","code":"stale_ref"}"""
-                expr.startsWith("A.act(") -> { onAct(expr); """{"ok":true,"summary":"selected \"Yes\" in combobox \"Gift wrap\" (e9)"}""" }
+                expr.startsWith("A.act(") -> { acts += expr; onAct(expr); """{"ok":true,"summary":"selected \"Yes\" in combobox \"Gift wrap\" (e9)"}""" }
                 expr.startsWith("A.check(") -> "true"
                 else -> "null"
             }
@@ -58,8 +64,8 @@ class BrowserAgentTest {
 
         override suspend fun evaluateIsolated(script: String): String? = if (isolated) answer(script) else null
         override suspend fun evaluatePage(script: String): String? = if (isolated) error("the page world must not be used") else answer(script)
-        override suspend fun pointer(fx: Float, fy: Float, button: Int, clicks: Int): Boolean = realInput.also { if (it) pointers += "$fx,$fy,$button,$clicks" }
-        override suspend fun text(text: String): Boolean = realInput.also { if (it) texts += text }
+        override suspend fun pointer(fx: Float, fy: Float, button: Int, clicks: Int): Boolean = realInput.also { if (it) { pointers += "$fx,$fy,$button,$clicks"; if (swapsOnPointer) swapped = true } }
+        override suspend fun text(text: String): Boolean = realText.also { if (it) texts += text }
         override suspend fun key(key: String, modifiers: Int): Boolean = realInput
         override suspend fun screenshot(): ImageBitmap? = ImageBitmap(100, 50)
         override fun load(url: String) { this.url = url }
@@ -205,6 +211,30 @@ class BrowserAgentTest {
         assertEquals(listOf("1000 piece puzzle"), page.texts)
         assertEquals(1, page.pointers.size, "focused with a real click first")
         assertEquals("typed \"1000 piece puzzle\" into button \"Add to cart\" (e12) and pressed Enter", r.value!!.jsonObject["summary"]!!.jsonPrimitive.content)
+    }
+
+    @Test
+    fun withoutRealInputFocusAndTypingAreOneCall_soAPageThatChangesOnFocusCantGetBetween() = runTest {
+        // #191, iPhone: Google's search box changed the page when it took focus, and the separate typing call that
+        // followed found its ref stale. Now there is no separate focus call.
+        val page = FakePage(realInput = false)
+        val a = agent(page)
+        a.run(cmd("read"))
+        val r = a.run(cmd("type", "ref" to "e12", "text" to "Galata"))
+        assertTrue(r.ok, r.error)
+        assertEquals(1, page.acts.size, "${page.acts}")
+        assertTrue(page.acts[0].startsWith("A.act(\"d1\",\"e12\",'type',{\"text\":\"Galata\"}"), page.acts[0])
+    }
+
+    @Test
+    fun aDocumentSwappedByTheFocusingClickStillGetsTheTextInTheFocusedField() = runTest {
+        val page = FakePage(realInput = true, realText = false).apply { swapsOnPointer = true }
+        val a = agent(page)
+        a.run(cmd("read"))
+        val r = a.run(cmd("type", "ref" to "e12", "text" to "x"))
+        assertTrue(r.ok, r.error)
+        assertTrue(page.acts.last().startsWith("A.act(null,null,'typeActive'"), "${page.acts}")
+        assertEquals("typed \"x\" into searchbox \"Search\"", r.value!!.jsonObject["summary"]!!.jsonPrimitive.content)
     }
 
     @Test
