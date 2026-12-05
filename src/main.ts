@@ -249,6 +249,7 @@ import { normalizeToolName } from "./core/agents/tool-normalize"
 import { gcOrphanAgentHomes, reclaimCursorHomes } from "./core/agents/shared-runtime"
 import { CuratorScheduler } from "./core/curator/scheduler"
 import { runCurator, type CuratorDeps } from "./core/curator/run"
+import { removeCuratorCopy, unmergedReason, type CuratorCopy } from "./core/curator/cleanup"
 import { curatorPromptPath } from "./core/runtime-assets"
 import { SettingsStore } from "./core/settings/store"
 import { KeepAwake, batteryProbe, loginSessionProbe, spawnInhibitor } from "./core/power/keep-awake"
@@ -5614,11 +5615,12 @@ const modelRefreshInterval = IS_TEST_BROKER ? undefined : setInterval(() => {
       sendInbound: async (sid, content, cid) => {
         // Through the ONE funnel (adapter for codex/cursor/…, shim socket for
         // claude). Deliberately NO message_id in meta: run.ts re-sends on a
-        // quiet agent and the funnel's dedupe would swallow that retry. A
-        // not-ready result is logged, not thrown — the deliverUntilActive
+        // refused delivery and the funnel's dedupe would swallow that retry. A
+        // not-ready result is logged and returned as false — the deliverUntilActive
         // retry/backstop in core/curator/run.ts owns recovery.
         const r = await sessionManager.deliver(sid, content, { chat_id: cid })
         if (!r.ok) log.warn("curator_deliver_not_ready", { sid, reason: r.reason })
+        return r.ok
       },
       isIdle: (sid) => (agentStateStore.get(sid)?.phase ?? "idle") === "idle",
       getActive: (cid) => registry.getActive(cid),
@@ -5626,14 +5628,16 @@ const modelRefreshInterval = IS_TEST_BROKER ? undefined : setInterval(() => {
         const s = registry.get(name) ?? registry.resolveName(name)
         if (s) registry.setActive(cid, s.id)
       },
-      archive: (name) => {
-        void (async () => {
-          const killed = registry.get(name) ?? registry.resolveName(name)
-          if (!killed) return
-          await killSession(killed.id)
-          unregisterSession(killed.id)
-          webChannel?.broadcastToAll({ type: "session_removed", id: killed.id })
-        })().catch((err) => log.warn("curator_archive_failed", { err: String(err) }))
+      // #193: by session ID — the curator renames itself on its first turn, so the old
+      // archive-by-name found nothing and every night's session (and copy) was left behind.
+      unmerged: async (sid) => {
+        const copy = curatorCopyOf(sid)
+        return copy ? unmergedReason(copy) : undefined
+      },
+      cleanup: async (sid) => {
+        const copy = curatorCopyOf(sid) // read before the session is archived
+        if (registry.get(sid)) await sessionManager.killAndArchive(sid)
+        if (copy) await removeCuratorCopy(copy)
       },
       postNotice: async (_cid, text) => {
         await firePushToAll({
@@ -5645,6 +5649,11 @@ const modelRefreshInterval = IS_TEST_BROKER ? undefined : setInterval(() => {
         })
       },
       reindex: () => { searchStore.rebuildKnowledge() },
+  }
+  function curatorCopyOf(sid: string): CuratorCopy | undefined {
+    const s = registry.get(sid)
+    if (!s?.repo_root || !s.session_branch || !s.base_branch) return undefined
+    return { repoRoot: s.repo_root, worktreeDir: s.workdir, sessionBranch: s.session_branch, baseBranch: s.base_branch }
   }
   curatorScheduler = new CuratorScheduler(() => runCurator(curatorDeps))
   curatorScheduler.reconfigure(settings.getCurator())
