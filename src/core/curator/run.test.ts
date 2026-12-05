@@ -36,6 +36,7 @@ function makeDeps(over: Partial<CuratorDeps> = {}): { deps: CuratorDeps; calls: 
     sendInbound: async (sid, _content, chatId) => {
       calls.push(`inbound:${sid}:${chatId}`)
       activePolls = 4 // the agent picks up the task
+      return true
     },
     isIdle: () => {
       if (activePolls > 0) {
@@ -46,9 +47,15 @@ function makeDeps(over: Partial<CuratorDeps> = {}): { deps: CuratorDeps; calls: 
     },
     getActive: () => "dockie",
     setActive: (chatId, name) => calls.push(`setActive:${chatId}:${name}`),
-    archive: (name) => calls.push(`archive:${name}`),
+    unmerged: async (sid) => {
+      calls.push(`unmerged:${sid}`)
+      return undefined
+    },
+    cleanup: async (sid) => {
+      calls.push(`cleanup:${sid}`)
+    },
     postNotice: async (_chatId, text) => {
-      calls.push(`notice:${text.slice(0, 20)}`)
+      calls.push(`notice:${text}`)
     },
     sleep: async () => {},
     ...over,
@@ -56,7 +63,7 @@ function makeDeps(over: Partial<CuratorDeps> = {}): { deps: CuratorDeps; calls: 
   return { deps, calls }
 }
 
-test("happy path: spawn → route → deliver(once) → archive → restore active", async () => {
+test("happy path: spawn → route → deliver(once) → merged? → clean up by id → restore active", async () => {
   const { deps, calls } = makeDeps()
   await runCurator(deps)
   expect(calls).toEqual([
@@ -64,7 +71,8 @@ test("happy path: spawn → route → deliver(once) → archive → restore acti
     "ready:nightly-curator",
     "setActive:web:test:nightly-curator", // route replies to the chat
     "inbound:sid-1:web:test",
-    "archive:nightly-curator",
+    "unmerged:sid-1",
+    "cleanup:sid-1", // #193: by session id, so a curator that renamed itself is still ended
     "setActive:web:test:dockie", // restore previous active session
   ])
 })
@@ -75,7 +83,9 @@ test("delivery is retried until the agent goes active", async () => {
   const { deps, calls } = makeDeps({
     sendInbound: async () => {
       sends++
-      if (sends >= 3) activePolls = 4 // first two sends are lost; third lands
+      if (sends < 3) return false // first two sends are refused; third lands
+      activePolls = 4
+      return true
     },
     isIdle: () => {
       if (activePolls > 0) {
@@ -87,17 +97,77 @@ test("delivery is retried until the agent goes active", async () => {
   })
   await runCurator(deps)
   expect(sends).toBe(3)
-  expect(calls).toContain("archive:nightly-curator")
+  expect(calls).toContain("cleanup:sid-1")
 })
 
-test("never goes active → error notice, still archives + restores", async () => {
+// #193 regression: a claude session's delivery resolves only when the turn it started has ENDED.
+// The old code awaited it, then polled, saw an idle agent, resent the prompt four times and
+// reported "did not start" on a run that had worked — every night since at least 2026-12-01.
+test("a delivery that resolves only at the end of its turn: one send, success, cleaned up", async () => {
+  let sends = 0
+  let working = false
+  let endTurn!: () => void
+  const { deps, calls } = makeDeps({
+    sendInbound: async () => {
+      sends++
+      working = true
+      await new Promise<void>((r) => (endTurn = r)) // resolves when the turn ends
+      return true
+    },
+    isIdle: () => {
+      if (!working) return true
+      if (sends > 0 && endTurn) {
+        // the turn runs for one poll, then ends
+        working = false
+        endTurn()
+      }
+      return false
+    },
+  })
+  await runCurator(deps)
+  expect(sends).toBe(1)
+  expect(calls.some((c) => c.startsWith("notice:"))).toBe(false)
+  expect(calls).toContain("cleanup:sid-1")
+})
+
+test("never accepted → error notice, session and worktree KEPT, active restored", async () => {
   const { deps, calls } = makeDeps({
     isIdle: () => true, // never picks up
-    sendInbound: async () => {},
+    sendInbound: async () => false,
   })
-  await runCurator({ ...deps, sleep: async () => {} })
-  expect(calls.some((c) => c.startsWith("notice:"))).toBe(true)
-  expect(calls).toContain("archive:nightly-curator")
+  await runCurator(deps)
+  const notice = calls.find((c) => c.startsWith("notice:"))
+  expect(notice).toContain("did not start")
+  expect(notice).toContain("kept")
+  expect(calls.some((c) => c.startsWith("cleanup:"))).toBe(false)
+  expect(calls).toContain("setActive:web:test:dockie")
+})
+
+test("accepted but never seen working → times out, KEPT (never cleaned up mid-run)", async () => {
+  const { deps, calls } = makeDeps({ isIdle: () => true, sendInbound: async () => true })
+  await runCurator(deps)
+  expect(calls.find((c) => c.startsWith("notice:"))).toContain("did not finish")
+  expect(calls.some((c) => c.startsWith("cleanup:"))).toBe(false)
+})
+
+test("work not merged into main → notice names why, session and worktree KEPT", async () => {
+  const { deps, calls } = makeDeps({ unmerged: async () => "2 commit(s) in /wt are not in main" })
+  await runCurator(deps)
+  const notice = calls.find((c) => c.startsWith("notice:"))
+  expect(notice).toContain("2 commit(s) in /wt are not in main")
+  expect(notice).toContain("kept")
+  expect(calls.some((c) => c.startsWith("cleanup:"))).toBe(false)
+  expect(calls).toContain("setActive:web:test:dockie")
+})
+
+test("a failing cleanup is reported, not thrown", async () => {
+  const { deps, calls } = makeDeps({
+    cleanup: async () => {
+      throw new Error("worktree busy")
+    },
+  })
+  await runCurator(deps)
+  expect(calls.find((c) => c.startsWith("notice:"))).toContain("worktree busy")
   expect(calls).toContain("setActive:web:test:dockie")
 })
 
@@ -149,6 +219,7 @@ test("codex-kind curator: prompt lands via the adapter funnel, readiness is adap
     sendInbound: async (sid, content, cid) => {
       const r = await manager.deliver(sid, content, { chat_id: cid })
       if (r.ok) activePolls = 4 // the agent picks up the task
+      return r.ok
     },
     isIdle: () => {
       if (activePolls > 0) {
@@ -159,7 +230,8 @@ test("codex-kind curator: prompt lands via the adapter funnel, readiness is adap
     },
     getActive: () => undefined,
     setActive: () => {},
-    archive: () => {},
+    unmerged: async () => undefined,
+    cleanup: async () => {},
     postNotice: async () => {},
     sleep: async () => {},
   }

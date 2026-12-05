@@ -11,9 +11,10 @@ function deps(over: Partial<CuratorDeps>): CuratorDeps {
     chatId: "web", repoPath: "/tmp", promptPath,
     spawn: async () => ({ name: "nightly-curator" }),
     waitReady: async () => "sid-1",
-    sendInbound: async () => {},
+    sendInbound: async () => true,
     isIdle: (() => { let n = 0; return () => ++n > 2 })(), // active then idle
-    getActive: () => undefined, setActive: () => {}, archive: () => {},
+    getActive: () => undefined, setActive: () => {},
+    unmerged: async () => undefined, cleanup: async () => {},
     postNotice: async () => {},
     sleep: async () => {},
     reindex: () => {}, ...over,
