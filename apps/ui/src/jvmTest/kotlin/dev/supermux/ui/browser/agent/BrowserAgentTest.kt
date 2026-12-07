@@ -38,6 +38,7 @@ class BrowserAgentTest {
         val texts = mutableListOf<String>()
         var onAct: (String) -> Unit = {}
         val acts = mutableListOf<String>()
+        val staged = mutableListOf<String>()
         /** The page swaps its document when it is clicked (Google's search box on a phone): refs from before go stale. */
         var swapsOnPointer = false
         var swapped = false
@@ -53,6 +54,7 @@ class BrowserAgentTest {
             return when {
                 expr.startsWith("A.touched()") -> touched.also { touched = false }.toString()
                 expr.startsWith("A.expect(") -> "true"
+                expr.startsWith("A.stage(") -> { staged += expr; "true" }
                 expr.startsWith("A.read(") -> """{"doc":"d1","url":"$url","title":"$title","text":"- button \"Add to cart\" [e12]","count":1}"""
                 swapped && expr.startsWith("A.act(\"d1\"") -> """{"error":"the page changed since you read it (read again)","code":"stale_ref"}"""
                 expr.startsWith("A.act(null,null,'typeActive'") -> { acts += expr; """{"ok":true,"summary":"typed \"x\" into searchbox \"Search\""}""" }
@@ -83,12 +85,13 @@ class BrowserAgentTest {
         session,
     )
 
-    private fun agent(page: FakePage, tabs: AgentTabs = AgentTabs()) = BrowserAgent(
+    private fun agent(page: FakePage, tabs: AgentTabs = AgentTabs(), files: Map<String, ByteArray> = emptyMap()) = BrowserAgent(
         page = { if (it == "view-1") page else null },
         openPage = { _, _, _ -> page },
         script = { "(function (NAME) {})('__smAgent');" },
         tabs = tabs,
         png = { byteArrayOf(1, 2, 3) },
+        fetchFile = { files[it] },
         timing = AgentTiming(highlightMs = 350, settleMs = 0, pollMs = 10),
     )
 
@@ -250,6 +253,26 @@ class BrowserAgentTest {
         assertTrue(page.pointers.isEmpty(), "no real tap: ${page.pointers}")
         assertTrue(page.acts.any { it.startsWith("A.act(\"d1\",\"e12\",'click'") }, "${page.acts}")
         assertTrue(r.value!!.jsonObject["summary"]!!.jsonPrimitive.content.contains("opens a new window"))
+    }
+
+    @Test
+    fun uploadFetchesEachFileFromTheBroker_handsItToThePageInChunks_thenSetsTheInput() = runTest {
+        val page = FakePage()
+        val big = ByteArray(300_000) { (it % 251).toByte() } // more than one chunk of base64
+        val a = agent(page, files = mapOf("f1" to "png-one".encodeToByteArray(), "f2" to big))
+        a.run(cmd("read"))
+        val files = kotlinx.serialization.json.buildJsonArray {
+            add(kotlinx.serialization.json.buildJsonObject { put("id", JsonPrimitive("f1")); put("name", JsonPrimitive("a.png")); put("mime", JsonPrimitive("image/png")) })
+            add(kotlinx.serialization.json.buildJsonObject { put("id", JsonPrimitive("f2")); put("name", JsonPrimitive("b.png")); put("mime", JsonPrimitive("image/png")) })
+        }
+        val r = a.run(ServerFrame.BrowserCmd("c-up", "view-1", "upload", JsonObject(mapOf("ref" to JsonPrimitive("e12"), "files" to files)), session))
+        assertTrue(r.ok, r.error)
+        assertTrue(page.staged.first().startsWith("A.stage(-1,"), "staging starts clean: ${page.staged.first()}")
+        assertTrue(page.staged.count { it.startsWith("A.stage(1,") } >= 2, "the big file goes in chunks")
+        assertTrue(page.acts.last().startsWith("A.act(\"d1\",\"e12\",'upload',{\"files\":[{\"name\":\"a.png\""), page.acts.last())
+        // a file the broker can't hand over fails before anything is set
+        val missing = a.run(ServerFrame.BrowserCmd("c-up2", "view-1", "upload", JsonObject(mapOf("ref" to JsonPrimitive("e12"), "files" to kotlinx.serialization.json.buildJsonArray { add(kotlinx.serialization.json.buildJsonObject { put("id", JsonPrimitive("nope")); put("name", JsonPrimitive("x.png")) }) })), session))
+        assertEquals("failed", missing.code)
     }
 
     @Test

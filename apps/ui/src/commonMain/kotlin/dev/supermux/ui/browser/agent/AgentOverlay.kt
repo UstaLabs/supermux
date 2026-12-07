@@ -78,6 +78,7 @@ private fun nowText(now: AgentNow?): String? = now?.let {
         "scroll" -> localized(Str.browser_agent_now_scroll)
         "wait" -> localized(Str.browser_agent_now_wait, it.target)
         "screenshot" -> localized(Str.browser_agent_now_screenshot)
+        "upload" -> localized(Str.browser_agent_now_upload, it.target)
         else -> null
     }
 }

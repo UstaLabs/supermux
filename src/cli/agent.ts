@@ -80,7 +80,7 @@ const REF: Array<[string, string, string, string?]> = [
   ["browser", "select", "browser select REF VALUE...                     pick options in a select or listbox, by label or value"],
   ["browser", "press", "browser press KEY                               Enter, Escape, Tab, ArrowDown, Mod+A (Mod = ⌘ on Apple, Ctrl elsewhere)"],
   ["browser", "scroll", "browser scroll [REF] [--by PX | --to top|bottom] · hover REF"],
-  ["browser", "upload", "browser upload REF FILE...                      answer the page's file picker with these files"],
+  ["browser", "upload", "browser upload REF FILE...                      put files of this machine into the page's file input (REF: the input, or the button/label that opens it); up to 20 files, 25 MB each, 50 MB in all", "supermux browser upload e7 shots/1.png shots/2.png"],
   ["browser", "screenshot", "browser screenshot [--ref REF] [--full] [-o FILE]   a PNG of the viewport, one element or the whole page; prints its path"],
   ["browser", "wait", "browser wait [--text T | --gone T | --url GLOB | --idle | --handback] [--timeout S]   block until it holds"],
   ["browser", "dialog", "browser dialog accept|dismiss [TEXT]            answer an alert/confirm/prompt an action opened"],

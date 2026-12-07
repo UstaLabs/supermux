@@ -182,4 +182,5 @@
     <string name="chatline_browser_released">Gave the tab back</string>
     <string name="chatline_browser_closed">Closed the tab</string>
     <string name="chatline_browser_working">Working in the page</string>
+    <string name="chatline_browser_uploaded">Uploaded %1$s</string>
 </resources>

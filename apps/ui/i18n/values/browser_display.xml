@@ -224,4 +224,5 @@
     <string name="browser_agent_yes">Yes</string>
     <string name="browser_agent_no">No</string>
     <string name="browser_agent_open_tab">Open tab</string>
+    <string name="browser_agent_now_upload">Uploading %1$s</string>
 </resources>

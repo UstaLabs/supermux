@@ -80,6 +80,7 @@ object BrowserAgents {
             script = ::script,
             tabs = tabs,
             png = ::pagePng,
+            fetchFile = { id -> store.fileBytes(id) },
             apple = apple,
         )
         val locks = mutableMapOf<String, Mutex>()

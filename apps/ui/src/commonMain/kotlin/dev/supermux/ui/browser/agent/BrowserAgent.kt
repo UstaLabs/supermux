@@ -45,6 +45,8 @@ class BrowserAgent(
     private val script: suspend () -> String,
     val tabs: AgentTabs,
     private val png: (ImageBitmap) -> ByteArray?,
+    /** #191 upload: a file the broker staged for this device (GET /files/<id>); null when it can't be had. */
+    private val fetchFile: suspend (String) -> ByteArray? = { null },
     /** macOS and iOS: Mod is ⌘ there, Ctrl elsewhere. */
     private val apple: Boolean = false,
     private val timing: AgentTiming = AgentTiming(),
@@ -98,7 +100,8 @@ class BrowserAgent(
             "wait" -> waitFor(view, tab, p, a)
             "screenshot" -> screenshot(view, tab, p, a)
             "ask" -> ask(view, tab, a)
-            "upload", "dialog" -> throw Fail("${cmd.verb} isn't available on this device yet", "failed")
+            "upload" -> upload(view, tab, p, a)
+            "dialog" -> throw Fail("dialog isn't available on this device yet", "failed")
             else -> throw Fail("unknown command ${cmd.verb}", "usage")
         }
     }
@@ -265,6 +268,31 @@ class BrowserAgent(
         return agent(view, p, "A.act(null,null,'typeActive',$args)").orFail().str("summary")?.substringAfterLast(" into ")
     }
 
+    /**
+     * The broker's files into the page's file input, as the person's picks would go: fetched from the broker, handed to
+     * the page script in chunks, set on the input that goes with [ref] (itself, or the one its button opens), then input
+     * and change fire. No native file chooser: the same on every engine, iOS included.
+     */
+    @OptIn(ExperimentalEncodingApi::class)
+    private suspend fun upload(view: String, tab: AgentTab, p: AgentPage, a: JsonObject): JsonElement {
+        val ref = a.str("ref") ?: throw Fail("which ref?", "usage")
+        val files = (a["files"] as? JsonArray)?.mapNotNull { it as? JsonObject }.orEmpty()
+        if (files.isEmpty()) throw Fail("which files?", "usage")
+        // The control is shown where it can be; a hidden file input (the usual kind) has nothing to show.
+        runCatching { show(view, tab, p, ref, "upload") }.onFailure { if (it !is Fail || it.code != "failed") throw it }
+        tab.now = AgentNow("upload", files.joinToString(", ") { it.str("name") ?: "" })
+        agent(view, p, "A.stage(-1,'',true)")
+        files.forEachIndexed { i, f ->
+            val id = f.str("id") ?: throw Fail("a file has no id", "failed")
+            val bytes = fetchFile(id) ?: throw Fail("couldn't get ${f.str("name") ?: id} from the broker", "failed")
+            Base64.encode(bytes).chunked(UPLOAD_CHUNK).forEach { chunk -> agent(view, p, "A.stage($i,${q(chunk)},false)") }
+        }
+        val meta = JsonArray(files.map { f -> buildJsonObject { put("name", f.str("name") ?: "file"); put("mime", f.str("mime") ?: "") } })
+        val r = agent(view, p, "A.act(${q(doc(view))},${q(ref)},'upload',${buildJsonObject { put("files", meta) }})").orFail()
+        tab.highlight = null
+        return summary(r.str("summary") ?: "uploaded")
+    }
+
     private suspend fun select(view: String, tab: AgentTab, p: AgentPage, a: JsonObject): JsonElement {
         val ref = a.str("ref") ?: throw Fail("which ref?", "usage")
         val values = (a["values"] as? JsonArray)?.mapNotNull { it.jsonPrimitive.contentOrNull }.orEmpty()
@@ -403,6 +431,8 @@ class BrowserAgent(
 
     companion object {
         private val json = Json { ignoreUnknownKeys = true }
+        /** Base64 characters per call into the page (~190 KB of file): small enough for every engine's evaluate. */
+        private const val UPLOAD_CHUNK = 256 * 1024
 
         private fun parse(s: String?): JsonElement? = if (s == null) null else runCatching { json.parseToJsonElement(s) }.getOrNull().let { if (it is JsonNull) null else it }
         private fun JsonObject.str(k: String): String? = (this[k] as? JsonPrimitive)?.takeIf { it.isString }?.content

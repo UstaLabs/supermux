@@ -23,8 +23,15 @@ export interface BrowserRelayDeps {
   /** Sends one frame to every open socket of this device; false when it has none. */
   sendToDevice(deviceName: string, frame: object): boolean
   sessionName(sessionId: string): string | undefined
+  /** #191 upload: stores a file of the broker's host for a device to fetch (GET /files/<id>); collected unused. */
+  stageFile?(session: string, path: string): Promise<StagedFile>
   now?(): number
 }
+
+export type StagedFile = { id: string; name: string; mime: string; size: number }
+
+/** What `browser upload` takes: per file, in all, and how many. */
+export const UPLOAD_LIMITS = { fileBytes: 25 * 1024 * 1024, totalBytes: 50 * 1024 * 1024, files: 20 }
 
 import { verbTimeoutMs } from "../../shared/browser-ops"
 export { BROWSER_VERBS, BROWSER_OPS } from "../../shared/browser-ops"
@@ -218,7 +225,32 @@ export class BrowserRelay {
     if (!d.device) return d.error!
     this.bound.set(view.id, d.device)
     const { tab: _t, device: _d, ...rest } = args
+    if (verb === "upload") {
+      const staged = await this.stage(session, rest.paths)
+      if (!Array.isArray(staged)) return staged
+      const { paths: _p, ...more } = rest
+      return await this.send(session, d.device, view.id, verb, { ...more, files: staged })
+    }
     return await this.send(session, d.device, view.id, verb, rest)
+  }
+
+  /** The files of `browser upload`, checked and stored for the device; or why not. */
+  private async stage(session: string, paths: unknown): Promise<StagedFile[] | BrowserOpResult> {
+    const list = Array.isArray(paths) ? paths.filter((p): p is string => typeof p === "string" && p.length > 0) : []
+    if (!list.length) return { ok: false, error: "which files? (browser upload REF FILE...)", code: "usage" }
+    if (list.length > UPLOAD_LIMITS.files) return { ok: false, error: `at most ${UPLOAD_LIMITS.files} files at once`, code: "usage" }
+    if (!this.deps.stageFile) return { ok: false, error: "this broker can't hand files to a device", code: "failed" }
+    const out: StagedFile[] = []
+    let total = 0
+    for (const path of list) {
+      const f = Bun.file(path)
+      if (!(await f.exists())) return { ok: false, error: `no file ${path}`, code: "not_found" }
+      if (f.size > UPLOAD_LIMITS.fileBytes) return { ok: false, error: `${path} is ${mb(f.size)}; a file can be at most ${mb(UPLOAD_LIMITS.fileBytes)}`, code: "usage" }
+      total += f.size
+      if (total > UPLOAD_LIMITS.totalBytes) return { ok: false, error: `the files add up to more than ${mb(UPLOAD_LIMITS.totalBytes)}`, code: "usage" }
+      out.push(await this.deps.stageFile(session, path))
+    }
+    return out
   }
 
   private send(session: string, device: string, view: string, verb: string, args: Record<string, unknown>): Promise<BrowserOpResult> {
@@ -233,6 +265,7 @@ export class BrowserRelay {
   }
 }
 
+function mb(n: number): string { return `${Math.round(n / 1024 / 102.4) / 10} MB` }
 function isObj(v: unknown): v is Record<string, unknown> { return !!v && typeof v === "object" && !Array.isArray(v) }
 function hostOf(url: string): string { try { return new URL(url).host } catch { return url } }
 /** "bazaar.example" → "https://bazaar.example"; anything with a scheme is left for the state check. */

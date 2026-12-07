@@ -11,6 +11,8 @@ export function verbTimeoutMs(verb: string, args: Record<string, unknown>): numb
   const t = typeof args.timeout === "number" && args.timeout > 0 ? Math.min(args.timeout, 3600) * 1000 : undefined
   if (verb === "ask") return t ?? 10 * 60_000
   if (verb === "wait") return t ?? 30_000
+  // The device fetches the files, then hands them to the page.
+  if (verb === "upload") return 120_000
   if (verb === "open" || verb === "navigate" || verb === "back" || verb === "forward" || verb === "reload") return 60_000
   return 30_000
 }

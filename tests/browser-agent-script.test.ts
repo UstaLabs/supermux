@@ -22,6 +22,7 @@ const PAGE = `<!doctype html><html><head><title>Bazaar</title><style>.card{curso
 <form onsubmit="event.preventDefault();document.title='sent:'+this.q2.value"><input name="q2" aria-label="Coupon"><button>Apply</button></form>
 <input type="password" id="pw" value="secret"><label><input type="checkbox" checked> Keep me signed in</label>
 <button hidden>Hidden</button><div style="display:none"><button>Nope</button></div>
+<div role="dialog" aria-label="New product"><button id="pick" onclick="document.getElementById('imgs').click()">Upload images</button><input type="file" id="imgs" multiple accept="image/*" style="display:none"><input type="file" id="one" aria-label="Logo"></div>
 <button id="low" style="margin-top:2000px">Far down</button></main>
 <div id="cover" hidden></div></body></html>`
 
@@ -139,6 +140,45 @@ run("a product card with its link inside: the link is read with its href, and a 
   const nav = page.waitForRequest((q: any) => q.url().startsWith("https://shop.example/p/blank-9"), { timeout: 5000 }).catch(() => null)
   expect(await A("act", r.doc, blankRef, "click", {})).toMatchObject({ ok: true, summary: expect.stringContaining("opens a new window") })
   expect(await nav).not.toBeNull()
+})
+
+run("upload: a button's hidden file input gets the files, the page reads their bytes; one-file inputs refuse two", async () => {
+  await load()
+  await page.evaluate(() => {
+    (window as any).got = []
+    document.getElementById("imgs")!.addEventListener("change", async (e: any) => {
+      for (const f of e.target.files) (window as any).got.push(f.name + ":" + f.type + ":" + (await f.text()))
+    })
+  })
+  const r = await A("read", {})
+  const pick = refOf(r.text, /button "Upload images" \[(e\d+)\]/)
+  const b64 = (t: string) => Buffer.from(t).toString("base64")
+  await A("stage", -1, "", true)
+  await A("stage", 0, b64("first"), false)
+  const two = b64("second")
+  await A("stage", 1, two.slice(0, 3), false)
+  await A("stage", 1, two.slice(3), false) // one base64 string, sent in two chunks
+  const files = [{ name: "a.png", mime: "image/png" }, { name: "b.png", mime: "image/png" }]
+  expect(await A("act", r.doc, pick, "upload", { files })).toMatchObject({ ok: true, count: 2 })
+  await page.waitForFunction(() => (window as any).got.length === 2)
+  expect(await page.evaluate(() => (window as any).got)).toEqual(["a.png:image/png:first", "b.png:image/png:second"])
+  // the one-file input (the nearest to its own label) refuses two
+  const logo = await page.evaluate(() => { const b = document.createElement("label"); b.textContent = "Logo"; b.htmlFor = "one"; document.getElementById("one")!.before(b); return true })
+  void logo
+  const r2 = await A("read", {})
+  const oneRef = refOf(r2.text, /button "Logo" \[(e\d+)\]/)
+  {
+    await A("stage", -1, "", true); await A("stage", 0, "eA==", false); await A("stage", 1, "eQ==", false)
+    expect(await A("act", r2.doc, oneRef, "upload", { files: [{ name: "x", mime: "" }, { name: "y", mime: "" }] })).toMatchObject({ code: "usage" })
+  }
+})
+
+run("upload: no file input that goes with the ref is an error that says so", async () => {
+  await load()
+  const r = await A("read", {})
+  const apply = refOf(r.text, /button "Apply" \[(e\d+)\]/)
+  await A("stage", -1, "", true); await A("stage", 0, "eA==", false)
+  expect(await A("act", r.doc, apply, "upload", { files: [{ name: "x.txt", mime: "text/plain" }] })).toMatchObject({ code: "failed", error: expect.stringContaining("no file input") })
 })
 
 run("check: text, gone, url globs; the api can't be replaced by the page", async () => {
