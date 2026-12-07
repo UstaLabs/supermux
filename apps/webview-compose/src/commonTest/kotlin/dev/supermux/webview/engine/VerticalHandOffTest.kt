@@ -167,4 +167,33 @@ class VerticalHandOffTest {
         assertFalse(VerticalHandOff.readAnswer("null"))
         assertFalse(VerticalHandOff.readAnswer(null))
     }
+
+    @Test
+    fun aTapsWobbleInsideTheSlopIsNeverOffered() {
+        // #194: a real finger moves a few px in a tap; offering it cancelled the tap on the page.
+        val v = VerticalHandOff(slop = 21f)
+        v.down()
+        v.moved(0f, 3f, pointers = 1)
+        assertNull(v.ask())
+        assertFalse(v.mayOffer())
+        v.moved(1f, -2f, pointers = 1)
+        assertNull(v.ask())
+        assertFalse(v.mayOffer())
+    }
+
+    @Test
+    fun aDragPastTheSlopIsOfferedAsBefore() {
+        val v = VerticalHandOff(slop = 21f)
+        v.down()
+        v.moved(0f, 10f, pointers = 1)
+        assertNull(v.ask())
+        v.moved(0f, 15f, pointers = 1)
+        assertEquals(1, v.ask())
+        v.answered(1, claims = false)
+        assertTrue(v.mayOffer())
+        // The next gesture starts inside the slop again.
+        v.down()
+        v.moved(0f, 3f, pointers = 1)
+        assertNull(v.ask())
+    }
 }
