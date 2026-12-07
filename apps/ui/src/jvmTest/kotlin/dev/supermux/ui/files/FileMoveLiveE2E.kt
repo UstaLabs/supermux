@@ -1,6 +1,10 @@
 package dev.supermux.ui.files
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.material3.MaterialTheme
+import dev.supermux.ui.theme.AppearanceMode
+import dev.supermux.ui.theme.SupermuxTheme
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -84,8 +88,10 @@ class FileMoveLiveE2E {
                 var compact by mutableStateOf(false)
                 setPlatformContent(widthClass = WindowWidthClass.Compact) {
                     androidx.compose.runtime.CompositionLocalProvider(LocalHardwareKeyboard provides true) {
-                        Box(Modifier.size(420.dp, 560.dp)) {
-                            FileTreeWithActions(fs, view, onOpenFile = {}, compact = compact, onEntryMoved = { o, n -> followed += o to n })
+                        SupermuxTheme(appearance = AppearanceMode.LIGHT) {
+                            Box(Modifier.size(420.dp, 560.dp).background(MaterialTheme.colorScheme.surface)) {
+                                FileTreeWithActions(fs, view, onOpenFile = {}, compact = compact, onEntryMoved = { o, n -> followed += o to n })
+                            }
                         }
                     }
                 }
