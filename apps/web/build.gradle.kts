@@ -389,7 +389,13 @@ val distDir = layout.buildDirectory.dir("dist/wasmJs/productionExecutable")
 // scroll, ⌘/Ctrl- and Shift-click multi-selection, the "already exists" dialog, the Undo bar and ⌘Z, the move/undo
 // runner, ~24 strings × 2. Waste check: all of it runs on the web (mouse and touch drag both work there); nothing
 // native-only. Measured + 1 from the rounded-up figure.
-val maxGzipBytes = 9510L * 1024
+// 2026-12-08 (#191 browser upload, run 47909072533 on 067d3bcfe): +1 KiB, measured 9495.x KiB: the web shows a session's
+// `supermux browser upload` as a Browser row in chat (BrowserToolRows' upload phrase, 2 strings × 2). Waste check: the
+// upload itself (fetching the files, staging them in the page, setting the input) is in the executor, which only the
+// native apps start, and in agent.js, outside this ceiling; neither reaches the bundle. Measured + 1, rounded up.
+// 2026-12-08 train29 (#195 on dev + #191 upload): the two lines above add up: #195 measured 9509.x KiB, #191 adds
+// under 2 KiB (9493.x → 9495.x on its own base), so at most 9511.x; rounded up + 1. No other weight in the merge.
+val maxGzipBytes = 9513L * 1024
 
 // THE NATIVE EDITOR'S SYNTAX MODULE IS OUTSIDE THAT CEILING, with a ceiling of its own (M5).
 // `supermux-syntax.wasm` is 7.45 MB raw / 2.69 MB gzipped (editor-syntax/native/README.md): counted

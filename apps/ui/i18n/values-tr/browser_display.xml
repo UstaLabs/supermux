@@ -224,4 +224,5 @@
     <string name="browser_agent_yes">Evet</string>
     <string name="browser_agent_no">Hayır</string>
     <string name="browser_agent_open_tab">Sekmeyi aç</string>
+    <string name="browser_agent_now_upload">Yüklüyor: %1$s</string>
 </resources>

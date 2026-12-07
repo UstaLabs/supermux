@@ -833,6 +833,16 @@ export class WebChannel implements Channel {
       },
       sendToDevice: (device, frame) => this.sendToDevice(device, frame),
       sessionName: (id) => opts.sessionName?.(id),
+      // #191 upload: a session's files, stored for the device that runs its tab (collected unused after 24 h).
+      stageFile: async (session, path) => {
+        if (!this.fileStore) throw new Error("file store not mounted")
+        const file = Bun.file(path)
+        const name = path.split(/[\\/]/).pop() || "file"
+        const mime = (file.type || "application/octet-stream").split(";")[0]!
+        const bytes = new Uint8Array(await file.arrayBuffer())
+        const r = await this.fileStore.put({ kind: kindFromMime(mime), mime, name, session, origin: "session-outbound", bytes })
+        return { id: r.file_id, name, mime, size: r.size }
+      },
     })
     this.store = new DeviceStore(opts.devicesFile)
     this.fileStore = opts.fileStore

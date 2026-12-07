@@ -7,6 +7,7 @@
  *   __smAgent.target(doc, ref)                → {ok, fx, fy, fw, fh, el} (scrolled into view, uncovered) | {error, code}
  *   __smAgent.act(doc, ref, action, args)     → {ok, summary} | {error, code}   (synthetic input and the in-page parts)
  *   __smAgent.check({text, gone, url})        → true when it holds
+ *   __smAgent.stage(i, base64, reset)         an upload's file i, a chunk at a time (act 'upload' then uses them)
  *   __smAgent.info()                          → {doc, url, title, ready}
  *   __smAgent.expect(ms) · __smAgent.touched() the person's own input: real (trusted) pointer, key or wheel events
  *                                             outside the windows the host announced for its own; touched() resets
@@ -83,6 +84,7 @@
     if (t === 'search') return 'searchbox';
     if (t === 'button' || t === 'submit' || t === 'reset' || t === 'image') return 'button';
     if (t === 'hidden') return null;
+    if (t === 'file') return 'button';
     if (el.hasAttribute('list')) return 'combobox';
     return 'textbox';
   }
@@ -465,9 +467,54 @@
         if (args.to === 'top') el.scrollTop = 0; else if (args.to === 'bottom') el.scrollTop = el.scrollHeight;
         else if (args.by) el.scrollBy(0, +args.by); else el.scrollIntoView({ block: 'center', behavior: 'instant' });
         return { ok: true, summary: 'scrolled ' + what };
-      case 'isFile': return { ok: true, file: el.tagName === 'INPUT' && el.type === 'file', multiple: !!el.multiple };
+      case 'upload': return upload(el, what, args.files || []);
     }
     return { error: 'unknown action ' + action, code: 'usage' };
+  }
+
+  // ---- upload: the files come in chunks, then go into the page's file input as the person's picks would ----
+  var staged = {};
+  function stage(i, chunk, reset) { if (reset) staged = {}; if (i >= 0) (staged[i] = staged[i] || []).push(chunk); return true; }
+
+  /** The file input that goes with [el]: itself, its label's control, one inside it, or the one its container holds. */
+  function fileInputFor(el) {
+    if (el.tagName === 'INPUT' && el.type === 'file') return el;
+    if (el.tagName === 'LABEL' && el.control && el.control.type === 'file') return el.control;
+    var inside = el.querySelector && el.querySelector('input[type=file]');
+    if (inside) return inside;
+    // Up from it: the first container holding file inputs; of several, the one nearest it in the page's order.
+    for (var up = el.parentElement; up; up = up.parentElement) {
+      var all = up.querySelectorAll('input[type=file]');
+      if (all.length === 1) return all[0];
+      if (all.length > 1) {
+        var walker = Array.prototype.slice.call(up.querySelectorAll('*')), at = walker.indexOf(el), best = null, dist = Infinity;
+        for (var k = 0; k < all.length; k++) { var d = Math.abs(walker.indexOf(all[k]) - at); if (d < dist) { dist = d; best = all[k]; } }
+        return best;
+      }
+      // Never past a form, a dialog or a landmark: a file input there belongs to something else.
+      if (up.matches('form,dialog,[role=dialog],[role=alertdialog],main,article,aside,nav,header,footer,section,body')) break;
+    }
+    return null;
+  }
+  function bytesOf(b64) { var bin = atob(b64), out = new Uint8Array(bin.length); for (var i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i); return out; }
+
+  function upload(el, what, files) {
+    var input = fileInputFor(el);
+    if (!input) return { error: 'no file input goes with ' + what, code: 'failed', hint: 'read the page again: the upload control may be another ref, or a dialog may need opening first' };
+    if (input.disabled) return { error: 'the file input for ' + what + ' is disabled', code: 'failed' };
+    if (files.length > 1 && !input.multiple) return { error: what + ' takes one file, not ' + files.length, code: 'usage' };
+    var dt = new DataTransfer();
+    for (var i = 0; i < files.length; i++) {
+      var parts = staged[i];
+      if (!parts) return { error: 'file ' + (i + 1) + ' never arrived', code: 'failed' };
+      dt.items.add(new File([bytesOf(parts.join(''))], files[i].name, { type: files[i].mime || '' }));
+    }
+    input.files = dt.files;
+    staged = {};
+    input.dispatchEvent(new Event('input', { bubbles: true, composed: true }));
+    input.dispatchEvent(new Event('change', { bubbles: true, composed: true }));
+    var names = files.map(function (f) { return q(f.name); }).join(', ');
+    return { ok: true, summary: 'put ' + names + ' into ' + (input !== el ? 'the file input of ' + what : what), count: input.files.length };
   }
 
   function check(c) {
@@ -492,7 +539,7 @@
   function expect(ms) { expectUntil = Date.now() + (+ms || 0); return true; }
   function touched() { var t = touchedFlag; touchedFlag = false; return t; }
 
-  var api = { v: 1, read: read, target: target, act: act, check: check, info: info, expect: expect, touched: touched };
+  var api = { v: 1, read: read, target: target, act: act, check: check, info: info, expect: expect, touched: touched, stage: stage };
   try { Object.defineProperty(window, NAME, { value: Object.freeze(api), configurable: false, enumerable: false, writable: false }); }
   catch (e) { window[NAME] = api; }
 })('__smAgent');

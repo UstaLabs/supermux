@@ -1,4 +1,5 @@
 import { beforeEach, expect, test } from "bun:test"
+import { basename } from "node:path"
 import { BrowserRelay } from "./browser-relay"
 import type { ViewDto, WorkspaceDto } from "../../core/workspace/dto"
 
@@ -8,13 +9,14 @@ let sent: Array<{ device: string; frame: any }>
 let online: Set<string>
 let clock: number
 let relay: BrowserRelay
+let staged: Array<{ session: string; path: string }>
 
 function ws(): WorkspaceDto[] {
   return [{ id: "w1", name: "supermux", status: "active", workdir: "/w", layout: {}, name_locked: false, sort_order: 0, created_at: "", views: [{ id: "chat-1", workspace_id: "w1", kind: "chat", state: { sessionId: S1 } }, ...views] }]
 }
 beforeEach(() => {
   views = [{ id: "aaaaaaaa-1111", workspace_id: "w1", kind: "browser", title: "supermux docs", state: { url: "https://docs.supermux.dev/" } }]
-  sent = []; online = new Set(); clock = 1000
+  sent = []; online = new Set(); clock = 1000; staged = []
   relay = new BrowserRelay({
     listWorkspaces: ws,
     getView: (id) => views.find((v) => v.id === id),
@@ -22,6 +24,7 @@ beforeEach(() => {
     closeView: async (id) => { views = views.filter((v) => v.id !== id) },
     sendToDevice: (device, frame) => { if (!online.has(device)) return false; sent.push({ device, frame }); return true },
     sessionName: () => "Miso",
+    stageFile: async (session, path) => { staged.push({ session, path }); return { id: `f${staged.length}`, name: basename(path), mime: "image/png", size: 3 } },
     now: () => clock,
   })
 })
@@ -115,3 +118,28 @@ test("a session closes only tabs it opened", async () => {
   expect(await relay.op(S1, "browser_close", { tab: o.value.tab })).toMatchObject({ ok: true })
   expect(views.map((v) => v.id)).toEqual(["aaaaaaaa-1111"])
 })
+
+test("upload stores the files for the device and sends only their ids; missing, too many and too big are refused", async () => {
+  const { mkdtempSync, writeFileSync, rmSync } = await import("node:fs")
+  const { join } = await import("node:path")
+  const { tmpdir } = await import("node:os")
+  const dir = mkdtempSync(join(tmpdir(), "sm-up-"))
+  const a = join(dir, "a.png"), b = join(dir, "b.png")
+  writeFileSync(a, "png"); writeFileSync(b, "png")
+  device("Mac", { views: ["aaaaaaaa-1111"] })
+  const p = relay.op(S1, "browser_upload", { tab: "aaaaaaaa", ref: "e4", paths: [a, b] })
+  await until(() => sent.length === 1)
+  expect(sent.at(-1)!.frame).toMatchObject({ verb: "upload", args: { ref: "e4", files: [{ id: "f1", name: "a.png", mime: "image/png", size: 3 }, { id: "f2", name: "b.png" }] } })
+  expect(sent.at(-1)!.frame.args.paths).toBeUndefined()
+  expect(staged).toEqual([{ session: S1, path: a }, { session: S1, path: b }])
+  answer(); await p
+  expect(await relay.op(S1, "browser_upload", { tab: "aaaaaaaa", ref: "e4", paths: [join(dir, "nope.png")] })).toMatchObject({ ok: false, code: "not_found" })
+  expect(await relay.op(S1, "browser_upload", { tab: "aaaaaaaa", ref: "e4", paths: Array(21).fill(a) })).toMatchObject({ ok: false, code: "usage" })
+  expect(await relay.op(S1, "browser_upload", { tab: "aaaaaaaa", ref: "e4", paths: [] })).toMatchObject({ ok: false, code: "usage" })
+  const big = join(dir, "big.bin"); writeFileSync(big, Buffer.alloc(26 * 1024 * 1024))
+  try {
+    expect(await relay.op(S1, "browser_upload", { tab: "aaaaaaaa", ref: "e4", paths: [big] })).toMatchObject({ ok: false, code: "usage", error: expect.stringContaining("at most 25 MB") })
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+async function until(check: () => boolean, ms = 2000) { const end = Date.now() + ms; while (!check()) { if (Date.now() > end) throw new Error("timed out"); await Bun.sleep(5) } }

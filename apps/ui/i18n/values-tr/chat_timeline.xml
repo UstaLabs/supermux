@@ -180,4 +180,5 @@
     <string name="chatline_browser_released">Sekmeyi geri verdi</string>
     <string name="chatline_browser_closed">Sekmeyi kapattı</string>
     <string name="chatline_browser_working">Sayfada çalışıyor</string>
+    <string name="chatline_browser_uploaded">Yükledi: %1$s</string>
 </resources>
