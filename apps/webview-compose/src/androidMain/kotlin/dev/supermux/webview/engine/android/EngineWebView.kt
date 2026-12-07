@@ -57,6 +57,8 @@ internal class EngineWebView(
     private var dragReachedParent = false
     private val minFling = ViewConfiguration.get(context).scaledMinimumFlingVelocity
     private val maxFling = ViewConfiguration.get(context).scaledMaximumFlingVelocity
+    /** Android's touch slop: a finger that hasn't gone this far is still tapping, and the page keeps its touch (#194). */
+    private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop.toFloat()
 
     /** Where the view was in its window when the finger went down, and where it is now. */
     private val downAt = IntArray(2)
@@ -66,7 +68,7 @@ internal class EngineWebView(
     private var overscrolled = 0f
 
     /** This gesture's sideways hand-off, and where the finger was last, on the screen. */
-    private val side = SideSwipe()
+    private val side = SideSwipe(touchSlop)
     private var lastRawX = 0f
     private var lastRawY = 0f
     /** The finger's velocity on the screen, which the parents' fling follows. */
@@ -74,7 +76,7 @@ internal class EngineWebView(
     private var pageCancelled = false
 
     /** This gesture's vertical hand-off, and how far the finger went up or down, in px, before the parents took it. */
-    private val vertical = VerticalHandOff()
+    private val vertical = VerticalHandOff(touchSlop)
     private var pendingY = 0f
 
     /** The page's answers for this gesture, asked at the down: whether it claims a drag up ([0]) and down ([1]). */

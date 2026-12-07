@@ -149,4 +149,17 @@ class SideSwipeTest {
         assertEquals(false, SideSwipe.readAnswer("null"))
         assertEquals(false, SideSwipe.readAnswer(null))
     }
+
+    @Test
+    fun aTapsSidewaysWobbleInsideTheSlopIsNeverOffered() {
+        val s = SideSwipe(slop = 21f)
+        s.down()
+        s.moved(3f, 0f, pointers = 1)
+        assertEquals(null, s.ask())
+        assertEquals(false, s.mayOffer())
+        s.moved(25f, 1f, pointers = 1)
+        assertEquals(1, s.ask())
+        s.answered(1, innerScrolls = false)
+        assertEquals(true, s.mayOffer())
+    }
 }

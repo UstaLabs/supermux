@@ -11,7 +11,15 @@ import kotlin.math.abs
  * carousel, a long `<pre>`, a wide table) keeps the gesture, as the page itself does until its edge. Nothing is offered
  * until it answers; turning the other way asks again.
  */
-internal class SideSwipe {
+internal class SideSwipe(
+    /**
+     * How far the finger must go, in px, before this gesture is a drag at all (Android's touch slop): until then it may
+     * still be a tap, and nothing is offered. A real finger wobbles a few px in every tap; offering at the first px took
+     * the tap from the page with a cancel, so taps "sometimes needed a few presses" (#194, the Fold).
+     */
+    private val slop: Float = 0f,
+) {
+    private var beyondSlop = false
     private var totalX = 0f
     private var totalY = 0f
     private var pinch = false
@@ -32,6 +40,7 @@ internal class SideSwipe {
     fun down() {
         totalX = 0f
         totalY = 0f
+        beyondSlop = false
         pinch = false
         fraction = 0f
         taken = false
@@ -45,6 +54,7 @@ internal class SideSwipe {
         if (pointers > 1) pinch = true
         totalX += dx
         totalY += dy
+        if (!beyondSlop && totalX * totalX + totalY * totalY > slop * slop) beyondSlop = true
     }
 
     /** Whether what the page left of a sideways drag may go to the parents. */
@@ -63,7 +73,7 @@ internal class SideSwipe {
         if (way == askedWay) this.innerScrolls = innerScrolls
     }
 
-    private fun sideways() = !taken && !pinch && abs(totalX) > abs(totalY)
+    private fun sideways() = beyondSlop && !taken && !pinch && abs(totalX) > abs(totalY)
 
     private fun way() = if (totalX < 0f) -1 else if (totalX > 0f) 1 else 0
 
