@@ -38,7 +38,7 @@ internal fun browserPhrases(command: String, output: String?): Pair<String, Stri
         "screenshot" -> localized(Str.chatline_browser_shot) to localized(Str.browser_agent_now_screenshot)
         "wait" -> waitTarget(words).let { localized(Str.chatline_browser_waited, it) to localized(Str.browser_agent_now_wait, it) }
         "ask" -> args.joinToString(" ").let { localized(Str.chatline_browser_asked, it) to localized(Str.chatline_browser_asking, it) }
-        "upload" -> localized(Str.chatline_browser_uploaded, args.drop(1).joinToString(", ") { it.substringAfterLast('/') }) to localized(Str.browser_agent_now_upload, args.drop(1).joinToString(", ") { it.substringAfterLast('/') })
+        "upload" -> args.drop(1).joinToString(", ") { dev.supermux.fs.pathLeaf(it) }.let { localized(Str.chatline_browser_uploaded, it) to localized(Str.browser_agent_now_upload, it) }
         "release" -> same(localized(Str.chatline_browser_released))
         "close" -> same(localized(Str.chatline_browser_closed))
         else -> same(localized(Str.chatline_browser_working))

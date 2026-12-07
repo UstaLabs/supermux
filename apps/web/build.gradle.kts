@@ -384,7 +384,11 @@ val distDir = layout.buildDirectory.dir("dist/wasmJs/productionExecutable")
 // card/link rules are in the agent script (files/browser-agent/agent.js, under composeResources, outside this ceiling,
 // and the web never loads it); the Kotlin changes are in the executor, which only the native apps start
 // (BrowserAgents.start), so the web's dead-code pass drops them. The fraction is train24's rounded sum.
-val maxGzipBytes = 9494L * 1024
+// 2026-12-08 (#191 browser upload, run 47909072533 on 067d3bcfe): +1 KiB, measured 9495.x KiB: the web shows a session's
+// `supermux browser upload` as a Browser row in chat (BrowserToolRows' upload phrase, 2 strings × 2). Waste check: the
+// upload itself (fetching the files, staging them in the page, setting the input) is in the executor, which only the
+// native apps start, and in agent.js, outside this ceiling; neither reaches the bundle. Measured + 1, rounded up.
+val maxGzipBytes = 9496L * 1024
 
 // THE NATIVE EDITOR'S SYNTAX MODULE IS OUTSIDE THAT CEILING, with a ceiling of its own (M5).
 // `supermux-syntax.wasm` is 7.45 MB raw / 2.69 MB gzipped (editor-syntax/native/README.md): counted
