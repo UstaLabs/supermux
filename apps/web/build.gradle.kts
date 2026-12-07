@@ -395,7 +395,9 @@ val distDir = layout.buildDirectory.dir("dist/wasmJs/productionExecutable")
 // native apps start, and in agent.js, outside this ceiling; neither reaches the bundle. Measured + 1, rounded up.
 // 2026-12-08 train29 (#195 on dev + #191 upload): the two lines above add up: #195 measured 9509.x KiB, #191 adds
 // under 2 KiB (9493.x → 9495.x on its own base), so at most 9511.x; rounded up + 1. No other weight in the merge.
-val maxGzipBytes = 9513L * 1024
+// 2026-12-08 train29 measured (run 47943080073 on 78bff47ee): 9510.x KiB, so the bound above was 1 KiB loose; measured
+// + 1 from the rounded-up figure.
+val maxGzipBytes = 9512L * 1024
 
 // THE NATIVE EDITOR'S SYNTAX MODULE IS OUTSIDE THAT CEILING, with a ceiling of its own (M5).
 // `supermux-syntax.wasm` is 7.45 MB raw / 2.69 MB gzipped (editor-syntax/native/README.md): counted
