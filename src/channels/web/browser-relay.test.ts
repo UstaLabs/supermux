@@ -1,4 +1,5 @@
 import { beforeEach, expect, test } from "bun:test"
+import { basename } from "node:path"
 import { BrowserRelay } from "./browser-relay"
 import type { ViewDto, WorkspaceDto } from "../../core/workspace/dto"
 
@@ -23,7 +24,7 @@ beforeEach(() => {
     closeView: async (id) => { views = views.filter((v) => v.id !== id) },
     sendToDevice: (device, frame) => { if (!online.has(device)) return false; sent.push({ device, frame }); return true },
     sessionName: () => "Miso",
-    stageFile: async (session, path) => { staged.push({ session, path }); return { id: `f${staged.length}`, name: path.split("/").pop()!, mime: "image/png", size: 3 } },
+    stageFile: async (session, path) => { staged.push({ session, path }); return { id: `f${staged.length}`, name: basename(path), mime: "image/png", size: 3 } },
     now: () => clock,
   })
 })
@@ -119,7 +120,7 @@ test("a session closes only tabs it opened", async () => {
 })
 
 test("upload stores the files for the device and sends only their ids; missing, too many and too big are refused", async () => {
-  const { mkdtempSync, writeFileSync } = await import("node:fs")
+  const { mkdtempSync, writeFileSync, rmSync } = await import("node:fs")
   const { join } = await import("node:path")
   const { tmpdir } = await import("node:os")
   const dir = mkdtempSync(join(tmpdir(), "sm-up-"))
@@ -136,7 +137,9 @@ test("upload stores the files for the device and sends only their ids; missing, 
   expect(await relay.op(S1, "browser_upload", { tab: "aaaaaaaa", ref: "e4", paths: Array(21).fill(a) })).toMatchObject({ ok: false, code: "usage" })
   expect(await relay.op(S1, "browser_upload", { tab: "aaaaaaaa", ref: "e4", paths: [] })).toMatchObject({ ok: false, code: "usage" })
   const big = join(dir, "big.bin"); writeFileSync(big, Buffer.alloc(26 * 1024 * 1024))
-  expect(await relay.op(S1, "browser_upload", { tab: "aaaaaaaa", ref: "e4", paths: [big] })).toMatchObject({ ok: false, code: "usage", error: expect.stringContaining("at most 25 MB") })
+  try {
+    expect(await relay.op(S1, "browser_upload", { tab: "aaaaaaaa", ref: "e4", paths: [big] })).toMatchObject({ ok: false, code: "usage", error: expect.stringContaining("at most 25 MB") })
+  } finally { rmSync(dir, { recursive: true, force: true }) }
 })
 
 async function until(check: () => boolean, ms = 2000) { const end = Date.now() + ms; while (!check()) { if (Date.now() > end) throw new Error("timed out"); await Bun.sleep(5) } }
