@@ -98,4 +98,29 @@
     <string name="overlay_show_in">Katmanda göster</string>
     <string name="overlay_default">Varsayılan</string>
     <string name="overlay_shown_now">Şu an gösteriliyor</string>
+    <!-- #195: sürükleyerek taşıma -->
+    <string name="files_move_conflict_title">“%2$s” içinde “%1$s” zaten var</string>
+    <string name="files_move_conflict_body">Taşıdığınızla değiştirilsin mi? Oradaki, ana makinenin çöp kutusuna gider.</string>
+    <string name="files_move_replace">Değiştir</string>
+    <string name="files_move_keep_both">İkisini de tut</string>
+    <string name="files_move_skip">Atla</string>
+    <plurals name="files_move_apply_rest">
+        <item quantity="one">Diğeri için de aynısını yap</item>
+        <item quantity="other">Diğer %1$d öğe için de aynısını yap</item>
+    </plurals>
+    <string name="files_moved_one">“%1$s”, “%2$s” içine taşındı</string>
+    <plurals name="files_moved_many">
+        <item quantity="one">%1$d öğe “%2$s” içine taşındı</item>
+        <item quantity="other">%1$d öğe “%2$s” içine taşındı</item>
+    </plurals>
+    <string name="files_move_undo">Geri al</string>
+    <string name="files_moved_back">Geri taşındı</string>
+    <string name="files_moved_back_trash">Geri taşındı. Değiştirilen, ana makinenin çöp kutusunda.</string>
+    <string name="files_move_failed">“%1$s” taşınamadı: %2$s</string>
+    <string name="files_move_failed_more">%1$s (ve %2$d tane daha)</string>
+    <string name="files_move_back_failed">“%1$s” geri taşınamadı: %2$s</string>
+    <string name="files_move_into_itself">Bir klasör kendi içine taşınamaz</string>
+    <string name="files_move_replace_holds">“%1$s” değiştirilemez: taşıdığınızı içeriyor</string>
+    <string name="files_moving">Taşınıyor…</string>
+    <string name="files_dismiss">Kapat</string>
 </resources>

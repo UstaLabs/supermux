@@ -384,7 +384,12 @@ val distDir = layout.buildDirectory.dir("dist/wasmJs/productionExecutable")
 // card/link rules are in the agent script (files/browser-agent/agent.js, under composeResources, outside this ceiling,
 // and the web never loads it); the Kotlin changes are in the executor, which only the native apps start
 // (BrowserAgents.start), so the web's dead-code pass drops them. The fraction is train24's rounded sum.
-val maxGzipBytes = 9494L * 1024
+// 2026-12-08 (#195 Files drag to move): +15 KiB, measured 9509.x KiB on run 47913912460 (mux/files-drag-to-move-195):
+// the tree's drag gesture (pointer press+slop, touch long-press), the drag chip, drop highlight, hover-open and edge
+// scroll, ⌘/Ctrl- and Shift-click multi-selection, the "already exists" dialog, the Undo bar and ⌘Z, the move/undo
+// runner, ~24 strings × 2. Waste check: all of it runs on the web (mouse and touch drag both work there); nothing
+// native-only. Measured + 1 from the rounded-up figure.
+val maxGzipBytes = 9510L * 1024
 
 // THE NATIVE EDITOR'S SYNTAX MODULE IS OUTSIDE THAT CEILING, with a ceiling of its own (M5).
 // `supermux-syntax.wasm` is 7.45 MB raw / 2.69 MB gzipped (editor-syntax/native/README.md): counted

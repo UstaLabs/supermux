@@ -27,7 +27,45 @@ class TreeViewState(
         }
     var expanded by edits::expanded
         private set
-    var selected by edits::selected
+    /** The selected row — with several selected, the one clicked last (the lead). Setting it selects only it. */
+    var selected: String?
+        get() = edits.selected
+        set(value) {
+            edits.selected = value
+            edits.selection = emptySet()
+            edits.anchor = value
+        }
+
+    /** Every selected row: [selected] alone, or the several ⌘/Ctrl- and Shift-click picked. */
+    val selection: Set<String>
+        get() = edits.selection.ifEmpty { setOfNotNull(edits.selected) }
+
+    fun isSelected(path: String): Boolean = path in selection
+
+    /** ⌘/Ctrl-click: add [path] to the selection, or take it out. */
+    fun toggleSelected(path: String) {
+        val now = if (path in selection) selection - path else selection + path
+        edits.selection = now
+        edits.selected = if (path in now) path else now.lastOrNull()
+        edits.anchor = path
+    }
+
+    /** Shift-click: select the [rows] (paths in on-screen order) from the anchor to [path]. */
+    fun selectRange(rows: List<String>, path: String) {
+        val from = rows.indexOf(edits.anchor ?: edits.selected ?: path).takeIf { it >= 0 } ?: rows.indexOf(path)
+        val to = rows.indexOf(path)
+        if (from < 0 || to < 0) { selected = path; return }
+        edits.selection = rows.subList(minOf(from, to), maxOf(from, to) + 1).toCollection(LinkedHashSet())
+        edits.selected = path
+    }
+
+    /** Select exactly [paths] (after a move: the entries where they landed). */
+    fun selectAll(paths: Collection<String>) {
+        val set = paths.toCollection(LinkedHashSet())
+        edits.selection = if (set.size > 1) set else emptySet()
+        edits.selected = set.lastOrNull()
+        edits.anchor = set.firstOrNull()
+    }
     var query by edits::query
     /**
      * The row-action dialog this pane has open (New file / Rename / Delete), or null. Here rather
@@ -132,6 +170,10 @@ class TreeViewEdits {
     var rootPath by mutableStateOf<String?>(null)
     var expanded by mutableStateOf<Set<String>>(emptySet())
     var selected by mutableStateOf<String?>(null)
+    /** With more than one row selected, all of them ([selected] is the lead); empty otherwise. */
+    var selection by mutableStateOf<Set<String>>(emptySet())
+    /** Where a Shift-click range starts: the row last clicked without Shift. */
+    var anchor: String? = null
     var recent by mutableStateOf<List<String>>(emptyList())
     var scrollIndex = 0
     var scrollOffset = 0
@@ -151,6 +193,8 @@ class TreeViewEdits {
     var permanent by mutableStateOf(false)
     /** The op of the open [dialog] or [inlineEdit] (see [TreeViewState.fileOp]). */
     var op: FileOp? = null
+    /** The drag-to-move in flight, its question, and the last one Undo can take back (#195). */
+    val moves = TreeMoves()
 }
 
 /** A name being typed in a Files dialog or in-place field. */
