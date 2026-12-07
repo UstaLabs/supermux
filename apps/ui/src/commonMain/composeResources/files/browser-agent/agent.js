@@ -514,7 +514,7 @@
     input.dispatchEvent(new Event('input', { bubbles: true, composed: true }));
     input.dispatchEvent(new Event('change', { bubbles: true, composed: true }));
     var names = files.map(function (f) { return q(f.name); }).join(', ');
-    return { ok: true, summary: 'put ' + names + ' into ' + describe(input) + (input !== el ? ' (for ' + what + ')' : ''), count: input.files.length };
+    return { ok: true, summary: 'put ' + names + ' into ' + (input !== el ? 'the file input of ' + what : what), count: input.files.length };
   }
 
   function check(c) {
