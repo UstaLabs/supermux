@@ -87,6 +87,8 @@ class SettingsSearchTest {
         assertEquals(listOf(SettingsSection.PrivacyLabs to "telemetry"), stats.map { it.section to it.anchor })
         val bubble = searchSettings("bubble", desk).flatMap { it.hits }
         assertEquals(listOf(SettingsSection.PrivacyLabs to "assistant-overlay"), bubble.map { it.section to it.anchor })
+        val engine = searchSettings("duckduckgo", desk).flatMap { it.hits }
+        assertEquals(listOf(SettingsSection.PrivacyLabs to "search-engine"), engine.map { it.section to it.anchor }, "#196")
         val web = desk.copy(caps = NO_CAPS)
         assertTrue(searchSettings("bubble", web).isEmpty())
         assertEquals(1, searchSettings("analytics", web).flatMap { it.hits }.size)

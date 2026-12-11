@@ -30,8 +30,16 @@ class AddressActionTest {
         assertTrue(said is AddressAction.Say && "port 3000" in said.message && "can't be opened" in said.message)
     }
 
-    @Test fun textThatIsntAnAddressSaysSo() {
-        val said = addressAction("how do I deploy", emptyList(), onHost = false, byPort = byPort)
-        assertTrue(said is AddressAction.Say && "isn't an address" in said.message)
+    @Test fun textThatIsntAnAddressSearchesTheChosenEngine() {
+        assertEquals(AddressAction.Load("https://www.google.com/search?q=how+do+I+deploy"), addressAction("how do I deploy", emptyList(), onHost = false, byPort = byPort))
+        assertEquals(
+            AddressAction.Load("https://duckduckgo.com/?q=kotlin"),
+            addressAction("kotlin", emptyList(), onHost = false, engine = SearchEngine.Preset.DuckDuckGo),
+        )
+    }
+
+    @Test fun aLinkATabNeverOpensSaysSo() {
+        val said = addressAction("javascript:alert(1)", emptyList(), onHost = false, byPort = byPort)
+        assertTrue(said is AddressAction.Say && "can't be opened" in said.message)
     }
 }

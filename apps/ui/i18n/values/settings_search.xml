@@ -76,6 +76,8 @@
     <string name="search_notifications_notify_notices_kw">worktree merged curator memory</string>
     <string name="search_privacylabs_telemetry">Send anonymous usage statistics</string>
     <string name="search_privacylabs_telemetry_kw"></string>
+    <string name="search_privacylabs_search_engine">Default search engine</string>
+    <string name="search_privacylabs_search_engine_kw"></string>
     <string name="search_privacylabs_assistant_overlay">Assistant overlay</string>
     <string name="search_privacylabs_assistant_overlay_kw"></string>
     <string name="search_machine_restart">Restart</string>

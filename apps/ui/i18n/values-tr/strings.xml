@@ -73,6 +73,16 @@
     <string name="page_permission_allow">İzin ver</string>
     <string name="page_permission_block">Engelle</string>
     <string name="page_permission_os_denied">supermux'ın bunu kullanma izni yok — cihazın ayarlarından açın</string>
+    <string name="browser_search_title">Arama motoru</string>
+    <string name="browser_search_hint">Tarayıcı sekmesinin adres çubuğuna yazılan ve adres olmayan metin burada aranır.</string>
+    <string name="browser_search_default">Varsayılan arama motoru</string>
+    <string name="browser_search_custom">Özel</string>
+    <string name="browser_search_custom_address">Arama adresi</string>
+    <string name="browser_search_custom_hint">Aramanın geleceği yerde %1$s olan bir web adresi, örneğin %2$s.</string>
+    <string name="browser_search_custom_invalid">https:// ile başlayan ve içinde %1$s olan bir adres girin.</string>
+    <string name="browser_search_save">Kaydet</string>
+    <string name="browser_search_cancel">Vazgeç</string>
+    <string name="browser_search_failed">Arama motoru kaydedilemedi.</string>
     <string name="site_permissions_title">Site izinleri</string>
     <string name="site_permissions_hint">Tarayıcı sekmelerindeki sitelerin bu cihazda neleri kullanabileceği. Bir yanıtı değiştirin ya da unutun, site yeniden sorsun.</string>
     <string name="site_permissions_empty">Henüz hiçbir site bir şey istemedi.</string>

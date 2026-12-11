@@ -1023,6 +1023,14 @@ class HostStore(
     suspend fun setTelemetry(enabled: Boolean): TelemetryState? =
         runApi("setTelemetry") { api.setTelemetry(enabled) }?.also { _telemetry.value = it }
 
+    /** `GET /settings/search-engine` (#196): the Browser bar's search engine. Null on failure or an older broker. */
+    suspend fun getSearchEngine(): dev.supermux.net.SearchEngineSetting? =
+        runApi("getSearchEngine") { api.searchEngineSetting() }
+
+    /** `PUT /settings/search-engine` (#196). Null on failure; [dev.supermux.net.SearchEngineSetting.refused] on a 400. */
+    suspend fun setSearchEngine(engine: String): dev.supermux.net.SearchEngineSetting? =
+        runApi("setSearchEngine") { api.setSearchEngineSetting(engine) }
+
     /** `GET /settings/telemetry/recent`. Null on failure. */
     suspend fun getTelemetryRecent(): TelemetryRecent? =
         runApi("getTelemetryRecent") { api.getTelemetryRecent() }

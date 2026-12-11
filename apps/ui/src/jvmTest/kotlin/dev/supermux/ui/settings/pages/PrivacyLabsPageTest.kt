@@ -11,7 +11,9 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.runComposeUiTest
+import dev.supermux.net.SearchEngineSetting
 import dev.supermux.net.TelemetryRecent
 import dev.supermux.net.TelemetryState
 import dev.supermux.ui.chat.FakeSettingsStore
@@ -240,5 +242,58 @@ class PrivacyLabsPageTest {
         setPlatformContent(platform = overlayPlatform(host), uiPrefs = prefs) { PrivacyLabsPage(SystemSettingsActions()) }
         waitForIdle()
         onNodeWithText("Hold to talk from any app").assertExists()
+    }
+
+    @Test fun search_engine_names_the_users_pick_and_a_preset_saves_at_once() = runComposeUiTest {
+        val sent = mutableListOf<String>()
+        setPlatformContent {
+            PrivacyLabsPage(
+                SystemSettingsActions(
+                    getSearchEngine = { SearchEngineSetting(engine = "duckduckgo") },
+                    setSearchEngine = { sent += it; SearchEngineSetting(engine = it) },
+                ),
+            )
+        }
+        waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag("browser_search_engine").fetchSemanticsNodes().isNotEmpty() }
+        onNode(anchored("search-engine")).assertExists()
+        onNodeWithText("DuckDuckGo").assertExists()
+        onNodeWithTag("browser_search_engine").performScrollTo().performClick()
+        waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag("browser_search_sheet").fetchSemanticsNodes().isNotEmpty() }
+        onNodeWithTag("browser_search_kagi").performClick()
+        waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag("browser_search_sheet").fetchSemanticsNodes().isEmpty() }
+        assertEquals(listOf("kagi"), sent)
+        onNodeWithText("Kagi").assertExists()
+    }
+
+    @Test fun a_custom_search_address_needs_percent_s_before_it_saves() = runComposeUiTest {
+        val sent = mutableListOf<String>()
+        setPlatformContent {
+            PrivacyLabsPage(
+                SystemSettingsActions(
+                    getSearchEngine = { SearchEngineSetting(engine = "google") },
+                    setSearchEngine = { sent += it; SearchEngineSetting(engine = it) },
+                ),
+            )
+        }
+        waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag("browser_search_engine").fetchSemanticsNodes().isNotEmpty() }
+        onNodeWithTag("browser_search_engine").performScrollTo().performClick()
+        waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag("browser_search_custom").fetchSemanticsNodes().isNotEmpty() }
+        onNodeWithTag("browser_search_custom").performClick()
+        onNodeWithTag("browser_search_template").performTextInput("https://s.example/find?q=")
+        onNodeWithTag("browser_search_save").performClick()
+        waitForIdle()
+        assertTrue(sent.isEmpty())
+        onNodeWithTag("browser_search_error").assertExists()
+        onNodeWithTag("browser_search_template").performTextInput("%s")
+        onNodeWithTag("browser_search_save").performClick()
+        waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag("browser_search_sheet").fetchSemanticsNodes().isEmpty() }
+        assertEquals(listOf("https://s.example/find?q=%s"), sent)
+        onNodeWithText("https://s.example/find?q=%s").assertExists()
+    }
+
+    @Test fun an_older_broker_without_a_search_engine_shows_no_section() = runComposeUiTest {
+        setPlatformContent { PrivacyLabsPage(SystemSettingsActions(getTelemetry = { TelemetryState(enabled = true) })) }
+        waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag("system_telemetry_doc").fetchSemanticsNodes().isNotEmpty() }
+        onNode(anchored("search-engine")).assertDoesNotExist()
     }
 }

@@ -43,6 +43,7 @@ import dev.supermux.browser.BrowserTabSync
 import dev.supermux.browser.BrowserViewState
 import dev.supermux.browser.DisplayAddress
 import dev.supermux.browser.addressAction
+import dev.supermux.browser.SearchEngine
 import dev.supermux.browser.displayAddress
 import dev.supermux.browser.nextZoom
 import dev.supermux.net.PreviewCookieDto
@@ -189,6 +190,13 @@ fun BrowserPane(
     var body by tab::body
     var previews by remember { mutableStateOf<List<ProxyDto>?>(null) }
     var byPort by remember { mutableStateOf<String?>(null) }
+    // #196: where words typed in the bar search. The user's, on the broker: looked up as the tab opens and again each
+    // time typing starts, so a change made on another device holds here too. Google until known (or on an older broker).
+    var engine by remember { mutableStateOf(SearchEngine.Default) }
+    var addressEditing by remember { mutableStateOf(false) }
+    LaunchedEffect(addressEditing) {
+        if (addressEditing || engine == SearchEngine.Default) runCatching { actions.searchEngine() }.getOrNull()?.let { engine = it }
+    }
     var requested by tab::requested
     var finding by remember(view.id) { mutableStateOf(false) }
     val find = remember(view.id) { FindState() }
@@ -230,7 +238,7 @@ fun BrowserPane(
     }
 
     fun go(url: String) {
-        body = when (val action = addressAction(url, previews.orEmpty(), actions.onHost, byPort)) {
+        body = when (val action = addressAction(url, previews.orEmpty(), actions.onHost, byPort, engine)) {
             is AddressAction.Load -> BrowserBody.Page(action.url)
             is AddressAction.Say -> BrowserBody.Said(action.message)
         }
@@ -555,6 +563,7 @@ fun BrowserPane(
             onDesktopSite = { desktopSite = !desktopSite },
             expanded = expander?.expanded,
             onExpand = { expander?.toggle() },
+            onEditing = { addressEditing = it },
         )
         if (deviceOn && !phone) DeviceBar(
             device, emulation = platform.caps.pageEmulation, scale = stageScale.takeIf { fitting }, ratioAndTouch = emulates,

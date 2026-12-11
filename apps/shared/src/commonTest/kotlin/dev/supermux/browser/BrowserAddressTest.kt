@@ -20,9 +20,14 @@ class BrowserAddressTest {
         assertEquals(AddressInput.Go("http://example.com/"), parseAddress("http://example.com/"))
     }
 
-    @Test fun anythingElseIsNotAnAddressAndNeverASearch() {
-        for (text in listOf("", "   ", "how do I center a div", "javascript:alert(1)", "file:///etc/passwd", "70000", "0", "ftp://x.test/"))
+    @Test fun nothingOrALinkATabNeverOpensIsNotAnAddress() {
+        for (text in listOf("", "   ", "javascript:alert(1)", "file:///etc/passwd", "ftp://x.test/", "data:text/html,hi", "mailto:a@b.co"))
             assertEquals(AddressInput.NotAnAddress(text.trim()), parseAddress(text), "for '$text'")
+    }
+
+    @Test fun wordsAndNumbersThatAreNoPortAreASearch() {
+        for (text in listOf("how do I center a div", "70000", "0"))
+            assertEquals(AddressInput.Search(text), parseAddress(text), "for '$text'")
     }
 
     @Test fun aPortOpensOnTheHostItselfOrThroughItsPreview() {

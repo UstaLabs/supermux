@@ -44,6 +44,7 @@ import androidx.compose.ui.test.runComposeUiTest
 import androidx.compose.ui.test.withKeyDown
 import androidx.compose.ui.unit.dp
 import dev.supermux.net.PreviewCookieDto
+import dev.supermux.browser.SearchEngine
 import dev.supermux.net.ProxyDto
 import dev.supermux.proto.ViewDto
 import dev.supermux.ui.chat.setPlatformContent
@@ -220,6 +221,36 @@ class BrowserPaneTest {
         onNodeWithTag("browser-address").performTextReplacement("vitejs.dev")
         onNodeWithTag("browser-address").performKeyInput { pressKey(Key.Enter) }
         waitUntil(timeoutMillis = 5_000) { "https://vitejs.dev" in rig.loads() }
+    }
+
+    /** #196: words typed in the bar search the user's engine, looked up as typing starts (a change elsewhere holds). */
+    @Test fun wordsTypedInTheBarSearchTheUsersEngine() = runComposeUiTest {
+        val rig = Rig()
+        var engine: SearchEngine = SearchEngine.Preset.DuckDuckGo
+        show(rig, mutableStateOf(view(null)), rig.actions().let { a ->
+            BrowserActions(saveView = a.saveView, proxies = a.proxies, byPort = a.byPort, preview = a.preview, searchEngine = { engine })
+        })
+        onNodeWithTag("browser-address").performClick()
+        onNodeWithTag("browser-address").performTextReplacement("how do I center a div")
+        onNodeWithTag("browser-address").performKeyInput { pressKey(Key.Enter) }
+        waitUntil(timeoutMillis = 5_000) { "https://duckduckgo.com/?q=how+do+I+center+a+div" in rig.loads() }
+        engine = SearchEngine.Custom("https://s.example/find?q=%s")
+        onNodeWithTag("browser-address").performClick()
+        waitForIdle()
+        onNodeWithTag("browser-address").performTextReplacement("kedi")
+        onNodeWithTag("browser-address").performKeyInput { pressKey(Key.Enter) }
+        waitUntil(timeoutMillis = 5_000) { "https://s.example/find?q=kedi" in rig.loads() }
+    }
+
+    @Test fun withNoEngineKnownWordsSearchGoogle() = runComposeUiTest {
+        val rig = Rig()
+        show(rig, mutableStateOf(view(null)), rig.actions().let { a ->
+            BrowserActions(saveView = a.saveView, proxies = a.proxies, byPort = a.byPort, preview = a.preview, searchEngine = { error("404: an older broker") })
+        })
+        onNodeWithTag("browser-address").performClick()
+        onNodeWithTag("browser-address").performTextReplacement("supermux")
+        onNodeWithTag("browser-address").performKeyInput { pressKey(Key.Enter) }
+        waitUntil(timeoutMillis = 5_000) { "https://www.google.com/search?q=supermux" in rig.loads() }
     }
 
     /** #122: a new tab (⌘T) waits with its address bar focused, as Chrome's does. A tab with a page doesn't take it. */
