@@ -288,6 +288,10 @@ val SettingsSearchIndex: List<SettingsSearchEntry> = listOf(
         text = SearchText(Str.search_privacylabs_telemetry, Str.search_privacylabs_telemetry_kw),
     ),
     SettingsSearchEntry(
+        SettingsSection.PrivacyLabs, "search-engine", "Default search engine", "browser address bar google duckduckgo bing brave ecosia startpage kagi",
+        text = SearchText(Str.search_privacylabs_search_engine, Str.search_privacylabs_search_engine_kw),
+    ),
+    SettingsSearchEntry(
         SettingsSection.PrivacyLabs, "assistant-overlay", "Assistant overlay", "experimental bubble float head talk",
         shownWhen = { it.caps.assistantOverlay },
         text = SearchText(Str.search_privacylabs_assistant_overlay, Str.search_privacylabs_assistant_overlay_kw),

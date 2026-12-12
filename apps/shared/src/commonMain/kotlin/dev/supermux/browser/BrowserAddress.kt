@@ -5,13 +5,20 @@ import dev.supermux.net.linkScheme
 import dev.supermux.util.proxyUrl
 import io.ktor.http.Url
 
-/** What the user typed in a Browser tab's address (#105). No search: text that isn't an address says so. */
+/**
+ * What the user typed in a Browser tab's address (#105): an address, a port on the host, words to search (#196), or a
+ * link the tab never opens (`javascript:`, `file:`, `data:`…).
+ */
 sealed interface AddressInput {
     data class Go(val url: String) : AddressInput
 
     /** A port on the host machine: a bare `3000`, `localhost:3000`, `127.0.0.1:3000`, with its path and query. */
     data class Port(val port: Int, val path: String) : AddressInput
 
+    /** Not an address: a question, words, a single word — the default search engine looks them up (#196). */
+    data class Search(val text: String) : AddressInput
+
+    /** Nothing, or a link of a kind a tab never opens. */
     data class NotAnAddress(val text: String) : AddressInput
 }
 
@@ -33,27 +40,91 @@ sealed interface DisplayAddress {
 }
 
 private val LOCAL_HOSTS = setOf("localhost", "127.0.0.1", "[::1]", "::1")
-private val LOCAL_START = Regex("^(localhost|127\\.0\\.0\\.1|\\[::1])(:\\d+)?(/.*)?$", RegexOption.IGNORE_CASE)
+private val LOCAL_START = Regex("^(localhost|127\\.0\\.0\\.1|\\[::1])(:\\d+)?([/?#].*)?$", RegexOption.IGNORE_CASE)
+private val IPV4 = Regex("^(\\d{1,3})\\.(\\d{1,3})\\.(\\d{1,3})\\.(\\d{1,3})$")
 
+/** Links a tab never opens, typed or not: they run code, read this device's files, or belong to another app. */
+private val NEVER_OPENED = setOf("javascript", "vbscript", "data", "file", "blob", "about", "chrome", "view-source", "ftp", "mailto", "tel", "sms", "intent")
+
+/**
+ * The endings of file names people type that are no top-level domain: `node.js` or `notes.txt` alone is a search, as
+ * in Chrome (`node.js/` or a scheme still goes there). Real domains that look like files (`.md`, `.py`, `.sh`, `.rs`,
+ * `.io`) are not here.
+ */
+private val FILE_ENDINGS = setOf(
+    "js", "mjs", "cjs", "jsx", "ts", "tsx", "json", "txt", "html", "htm", "css", "scss", "kt", "kts", "java", "cpp", "hpp",
+    "rb", "exe", "dll", "pdf", "png", "jpg", "jpeg", "gif", "svg", "webp", "yaml", "yml", "toml", "lock", "log", "swift",
+    "gradle", "csv", "xml", "zip", "gz", "tar", "mp3", "mp4", "mov", "wav", "docx", "xlsx", "pptx", "doc", "xls", "ppt",
+    "conf", "ini", "env", "bak", "tmp", "dmg", "apk", "ipa", "msi", "iso", "img", "bin", "dat", "db", "sql", "vue", "svelte",
+)
+
+/**
+ * [text] typed in the address bar, decided the way Chrome and Safari do: a scheme, a host with a real-looking domain
+ * ending and no spaces, `localhost[:port]`, an IPv4 or `[IPv6]` address, or an intranet `host:port` is an address;
+ * anything else — words with spaces, one word, a question, a file name — is a search.
+ */
 fun parseAddress(text: String): AddressInput {
     val t = text.trim()
-    val no = AddressInput.NotAnAddress(t)
-    if (t.isEmpty() || t.any { it.isWhitespace() }) return no
-    if (t.all { it.isDigit() }) return t.toIntOrNull()?.takeIf { it in 1..65535 }?.let { AddressInput.Port(it, "/") } ?: no
-    // A scheme other than the web's (javascript:, data:, mailto:) is never an address; `host:port` is not a scheme.
-    val scheme = linkScheme(t)
-    if (scheme != null && scheme != "http" && scheme != "https" && !t.substringAfter(':').first().isDigit()) return no
+    if (t.isEmpty()) return AddressInput.NotAnAddress(t)
+    val search = AddressInput.Search(t)
+    if (t.any { it.isWhitespace() }) return search
+    if (t.all { it.isDigit() }) return t.toIntOrNull()?.takeIf { it in 1..65535 }?.let { AddressInput.Port(it, "/") } ?: search
+    // `host:port` and `host.tld:port` look like a scheme to a URL parser; a digit after the colon says they aren't.
+    val scheme = linkScheme(t)?.takeUnless { t.substringAfter(':').firstOrNull()?.isDigit() == true }
+    val explicit = scheme == "http" || scheme == "https"
+    if (scheme != null && !explicit) {
+        if (scheme in NEVER_OPENED) return AddressInput.NotAnAddress(t)
+        // `what:is` is words; `mailto:`'s kin are above. An unknown scheme with `//` names a place we can't open.
+        return if (t.substringAfter(':').startsWith("//")) AddressInput.NotAnAddress(t) else search
+    }
+    if (!explicit && '@' in t.substringBefore('/')) return search // an e-mail address, not a login to a site
+    // The URL parser makes an empty host `localhost` (`#tag`, `/`, `http://`): a host must be typed to be one.
+    if (typedHost(t).isEmpty()) return if (explicit) AddressInput.NotAnAddress(t) else search
     val withScheme = when {
-        t.contains("://") -> t
+        explicit -> t
         LOCAL_START.matches(t) -> "http://$t"
         else -> "https://$t"
     }
-    val url = runCatching { Url(withScheme) }.getOrNull() ?: return no
-    if (url.protocol.name != "http" && url.protocol.name != "https") return no
-    val host = url.host.lowercase()
+    val url = runCatching { Url(withScheme) }.getOrNull() ?: return if (explicit) AddressInput.NotAnAddress(t) else search
+    if (url.protocol.name != "http" && url.protocol.name != "https") return if (explicit) AddressInput.NotAnAddress(t) else search
+    val host = url.host.lowercase().trimEnd('.')
+    if (host.isEmpty()) return if (explicit) AddressInput.NotAnAddress(t) else search
     if (host in LOCAL_HOSTS) return AddressInput.Port(url.port, pathAndQuery(url))
-    if ('.' !in host) return no
+    if (explicit) return AddressInput.Go(t)
+    // A typed address with no scheme from here on. An IP literal or an intranet host:port has no certificate: http.
+    val authority = t.takeWhile { it != '/' && it != '?' && it != '#' }
+    val hostPart = if (authority.startsWith('[')) authority.substringBefore(']') + "]" else authority.substringBefore(':')
+    val hasPort = authority.length > hostPart.length && authority[hostPart.length] == ':'
+    val more = hasPort || authority.length < t.length
+    if (isIpLiteral(host)) return AddressInput.Go("http://$t")
+    if (host.any { it.isDigit() } && host.all { it.isDigit() || it == '.' }) return search // `1.5`, `3.14.159`, `999.1.1.1`
+    if ('.' !in host) return if (hasPort && isHostLabel(host)) AddressInput.Go("http://$t") else search
+    val labels = host.split('.')
+    if (labels.any { !isHostLabel(it) }) return search
+    val ending = labels.last()
+    val domainEnding = (ending.length >= 2 && ending.all { it in 'a'..'z' }) || ending.startsWith("xn--")
+    if (!domainEnding) return search
+    if (ending in FILE_ENDINGS && !more) return search
     return AddressInput.Go(withScheme)
+}
+
+/** The host as typed in [text] (after any `scheme://`, before a port, path, query or fragment, past any login). */
+internal fun typedHost(text: String): String {
+    val rest = if ("://" in text) text.substringAfter("://") else text
+    val authority = rest.takeWhile { it != '/' && it != '?' && it != '#' }.substringAfterLast('@')
+    return if (authority.startsWith('[')) authority.substringBefore(']') + "]" else authority.substringBefore(':')
+}
+
+/** A DNS label: letters, digits and inner hyphens (the URL parser lowercased it), at most 63 long. */
+private fun isHostLabel(label: String): Boolean =
+    label.length in 1..63 && label.all { it in 'a'..'z' || it in '0'..'9' || it == '-' || it == '_' } &&
+        !label.startsWith('-') && !label.endsWith('-')
+
+/** An IPv4 address with every part 0..255, or a bracketed IPv6 address. */
+private fun isIpLiteral(host: String): Boolean {
+    if (host.startsWith('[') || ':' in host) return true
+    val parts = IPV4.matchEntire(host)?.groupValues?.drop(1) ?: return false
+    return parts.all { (it.toIntOrNull() ?: 256) <= 255 }
 }
 
 /**
@@ -106,15 +177,22 @@ sealed interface AddressAction {
 /**
  * [text] typed in the address bar, or a page the tab was asked to open, as what the tab does. A port on the host is the
  * host's own address when this app runs there ([onHost]), else its by-port preview ([byPort]), else a named preview;
- * text that isn't an address says so. Every page a tab loads goes through here, so a `localhost` link from chat opens the
- * port's preview on a phone.
+ * words search [engine] (#196); a link a tab never opens says so. Every page a tab loads goes through here, so a
+ * `localhost` link from chat opens the port's preview on a phone.
  */
-fun addressAction(text: String, previews: List<ProxyDto>, onHost: Boolean, byPort: String? = null): AddressAction =
+fun addressAction(
+    text: String,
+    previews: List<ProxyDto>,
+    onHost: Boolean,
+    byPort: String? = null,
+    engine: SearchEngine = SearchEngine.Default,
+): AddressAction =
     when (val input = parseAddress(text)) {
         is AddressInput.Go -> AddressAction.Load(input.url)
         is AddressInput.Port -> when (val target = resolvePort(input.port, input.path, previews, onHost, byPort)) {
             is PortTarget.Go -> AddressAction.Load(target.url)
             is PortTarget.NoRoute -> AddressAction.Say("The host's port ${target.port} can't be opened from here.")
         }
-        is AddressInput.NotAnAddress -> AddressAction.Say("“${input.text}” isn't an address. Type a site, or a port such as 5173.")
+        is AddressInput.Search -> AddressAction.Load(searchUrl(engine, input.text))
+        is AddressInput.NotAnAddress -> AddressAction.Say("“${input.text}” can't be opened in a Browser tab. Type a site, a search, or a port such as 5173.")
     }

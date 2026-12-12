@@ -75,6 +75,8 @@
     <string name="search_notifications_notify_notices_kw">worktree birleştirme hafıza</string>
     <string name="search_privacylabs_telemetry">Anonim kullanım istatistikleri gönder</string>
     <string name="search_privacylabs_telemetry_kw">analitik gizlilik istatistik</string>
+    <string name="search_privacylabs_search_engine">Varsayılan arama motoru</string>
+    <string name="search_privacylabs_search_engine_kw">tarayıcı adres çubuğu google duckduckgo bing</string>
     <string name="search_privacylabs_assistant_overlay">Asistan katmanı</string>
     <string name="search_privacylabs_assistant_overlay_kw">deneysel baloncuk yüzen konuş</string>
     <string name="search_machine_restart">Yeniden başlat</string>

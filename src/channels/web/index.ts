@@ -55,7 +55,7 @@ import { normalizeExistingWorkdir, uniqueKnownWorkdirs } from "../../core/sessio
 import { isImportableAgent, type ImportableAgent, type ImportableDto, type ImportResult } from "../../core/import/service"
 import { parseSessionSource, SourceRefused } from "../../core/session-manager/born-asleep"
 import { parsePatch } from "../../core/push/notification-prefs"
-import { branchPrefixSetting, launcherPrefs, OWNER, setBranchPrefixSetting, setLauncherPrefs, type UserPrefs, type WorkIn } from "../../core/settings/user-prefs"
+import { branchPrefixSetting, launcherPrefs, OWNER, searchEngineSetting, setBranchPrefixSetting, setLauncherPrefs, setSearchEngineSetting, type UserPrefs, type WorkIn } from "../../core/settings/user-prefs"
 import { worktreesRoot } from "../../core/worktree/manager"
 
 import { getRepoInfo } from "../../core/git/repo-info"
@@ -4599,6 +4599,17 @@ export class WebChannel implements Channel {
         try { await setBranchPrefixSetting(prefs, OWNER, home(), body.branchPrefix as string | null) } catch (err: any) { return this.json({ error: err?.message ?? String(err) }, 400) }
       }
       return this.json(await branchPrefixSetting(prefs, OWNER, home()))
+    }
+    // #196: the Browser address bar's search engine, the user's own (every device searches the same way).
+    if (path === "/settings/search-engine" && (method === "GET" || method === "PUT")) {
+      const prefs = this.opts.userPrefs
+      if (!prefs) return this.json({ error: "not configured" }, 503)
+      if (method === "PUT") {
+        const body = await req.json().catch(() => ({})) as Record<string, unknown>
+        if (body.engine !== null && typeof body.engine !== "string") return this.json({ error: "engine must be a string or null" }, 400)
+        try { setSearchEngineSetting(prefs, OWNER, body.engine as string | null) } catch (err: any) { return this.json({ error: err?.message ?? String(err) }, 400) }
+      }
+      return this.json(searchEngineSetting(prefs, OWNER))
     }
     // #152: the launcher reads and switches the project folder itself, every session an owner. Local mode switches
     // a folder only when it is clean (VS Code's rule): changes git could carry over are refused too. prefs: the

@@ -10,6 +10,17 @@ import dev.supermux.ui.browser.rememberSitePermissions
 import dev.supermux.ui.browser.siteName
 import dev.supermux.ui.platform.PageDevice
 import dev.supermux.ui.settings.kit.KitRow
+import dev.supermux.browser.SearchEngine
+import dev.supermux.browser.isSearchTemplate
+import dev.supermux.ui.settings.kit.KitGlyphs
+import dev.supermux.ui.settings.kit.KitItem
+import dev.supermux.ui.settings.kit.KitItemList
+import dev.supermux.ui.settings.kit.KitTextField
+import dev.supermux.ui.settings.kit.KitValueRow
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
 import dev.supermux.ui.settings.kit.KitToggle
 import dev.supermux.webview.PermissionKind
 import androidx.compose.foundation.layout.Arrangement
@@ -106,6 +117,8 @@ fun PrivacyLabsPage(
     ) {
         KitSectionHead(localized(Str.settings_privacy_title), note = pagesMachineNote())
         if (!currentMachineOnline()) KitOfflineNote() else TelemetryRows(system)
+        // #196: where the Browser bar searches: the user's, kept on the machine's broker, so every device follows it.
+        SearchEngineRows(system)
         // This device's answers to websites in Browser tabs (#157): where pages ask through the app at all.
         if (LocalPlatform.current.page !== PageDevice.None) {
             KitSectionHead(localized(Str.site_permissions_title), Modifier.kitAnchor("site-permissions"), note = pagesDeviceNote())
@@ -318,6 +331,112 @@ private fun SitePermissionRows() {
             destructive = true,
         )
     }
+}
+
+/** The Browser bar's search engine (#196): a row naming it, and a sheet to pick a preset or type a custom address. */
+@Composable
+private fun SearchEngineRows(system: SystemSettingsActions) {
+    val scope = rememberCoroutineScope()
+    val machineId = LocalSettingsMachines.current?.current?.id
+    var engine by remember(machineId) { mutableStateOf<SearchEngine?>(null) }
+    var picking by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    val online = currentMachineOnline()
+    LaunchedEffect(machineId, online) { if (online) engine = system.getSearchEngine()?.let { SearchEngine.of(it.engine) } }
+    val head = @Composable {
+        KitSectionHead(localized(Str.browser_search_title), Modifier.kitAnchor("search-engine"), note = pagesMachineNote())
+    }
+    // Offline, the page's first section already says so once; this one waits until the machine is back.
+    if (!online) return
+    // An older broker has no such setting: its Browser tabs search Google, and there is nothing to change here.
+    val current = engine ?: return
+    head()
+    val customName = localized(Str.browser_search_custom)
+    fun name(e: SearchEngine) = when (e) {
+        is SearchEngine.Preset -> e.label
+        is SearchEngine.Custom -> customName
+    }
+    val failed = localized(Str.browser_search_failed)
+    val invalid = localized(Str.browser_search_custom_invalid, "%s") // i18n-ok: the placeholder itself
+    fun save(id: String, done: () -> Unit) {
+        scope.launch {
+            val answer = system.setSearchEngine(id)
+            when {
+                answer == null -> error = failed
+                answer.refused -> error = invalid
+                else -> {
+                    engine = SearchEngine.of(answer.engine)
+                    error = null
+                    done()
+                }
+            }
+        }
+    }
+    KitNote(localized(Str.browser_search_hint))
+    KitValueRow(
+        localized(Str.browser_search_default),
+        name(current),
+        modifier = Modifier.testTag("browser_search_engine"),
+        description = (current as? SearchEngine.Custom)?.template,
+        onClick = { error = null; picking = true },
+    )
+    if (error != null && !picking) KitNote(error!!, Modifier.testTag("browser_search_error"))
+    if (!picking) return
+    var custom by remember { mutableStateOf(current is SearchEngine.Custom) }
+    var template by remember { mutableStateOf((current as? SearchEngine.Custom)?.template.orEmpty()) }
+    KitSheet(
+        localized(Str.browser_search_title),
+        onDismiss = { picking = false },
+        description = localized(Str.browser_search_hint),
+        tag = "browser_search_sheet",
+        buttons = {
+            KitGhostButton(localized(Str.browser_search_cancel), { picking = false }, Modifier.testTag("browser_search_cancel"))
+            if (custom) KitGhostButton(
+                localized(Str.browser_search_save),
+                {
+                    if (isSearchTemplate(template)) save(template.trim()) { picking = false } else error = invalid
+                },
+                Modifier.testTag("browser_search_save"),
+            )
+        },
+    ) {
+        KitItemList(Modifier.padding(top = 12.dp)) {
+            for (p in SearchEngine.Preset.entries) {
+                KitItem(
+                    p.label,
+                    Modifier.testTag("browser_search_${p.id}"),
+                    onClick = { save(p.id) { picking = false } },
+                    trailing = { if (!custom && current == p) KitCheckMark() },
+                )
+            }
+            KitItem(
+                customName,
+                Modifier.testTag("browser_search_custom"),
+                onClick = { custom = true; error = null },
+                trailing = { if (custom) KitCheckMark() },
+            )
+        }
+        if (custom) {
+            KitTextField(
+                template,
+                { template = it; error = null },
+                Modifier.padding(top = 10.dp),
+                label = localized(Str.browser_search_custom_address),
+                placeholder = "https://example.com/search?q=%s", // i18n-ok: an address, not words
+                mono = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Done),
+                onSubmit = { if (isSearchTemplate(template)) save(template.trim()) { picking = false } else error = invalid },
+                fieldTag = "browser_search_template",
+            )
+            KitNote(localized(Str.browser_search_custom_hint, "%s", "https://example.com/search?q=%s")) // i18n-ok: placeholders
+        }
+        error?.let { KitNote(it, Modifier.testTag("browser_search_error")) }
+    }
+}
+
+@Composable
+private fun KitCheckMark() {
+    androidx.compose.material3.Icon(KitGlyphs.Check, contentDescription = null, tint = kitColors().accent, modifier = Modifier.size(16.dp))
 }
 
 private fun kindOf(name: String): PermissionKind? = PermissionKind.entries.firstOrNull { it.name == name }

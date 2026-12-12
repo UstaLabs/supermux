@@ -32,6 +32,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -159,12 +160,16 @@ internal fun BrowserToolbar(
     /** #192: the pane is expanded over the pane area (a phone: full screen), not, or null where it can't be. */
     expanded: Boolean? = null,
     onExpand: () -> Unit = {},
+    /** #196: the address is being edited (true) or not: the pane looks up the search engine as typing starts. */
+    onEditing: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val c = kitColors()
     val phone = phoneChrome()
     val focus = LocalFocusManager.current
     var editing by remember { mutableStateOf(false) }
+    val editingNow by rememberUpdatedState(onEditing)
+    LaunchedEffect(editing) { editingNow(editing) }
     var field by remember { mutableStateOf(TextFieldValue(shown)) }
     // Expanding to the full address happens after the click's own selection change, which would overwrite it if done in the focus callback.
     LaunchedEffect(editing) {

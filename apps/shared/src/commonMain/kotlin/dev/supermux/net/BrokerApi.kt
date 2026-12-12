@@ -1482,6 +1482,13 @@ data class OpenPr(
 @Serializable
 data class BranchPrefixSetting(val branchPrefix: String? = null, val automatic: String = "", val refused: Boolean = false)
 
+/**
+ * GET/PUT /settings/search-engine (#196): the Browser address bar's search engine, the user's own: a preset's id
+ * (`google`, `duckduckgo`…) or a custom URL template with `%s`. [refused]: the PUT's 400; the broker never sends it.
+ */
+@Serializable
+data class SearchEngineSetting(val engine: String = "google", val refused: Boolean = false)
+
 /** GET /projects/prs: status ok ([repo] "host/owner/repo", [prs]) | unavailable ([reason]: no_remote | no_cli | not_authed | error). */
 @Serializable
 data class OpenPrList(val status: String = "unavailable", val forge: String? = null, val repo: String? = null, val prs: List<OpenPr> = emptyList(), val reason: String? = null, val message: String? = null)
@@ -3654,6 +3661,20 @@ class BrokerApi(
             setBody(if (prefix == null) "{\"branchPrefix\":null}" else json.encodeToString(BranchPrefixSetting(branchPrefix = prefix)))
         }
         if (resp.status.value == 400) return BranchPrefixSetting(refused = true)
+        return decode(resp)
+    }
+
+    /** GET /settings/search-engine (#196) */
+    suspend fun searchEngineSetting(): SearchEngineSetting = getJson("$httpBase/settings/search-engine")
+
+    /** PUT /settings/search-engine (#196): [engine] a preset's id or a `%s` template. A 400 is [SearchEngineSetting.refused]. */
+    suspend fun setSearchEngineSetting(engine: String): SearchEngineSetting {
+        val resp = http.put("$httpBase/settings/search-engine") {
+            authHeader()
+            contentType(ContentType.Application.Json)
+            setBody(json.encodeToString(SearchEngineSetting(engine = engine)))
+        }
+        if (resp.status.value == 400) return SearchEngineSetting(refused = true)
         return decode(resp)
     }
 

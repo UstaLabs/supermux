@@ -7,6 +7,7 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.remember
 import dev.supermux.net.BrokerRestart
 import dev.supermux.net.RunUpdateResult
+import dev.supermux.net.SearchEngineSetting
 import dev.supermux.net.TelemetryRecent
 import dev.supermux.net.TelemetryState
 import dev.supermux.net.UpdateStatus
@@ -39,6 +40,9 @@ class SystemSettingsActions(
     val getTelemetry: suspend () -> TelemetryState? = { null },
     val setTelemetry: suspend (Boolean) -> TelemetryState? = { null },
     val getTelemetryRecent: suspend () -> TelemetryRecent? = { null },
+    /** #196: the user's Browser search engine on the host; `null` = failure or an older broker (the row is hidden). */
+    val getSearchEngine: suspend () -> SearchEngineSetting? = { null },
+    val setSearchEngine: suspend (String) -> SearchEngineSetting? = { null },
 )
 
 /** [SystemSettingsActions] against one paired host — desktop's wiring. */
@@ -53,6 +57,8 @@ fun rememberSystemSettingsActions(app: HostStore): SystemSettingsActions = remem
         getTelemetry = { app.getTelemetry() },
         setTelemetry = { app.setTelemetry(it) },
         getTelemetryRecent = { app.getTelemetryRecent() },
+        getSearchEngine = { app.getSearchEngine() },
+        setSearchEngine = { app.setSearchEngine(it) },
     )
 }
 
@@ -68,6 +74,8 @@ fun rememberSystemSettingsActions(fleet: FleetStore): SystemSettingsActions = re
         getTelemetry = { fleet.getTelemetry() },
         setTelemetry = { fleet.setTelemetry(it) },
         getTelemetryRecent = { fleet.getTelemetryRecent() },
+        getSearchEngine = { fleet.getSearchEngine() },
+        setSearchEngine = { fleet.setSearchEngine(it) },
     )
 }
 
