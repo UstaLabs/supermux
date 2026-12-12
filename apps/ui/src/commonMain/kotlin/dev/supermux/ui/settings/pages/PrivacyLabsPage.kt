@@ -20,6 +20,7 @@ import dev.supermux.ui.settings.kit.KitValueRow
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.KeyboardType
 import dev.supermux.ui.settings.kit.KitToggle
 import dev.supermux.webview.PermissionKind
@@ -406,6 +407,8 @@ private fun SearchEngineRows(system: SystemSettingsActions) {
                     p.label,
                     Modifier.testTag("browser_search_${p.id}"),
                     onClick = { save(p.id) { picking = false } },
+                    chevron = false,
+                    role = Role.RadioButton,
                     trailing = { if (!custom && current == p) KitCheckMark() },
                 )
             }
@@ -413,6 +416,8 @@ private fun SearchEngineRows(system: SystemSettingsActions) {
                 customName,
                 Modifier.testTag("browser_search_custom"),
                 onClick = { custom = true; error = null },
+                chevron = false,
+                role = Role.RadioButton,
                 trailing = { if (custom) KitCheckMark() },
             )
         }

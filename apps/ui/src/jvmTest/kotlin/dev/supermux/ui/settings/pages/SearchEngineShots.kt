@@ -39,7 +39,7 @@ import kotlin.test.Test
  */
 @OptIn(ExperimentalTestApi::class)
 class SearchEngineShots {
-    private class Shot(val name: String, val theme: AppearanceMode, val width: Dp, val phone: Boolean, val sheet: Boolean, val custom: Boolean = false)
+    private class Shot(val name: String, val theme: AppearanceMode, val width: Dp, val phone: Boolean, val sheet: Boolean, val custom: Boolean = false, val engine: String = "duckduckgo")
 
     @Test fun shots() {
         val dir = System.getenv("SHOTS_DIR")?.let(::File) ?: return
@@ -49,6 +49,7 @@ class SearchEngineShots {
             Shot("search-sheet-dark", AppearanceMode.DARK, 760.dp, phone = false, sheet = true),
             Shot("search-custom-light", AppearanceMode.LIGHT, 760.dp, phone = false, sheet = true, custom = true),
             Shot("search-sheet-phone-light", AppearanceMode.LIGHT, 390.dp, phone = true, sheet = true),
+            Shot("search-row-custom-light", AppearanceMode.LIGHT, 760.dp, phone = false, sheet = false, engine = "https://search.example.org/find?q=%s"),
         )
         for (shot in shots) runComposeUiTest {
             setContent {
@@ -62,7 +63,7 @@ class SearchEngineShots {
                             PrivacyLabsPage(
                                 SystemSettingsActions(
                                     getTelemetry = { TelemetryState(enabled = true) },
-                                    getSearchEngine = { SearchEngineSetting(engine = "duckduckgo") },
+                                    getSearchEngine = { SearchEngineSetting(engine = shot.engine) },
                                     setSearchEngine = { SearchEngineSetting(engine = it) },
                                 ),
                             )

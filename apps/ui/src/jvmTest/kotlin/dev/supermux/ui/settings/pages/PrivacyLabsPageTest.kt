@@ -3,6 +3,7 @@ package dev.supermux.ui.settings.pages
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasText
@@ -259,6 +260,7 @@ class PrivacyLabsPageTest {
         onNodeWithText("DuckDuckGo").assertExists()
         onNodeWithTag("browser_search_engine").performScrollTo().performClick()
         waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag("browser_search_sheet").fetchSemanticsNodes().isNotEmpty() }
+        onNodeWithTag("browser_search_kagi").assertIsARadioChoice()
         onNodeWithTag("browser_search_kagi").performClick()
         waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag("browser_search_sheet").fetchSemanticsNodes().isEmpty() }
         assertEquals(listOf("kagi"), sent)
@@ -295,5 +297,10 @@ class PrivacyLabsPageTest {
         setPlatformContent { PrivacyLabsPage(SystemSettingsActions(getTelemetry = { TelemetryState(enabled = true) })) }
         waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag("system_telemetry_doc").fetchSemanticsNodes().isNotEmpty() }
         onNode(anchored("search-engine")).assertDoesNotExist()
+    }
+
+    /** #196 (Tally): a picker row is one choice among several: no ›, a radio's role, the ✓ on the chosen one. */
+    private fun androidx.compose.ui.test.SemanticsNodeInteraction.assertIsARadioChoice() {
+        this.assert(SemanticsMatcher.expectValue(androidx.compose.ui.semantics.SemanticsProperties.Role, androidx.compose.ui.semantics.Role.RadioButton))
     }
 }

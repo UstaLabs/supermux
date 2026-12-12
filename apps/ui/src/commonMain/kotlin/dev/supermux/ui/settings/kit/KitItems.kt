@@ -72,6 +72,10 @@ fun KitItem(
     /** The title in the dim tone and the mark faint: an item kept out of reach (a worktree with changes). */
     muted: Boolean = false,
     below: (@Composable ColumnScope.() -> Unit)? = null,
+    /** A clickable item's ›: it opens something. Off for an item that is one choice among several (a ✓ marks it). */
+    chevron: Boolean = true,
+    /** A click's role: [Role.RadioButton] for one choice among several. */
+    role: Role = Role.Button,
     trailing: @Composable RowScope.() -> Unit = {},
 ) {
     val c = kitColors()
@@ -80,7 +84,7 @@ fun KitItem(
     val src = remember { MutableInteractionSource() }
     val click = if (onClick != null) {
         Modifier
-            .clickable(interactionSource = src, indication = null, role = Role.Button, onClick = onClick)
+            .clickable(interactionSource = src, indication = null, role = role, onClick = onClick)
             .kitFocusRing(src, RoundedCornerShape(4.dp))
     } else {
         Modifier
@@ -134,7 +138,7 @@ fun KitItem(
                 }
             }
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp), content = trailing)
-            if (onClick != null && !add) Icon(KitGlyphs.Chevron, contentDescription = null, tint = c.faint, modifier = Modifier.size(14.dp))
+            if (onClick != null && !add && chevron) Icon(KitGlyphs.Chevron, contentDescription = null, tint = c.faint, modifier = Modifier.size(14.dp))
         }
         if (below != null) {
             val start = (if (indent) 38.dp else 0.dp) + (if (mark != null) 38.dp else 0.dp)
