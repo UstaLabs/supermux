@@ -93,6 +93,12 @@ internal class Pick(val number: Int, element: PageElement) {
 
     /** The element no longer resolves (the page changed): the pin greys out and stays. */
     var gone by mutableStateOf(false)
+
+    /**
+     * #197: its picture, taken when the comment was done (its element brought into view first), not when it's sent: by
+     * then the page may have scrolled it away. Null until done, or where pages can't be pictured.
+     */
+    var picture: kotlinx.coroutines.Deferred<androidx.compose.ui.graphics.ImageBitmap?>? = null
 }
 
 /** A Browser tab's pick mode and its pins: per tab, per client, until sent or cleared. */
@@ -148,11 +154,14 @@ internal class PickState {
         picks.add(at.coerceAtMost(picks.size), pick)
     }
 
-    /** Closes the open comment, keeping it if it says something. */
+    /** #197: a comment just done (closed with words, unsent): the pane pictures its element now. */
+    var onDone: (Pick) -> Unit = {}
+
+    /** Closes the open comment, keeping it if it says something (then it's done: [onDone]), dropping it if not. */
     fun closeComment() {
         val open = editing ?: return
         editing = null
-        if (open.comment.isBlank()) remove(open)
+        if (open.comment.isBlank()) remove(open) else if (open.commentId == null) onDone(open)
     }
 
     fun clear() {
@@ -205,7 +214,10 @@ internal fun PickLayers(
             }
         }
 
-        if (pick.on) {
+        // While a comment is open (#197) the layer stays over the page, even out of pick mode: nothing else is picked
+        // or highlighted, and a press outside the comment closes it (kept if it says something, dropped if not).
+        val composing = pick.editing != null
+        if (pick.on || composing) {
             val moves = remember { Channel<Offset>(Channel.CONFLATED) }
             LaunchedEffect(Unit) {
                 for (at in moves) {
@@ -238,7 +250,7 @@ internal fun PickLayers(
                                 val event = awaitPointerEvent()
                                 val at = event.changes.firstOrNull()?.position ?: continue
                                 when (event.type) {
-                                    PointerEventType.Move, PointerEventType.Enter -> if (!touch) {
+                                    PointerEventType.Move, PointerEventType.Enter -> if (!touch && pick.editing == null && pick.on) {
                                         // A new place is a new element: back to it, not its ancestor.
                                         if (last != at) pick.up = 0
                                         last = at
@@ -246,6 +258,12 @@ internal fun PickLayers(
                                     }
                                     PointerEventType.Press -> {
                                         event.changes.forEach { it.consume() }
+                                        if (pick.editing != null) {
+                                            pick.closeComment()
+                                            // Where the pointer is now is hovered again, from the next move.
+                                            continue
+                                        }
+                                        if (!pick.on) continue
                                         val (fx, fy) = fractions(at)
                                         scope.launch {
                                             val element = navigator.elementAt(fx, fy, if (touch) 0 else pick.up) ?: return@launch
@@ -265,6 +283,7 @@ internal fun PickLayers(
                                             }
                                             pick.closeComment()
                                             pick.editing = pick.add(element)
+                                            pick.hover = null
                                         }
                                     }
                                     else -> {}
@@ -274,7 +293,7 @@ internal fun PickLayers(
                     }
                     .testTag("browser-pick-layer"),
             )
-            pick.hover?.let { hover ->
+            pick.hover?.takeIf { pick.on && !composing }?.let { hover ->
                 Box(
                     Modifier
                         .boxAt(hover.box, w, h)
@@ -351,7 +370,12 @@ internal fun PickLayers(
                         },
                     )
                     .combinedClickable(
-                        onClick = { pick.closeComment(); pick.editing = p },
+                        // While an unsent comment is open, a pin is outside it too: it closes it, and opens nothing (#197).
+                        onClick = {
+                            val open = pick.editing
+                            if (open != null && open.commentId == null && open !== p) pick.closeComment()
+                            else { pick.closeComment(); pick.editing = p }
+                        },
                         // An invisible shortcut on touch: a long press deletes, as the trash does (§5.2).
                         onLongClick = { pick.removeWithUndo(p) },
                     )
