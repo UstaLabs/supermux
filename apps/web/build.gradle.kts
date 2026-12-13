@@ -399,7 +399,12 @@ val distDir = layout.buildDirectory.dir("dist/wasmJs/productionExecutable")
 // Settings › Privacy's Search engine row and its picker sheet (8 rows, the custom-address field and its check), the
 // URL-vs-search parser and its file-ending list, the search-engine presets, 11 strings × 2. Waste check: all of it runs
 // on the web (the setting is the user's on every device, and the web edits it); nothing native-only. Measured + 1.
-val maxGzipBytes = 9518L * 1024
+// 2026-12-13 (#197 browser comments: picture when done, an open comment blocks picking, run 49045698305 on the branch):
+// +1 KiB, measured 9519 KiB (rounded up): the pick layer's open-comment branch, the done-hook that pictures a comment
+// and WebNavigator.withElementInView's reveal/restore scripts. Waste check: all of it is shared Browser-tab code the
+// web compiles anyway (the web has no page pictures, so it never calls the capture; the dead-code pass keeps the
+// lambda as it can't prove that). Measured + 1 from the rounded-up figure.
+val maxGzipBytes = 9520L * 1024
 
 // THE NATIVE EDITOR'S SYNTAX MODULE IS OUTSIDE THAT CEILING, with a ceiling of its own (M5).
 // `supermux-syntax.wasm` is 7.45 MB raw / 2.69 MB gzipped (editor-syntax/native/README.md): counted

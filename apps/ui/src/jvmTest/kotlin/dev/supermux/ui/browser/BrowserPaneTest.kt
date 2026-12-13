@@ -1002,8 +1002,9 @@ class BrowserPaneTest {
         onNodeWithText("1 comment", useUnmergedTree = true).assertExists()
         // And then picking goes on: the next click opens a new one.
         onNodeWithTag("browser-pick-layer").performMouseInput { click(center) }
-        waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag("browser-pin-2", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
-        onNodeWithTag("browser-pick-comment").assertExists()
+        // (The fake page answers one box, so the new pin reads as gone: its field is what says it was picked.)
+        waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag("browser-pick-comment").fetchSemanticsNodes().isNotEmpty() }
+        onNodeWithTag("browser-pin-1", useUnmergedTree = true).assertExists()
     }
 
     /** Picks a Pay button and comments [words] on it. */
