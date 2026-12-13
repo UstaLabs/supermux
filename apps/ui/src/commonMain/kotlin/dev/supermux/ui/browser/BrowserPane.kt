@@ -82,6 +82,8 @@ import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.async
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.roundToInt
 import kotlin.time.TimeSource
@@ -438,11 +440,27 @@ fun BrowserPane(
     val commentStates by commentStatesFlow.collectAsState()
     val accent = dev.supermux.ui.settings.kit.kitColors().accent
     val sendScope = rememberCoroutineScope()
+    // #197: a comment's picture is taken when it is done, of its element then: brought into view if the page scrolled
+    // it away, given a moment to paint, and the person's scroll put back. One at a time: each scrolls the page.
+    val pictures = platform.caps.pageScreenshots
+    val pictureLock = remember(view.id) { kotlinx.coroutines.sync.Mutex() }
+    suspend fun pictureOf(p: Pick): androidx.compose.ui.graphics.ImageBitmap? = pictureLock.withLock {
+        state.navigator.withElementInView(p.element.selector) { box ->
+            state.navigator.screenshot()?.let { cropWithPin(it, box, accent) }
+        }
+    }
+    pick.onDone = { p ->
+        if (pictures) {
+            p.picture?.cancel()
+            p.picture = sendScope.async { pictureOf(p) }
+        }
+    }
     fun sendComments(send: Boolean) {
         val sink = chat ?: return
+        // An open comment is done when it's sent (#197): its picture is taken now, as any done comment's.
+        pick.closeComment()
         val comments = pick.commented
         if (comments.isEmpty()) return
-        val pictures = platform.caps.pageScreenshots
         val address = shown?.let { displayAddress(it, previews.orEmpty(), byPort) }
         val url = when (address) {
             is DisplayAddress.Preview -> "http://localhost:${address.port}${address.path}"
@@ -451,11 +469,12 @@ fun BrowserPane(
         }
         val viewedAs = if (deviceOn && !phone) "${device.preset?.name ?: "Responsive"} · ${device.width}×${device.height}" else null
         sendScope.launch {
-            val page = if (pictures) state.navigator.screenshot() else null
             val images = mutableListOf<Pair<String, ByteArray>>()
             val outs = comments.map { p ->
                 val name = "comment-${p.number}.png"
-                val png = page?.let { pagePng(cropWithPin(it, p.box, accent)) }
+                // The picture taken when it was done; one that failed (or never started) is taken now, the same way.
+                val taken = p.picture?.let { d -> runCatching { d.await() }.getOrNull().takeUnless { d.isCancelled } }
+                val png = if (pictures) (taken ?: pictureOf(p))?.let(::pagePng) else null
                 if (png != null) images += name to png
                 CommentOut(p.number, p.comment, p.element.selector, p.element.text, name.takeIf { png != null })
             }

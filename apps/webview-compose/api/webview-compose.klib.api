@@ -1401,6 +1401,7 @@ final class dev.supermux.webview/WebNavigator { // dev.supermux.webview/WebNavig
     final fun reload() // dev.supermux.webview/WebNavigator.reload|reload(){}[0]
     final fun setZoom(kotlin/Float): kotlin/Boolean // dev.supermux.webview/WebNavigator.setZoom|setZoom(kotlin.Float){}[0]
     final fun stop() // dev.supermux.webview/WebNavigator.stop|stop(){}[0]
+    final suspend fun <#A1: kotlin/Any?> withElementInView(kotlin/String, kotlin/Long = ..., kotlin.coroutines/SuspendFunction1<dev.supermux.webview/PageBox, #A1>): #A1? // dev.supermux.webview/WebNavigator.withElementInView|withElementInView(kotlin.String;kotlin.Long;kotlin.coroutines.SuspendFunction1<dev.supermux.webview.PageBox,0:0>){0§<kotlin.Any?>}[0]
     final suspend fun boxesOf(kotlin.collections/List<kotlin/String>): kotlin.collections/List<dev.supermux.webview/PageBox?> // dev.supermux.webview/WebNavigator.boxesOf|boxesOf(kotlin.collections.List<kotlin.String>){}[0]
     final suspend fun elementAt(kotlin/Float, kotlin/Float, kotlin/Int = ...): dev.supermux.webview/PageElement? // dev.supermux.webview/WebNavigator.elementAt|elementAt(kotlin.Float;kotlin.Float;kotlin.Int){}[0]
     final suspend fun evaluateIsolated(kotlin/String): kotlin/String? // dev.supermux.webview/WebNavigator.evaluateIsolated|evaluateIsolated(kotlin.String){}[0]
