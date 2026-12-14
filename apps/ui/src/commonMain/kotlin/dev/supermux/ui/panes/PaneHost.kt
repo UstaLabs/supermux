@@ -972,7 +972,7 @@ private fun SplitHost(
         // #192: the child holding the expanded pane draws (and takes input) over its siblings, and while any pane
         // is lifted no split places its seams, this one's or one under the lifted pane.
         raised = LocalPaneExpand.current?.state?.shown?.let { g -> split.children.indexOfFirst { it.hasGroup(g) } }?.takeIf { it >= 0 },
-        seams = LocalPaneExpand.current?.state?.shown == null,
+        showSeams = LocalPaneExpand.current?.state?.shown == null,
         modifier = modifier,
     ) { index ->
         PaneHostNode(
@@ -1754,7 +1754,7 @@ fun PaneSplit(
     /** The child drawn over the others and their seams (#192: it holds the expanded pane); null for none. */
     raised: Int? = null,
     /** Whether the seams are placed: not while a pane is lifted over the area (#192), drawn and grabbed again after. */
-    seams: Boolean = true,
+    showSeams: Boolean = true,
     child: @Composable (index: Int) -> Unit,
 ) {
     val n = sizes.size
@@ -1835,7 +1835,7 @@ fun PaneSplit(
             // grabbed. Out of place one also cannot outrank it (Compose SUMS a node's place() zIndex and its
             // Modifier.zIndex, which had put the seams at 40 over a raised pane at 30), and they come back untouched
             // (composed all along) once the pane is back in its place.
-            if (seams && raised == null) {
+            if (showSeams) {
                 seams.forEachIndexed { i, p ->
                     val at = edges[i + 1] - (if (horizontal) p.width else p.height) / 2
                     if (horizontal) p.place(at, 0, zIndex = SeamZ) else p.place(0, at, zIndex = SeamZ)
