@@ -72,6 +72,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -275,7 +276,10 @@ internal fun linkRangeAt(text: AnnotatedString, layout: TextLayoutResult, positi
     return TextRange(link.start, link.end)
 }
 
-/** A markdown `Text` whose links select as a whole on right-click inside a [LinkSelectionContainer]. */
+/**
+ * A markdown `Text` whose links select as a whole on right-click inside a [LinkSelectionContainer], and open in the
+ * device's own browser on a long press (#199).
+ */
 @Composable
 internal fun MdText(
     text: AnnotatedString,
@@ -303,11 +307,15 @@ internal fun MdText(
             }
         }
     }
+    val platform = LocalPlatform.current
+    val haptics = LocalHapticFeedback.current
+    val longPress = if (!text.hasLinkAnnotations(0, text.length)) Modifier
+    else Modifier.longPressOpensLinksExternally(text, { layout }, haptics) { url -> runCatching { platform.openUrl(url) } }
     Text(
         text = text,
         // Last in the chain so pointer positions are in the text's own coordinates. The ink edge draws inside any
         // padding the caller set, in the text's coordinates too.
-        modifier = modifier.then(if (ink == null) Modifier else Modifier.inkEdge(ink) { layout }).then(linkModifier),
+        modifier = modifier.then(if (ink == null) Modifier else Modifier.inkEdge(ink) { layout }).then(linkModifier).then(longPress),
         color = color,
         fontWeight = fontWeight,
         textAlign = textAlign,
@@ -1120,17 +1128,28 @@ internal fun MarkdownImageLinkLine(
         loadFailed -> localized(Str.chatline_media_image_failed)
         else -> image.alt.ifEmpty { image.url }
     }
-    Text(
-        text = buildAnnotatedString {
+    val platform = LocalPlatform.current
+    val haptics = LocalHapticFeedback.current
+    var layout by remember { mutableStateOf<TextLayoutResult?>(null) }
+    val currentOnOpenUrl by rememberUpdatedState(onOpenUrl)
+    // Remembered, so the long-press handler keyed on it is not restarted by every recomposition.
+    val text = remember(image.url, label, linkColor) {
+        buildAnnotatedString {
             append("🖼 ")
             if (!isOpenableLink(image.url)) append(label) else withLink(
                 LinkAnnotation.Url(
                     image.url,
                     TextLinkStyles(SpanStyle(color = linkColor, textDecoration = TextDecoration.Underline)),
-                ) { onOpenUrl(image.url) },
+                ) { currentOnOpenUrl(image.url) },
             ) { append(label) }
-        },
+        }
+    }
+    Text(
+        text = text,
         style = MaterialTheme.typography.bodyLarge,
-        modifier = Modifier.testTag("md_image"),
+        onTextLayout = { layout = it },
+        // A long press opens the original in the device's own browser, as a chat link does (#199).
+        modifier = Modifier.testTag("md_image")
+            .longPressOpensLinksExternally(text, { layout }, haptics) { url -> runCatching { platform.openUrl(url) } },
     )
 }
