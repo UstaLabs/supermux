@@ -17,9 +17,11 @@ import androidx.compose.ui.text.TextLayoutResult
 /** The web link (`LinkAnnotation.Url`) under [position], if any. A file link is not one. */
 internal fun webLinkAt(text: AnnotatedString, layout: TextLayoutResult, position: Offset): AnnotatedString.Range<LinkAnnotation.Url>? {
     if (text.isEmpty()) return null
-    val offset = layout.getOffsetForPosition(position).coerceAtMost(text.length - 1)
-    // getOffsetForPosition clamps to the nearest character: a press in the blank after a line is not on its link.
-    if (!layout.getBoundingBox(offset).contains(position)) return null
+    // getOffsetForPosition answers the nearest CURSOR gap, so the character under the finger is the one after that gap
+    // or the one before it. Neither box holding the point (the blank after a line) means no link.
+    val cursor = layout.getOffsetForPosition(position)
+    val offset = listOf(cursor, cursor - 1).firstOrNull { it in text.indices && layout.getBoundingBox(it).contains(position) }
+        ?: return null
     val link = text.getLinkAnnotations(offset, offset + 1).firstOrNull() ?: return null
     val url = link.item as? LinkAnnotation.Url ?: return null
     return AnnotatedString.Range(url, link.start, link.end)
@@ -48,9 +50,7 @@ internal fun Modifier.longPressOpensLinksExternally(
     awaitEachGesture {
         val down = awaitFirstDown(requireUnconsumed = true, pass = PointerEventPass.Initial)
         if (down.type == PointerType.Mouse) return@awaitEachGesture
-        val link = layout()?.let { webLinkAt(text, it, down.position) }
-        println("[#199] down ${down.type} at ${down.position} layout=${layout() != null} link=${link?.item?.url}")
-        if (link == null) return@awaitEachGesture
+        val link = layout()?.let { webLinkAt(text, it, down.position) } ?: return@awaitEachGesture
         down.consume()
         val slop = viewConfiguration.touchSlop
         val press = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
@@ -67,11 +67,9 @@ internal fun Modifier.longPressOpensLinksExternally(
                     change.isConsumed || (change.position - down.position).getDistance() > slop -> LinkPress.Gone
                     else -> null
                 }
-                println("[#199] ${event.type} n=${event.changes.size} mine=${change != null} pressed=${change?.pressed} consumed=${change?.isConsumed} d=${change?.let { (it.position - down.position).getDistance() }} slop=$slop -> $result")
             }
             result
         }
-        println("[#199] press=$press")
         when (press) {
             LinkPress.Tap -> link.item.linkInteractionListener?.onClick(link.item)
             LinkPress.Gone -> Unit
