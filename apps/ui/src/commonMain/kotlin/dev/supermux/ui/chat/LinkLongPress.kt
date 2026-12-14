@@ -48,7 +48,9 @@ internal fun Modifier.longPressOpensLinksExternally(
     awaitEachGesture {
         val down = awaitFirstDown(requireUnconsumed = true, pass = PointerEventPass.Initial)
         if (down.type == PointerType.Mouse) return@awaitEachGesture
-        val link = layout()?.let { webLinkAt(text, it, down.position) } ?: return@awaitEachGesture
+        val link = layout()?.let { webLinkAt(text, it, down.position) }
+        println("[#199] down ${down.type} at ${down.position} layout=${layout() != null} link=${link?.item?.url}")
+        if (link == null) return@awaitEachGesture
         down.consume()
         val slop = viewConfiguration.touchSlop
         val press = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
@@ -57,15 +59,19 @@ internal fun Modifier.longPressOpensLinksExternally(
                 val event = awaitPointerEvent(PointerEventPass.Initial)
                 val change = event.changes.firstOrNull { it.id == down.id }
                 result = when {
-                    // A second finger (a pinch) or another handler taking the pointer: not ours any more.
-                    change == null || event.changes.size > 1 -> LinkPress.Gone
+                    // An event about other pointers only (a synthetic hover move, say) says nothing about this finger.
+                    change == null -> null
+                    // A second finger down (a pinch), or another handler taking this one: not ours any more.
+                    event.changes.any { it.id != down.id && it.pressed } -> LinkPress.Gone
                     change.changedToUpIgnoreConsumed() -> LinkPress.Tap.also { change.consume() }
                     change.isConsumed || (change.position - down.position).getDistance() > slop -> LinkPress.Gone
                     else -> null
                 }
+                println("[#199] ${event.type} n=${event.changes.size} mine=${change != null} pressed=${change?.pressed} consumed=${change?.isConsumed} d=${change?.let { (it.position - down.position).getDistance() }} slop=$slop -> $result")
             }
             result
         }
+        println("[#199] press=$press")
         when (press) {
             LinkPress.Tap -> link.item.linkInteractionListener?.onClick(link.item)
             LinkPress.Gone -> Unit
