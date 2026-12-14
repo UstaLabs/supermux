@@ -267,11 +267,8 @@ private fun SelectionState.selectLinkIn(text: String, range: TextRange) {
 
 /** The link under [position], if any, as a range of [text]. */
 internal fun linkRangeAt(text: AnnotatedString, layout: TextLayoutResult, position: Offset): TextRange? {
-    if (text.isEmpty()) return null
-    val offset = layout.getOffsetForPosition(position).coerceAtMost(text.length - 1)
-    // getOffsetForPosition clamps to the nearest character, so a click in the blank space after a
-    // line would otherwise pick up a link that merely ends the line.
-    if (!layout.getBoundingBox(offset).contains(position)) return null
+    // The character under the pointer, not the nearest cursor gap (a click on a character's left half missed).
+    val offset = charOffsetAt(text, layout, position) ?: return null
     val link = text.getLinkAnnotations(offset, offset + 1).firstOrNull() ?: return null
     return TextRange(link.start, link.end)
 }

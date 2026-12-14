@@ -14,14 +14,19 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.TextLayoutResult
 
+/**
+ * The character under [position], if any. getOffsetForPosition answers the nearest CURSOR gap, so the character is the
+ * one after that gap or the one before it; neither box holding the point (the blank after a line) means none.
+ */
+internal fun charOffsetAt(text: AnnotatedString, layout: TextLayoutResult, position: Offset): Int? {
+    if (text.isEmpty()) return null
+    val cursor = layout.getOffsetForPosition(position)
+    return listOf(cursor, cursor - 1).firstOrNull { it in text.indices && layout.getBoundingBox(it).contains(position) }
+}
+
 /** The web link (`LinkAnnotation.Url`) under [position], if any. A file link is not one. */
 internal fun webLinkAt(text: AnnotatedString, layout: TextLayoutResult, position: Offset): AnnotatedString.Range<LinkAnnotation.Url>? {
-    if (text.isEmpty()) return null
-    // getOffsetForPosition answers the nearest CURSOR gap, so the character under the finger is the one after that gap
-    // or the one before it. Neither box holding the point (the blank after a line) means no link.
-    val cursor = layout.getOffsetForPosition(position)
-    val offset = listOf(cursor, cursor - 1).firstOrNull { it in text.indices && layout.getBoundingBox(it).contains(position) }
-        ?: return null
+    val offset = charOffsetAt(text, layout, position) ?: return null
     val link = text.getLinkAnnotations(offset, offset + 1).firstOrNull() ?: return null
     val url = link.item as? LinkAnnotation.Url ?: return null
     return AnnotatedString.Range(url, link.start, link.end)
