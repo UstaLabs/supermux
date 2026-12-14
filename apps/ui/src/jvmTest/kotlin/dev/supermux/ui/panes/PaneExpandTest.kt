@@ -8,7 +8,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.runComposeUiTest
@@ -74,6 +78,58 @@ class PaneExpandTest {
         assertEquals(before, after)
         onNodeWithTag("body-chat").assertExists()
         assertEquals(0, edits, "expanding never edits the tree")
+    }
+
+    /**
+     * Ahmet's bug: the split seam under an expanded pane was still drawn (a teal line across it) and still grabbed a
+     * drag. Compose adds a node's place() zIndex to its Modifier.zIndex, so the seam sat at 40 over the raised pane's 30.
+     * While a pane is expanded nothing of the layout below may be seen or reached; collapsed, the seams work again.
+     */
+    @Test
+    fun theSeamsBelowAnExpandedPaneAreNeitherDrawnNorGrabbed() = runComposeUiTest {
+        val state = PaneExpandState()
+        var edits = 0
+        setContent {
+            Box(Modifier.size(1000.dp, 600.dp)) {
+                PaneHost(layout = layout, onLayoutChange = { edits++ }, expand = state, modifier = Modifier.fillMaxSize()) { id ->
+                    Box(Modifier.fillMaxSize().testTag("body-$id"))
+                }
+            }
+        }
+        // The row's seam (chat | right column): the widest one, a vertical line from top to bottom.
+        fun seams() = onAllNodesWithTag("splitter-0").fetchSemanticsNodes()
+        val rowSeam = seams().maxBy { it.boundsInRoot.height }.boundsInRoot.center
+        // The column's seam (browser / terminal), under the expanded chat.
+        val columnSeam = seams().maxBy { it.boundsInRoot.width }.boundsInRoot.center
+        fun dragAcross(at: Offset) {
+            onRoot().performTouchInput {
+                down(at)
+                moveBy(Offset(60f, 60f))
+                moveBy(Offset(60f, 60f))
+                up()
+            }
+            mainClock.advanceTimeBy(500)
+            waitForIdle()
+        }
+
+        for (group in listOf("top", "left")) {
+            state.expand(group)
+            mainClock.advanceTimeBy(1_000)
+            waitForIdle()
+            assertTrue(state.othersCovered)
+            assertTrue(seams().none { it.layoutInfo.isPlaced }, "no seam is placed under expanded $group")
+            dragAcross(rowSeam)
+            dragAcross(columnSeam)
+            assertEquals(0, edits, "a drag across expanded $group resizes nothing below it")
+            state.collapse()
+            mainClock.advanceTimeBy(1_000)
+            waitForIdle()
+        }
+
+        // Back in place, the same seams are there and drag again.
+        assertEquals(2, seams().count { it.layoutInfo.isPlaced })
+        dragAcross(rowSeam)
+        assertTrue(edits > 0, "the seam resizes once the pane is collapsed")
     }
 
     @Test

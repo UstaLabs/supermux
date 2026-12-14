@@ -427,7 +427,10 @@ fun PaneHost(
 /** The empty strip tail a pane's ⤢ needs to show in (#192): its 26 dp button and a little air. */
 private val ExpandEndRoom = 40.dp
 
-/** Above a split's seams (20): the child holding an expanded pane (#192). */
+/** A split's seams, over its panes. */
+private const val SeamZ = 20f
+
+/** Above a split's seams ([SeamZ]): the child holding an expanded pane (#192). */
 private const val RaisedPaneZ = 30f
 
 /** Smallest a pane gets when the whole pane area shrinks; past it the next pane inward gives. */
@@ -1824,9 +1827,15 @@ fun PaneSplit(
                 val z = if (i == raised) RaisedPaneZ else 0f
                 if (horizontal) p.place(edges[i], 0, zIndex = z) else p.place(0, edges[i], zIndex = z)
             }
-            seams.forEachIndexed { i, p ->
-                val at = edges[i + 1] - (if (horizontal) p.width else p.height) / 2
-                if (horizontal) p.place(at, 0, zIndex = 20f) else p.place(0, at, zIndex = 20f)
+            // #192: while a child is raised over the others, its siblings' seams are not placed at all: not drawn,
+            // not hovered, not grabbed. Out of place they also cannot outrank it (Compose SUMS a node's place() zIndex
+            // and its Modifier.zIndex, which put the seams at 40 over a raised pane at 30), and they come back
+            // untouched once the pane is back in its place.
+            if (raised == null) {
+                seams.forEachIndexed { i, p ->
+                    val at = edges[i + 1] - (if (horizontal) p.width else p.height) / 2
+                    if (horizontal) p.place(at, 0, zIndex = SeamZ) else p.place(0, at, zIndex = SeamZ)
+                }
             }
         }
     }
