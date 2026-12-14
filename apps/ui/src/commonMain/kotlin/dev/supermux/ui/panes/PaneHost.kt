@@ -969,8 +969,10 @@ private fun SplitHost(
             applyEdit { root -> writes.fold(root) { t, (p, sizes) -> setSplitSizes(t, p, sizes) } }
         },
         liveSizes = { fit?.sizesAt(path) },
-        // #192: the child holding the expanded pane draws (and takes input) over its siblings and their seams.
+        // #192: the child holding the expanded pane draws (and takes input) over its siblings, and while any pane
+        // is lifted no split places its seams, this one's or one under the lifted pane.
         raised = LocalPaneExpand.current?.state?.shown?.let { g -> split.children.indexOfFirst { it.hasGroup(g) } }?.takeIf { it >= 0 },
+        seams = LocalPaneExpand.current?.state?.shown == null,
         modifier = modifier,
     ) { index ->
         PaneHostNode(
@@ -1751,6 +1753,8 @@ fun PaneSplit(
     liveSizes: () -> List<Double>? = { null },
     /** The child drawn over the others and their seams (#192: it holds the expanded pane); null for none. */
     raised: Int? = null,
+    /** Whether the seams are placed: not while a pane is lifted over the area (#192), drawn and grabbed again after. */
+    seams: Boolean = true,
     child: @Composable (index: Int) -> Unit,
 ) {
     val n = sizes.size
@@ -1827,11 +1831,11 @@ fun PaneSplit(
                 val z = if (i == raised) RaisedPaneZ else 0f
                 if (horizontal) p.place(edges[i], 0, zIndex = z) else p.place(0, edges[i], zIndex = z)
             }
-            // #192: while a child is raised over the others, its siblings' seams are not placed at all: not drawn,
-            // not hovered, not grabbed. Out of place they also cannot outrank it (Compose SUMS a node's place() zIndex
-            // and its Modifier.zIndex, which put the seams at 40 over a raised pane at 30), and they come back
-            // untouched once the pane is back in its place.
-            if (raised == null) {
+            // #192: while a pane is lifted over the area, no seam is placed at all: not drawn, not hovered, not
+            // grabbed. Out of place one also cannot outrank it (Compose SUMS a node's place() zIndex and its
+            // Modifier.zIndex, which had put the seams at 40 over a raised pane at 30), and they come back untouched
+            // (composed all along) once the pane is back in its place.
+            if (seams && raised == null) {
                 seams.forEachIndexed { i, p ->
                     val at = edges[i + 1] - (if (horizontal) p.width else p.height) / 2
                     if (horizontal) p.place(at, 0, zIndex = SeamZ) else p.place(0, at, zIndex = SeamZ)
