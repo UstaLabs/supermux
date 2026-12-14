@@ -202,8 +202,8 @@ internal object WebShim {
      * Scroll chaining: what a user's wheel or one-finger drag can't scroll in the page goes to the app over the port, so
      * the list around the view scrolls instead. Only input the browser made counts (`isTrusted`), unless the engine was
      * built for a test. The page's own scrolling runs first: along the target's scroll containers, up to the root,
-     * whatever room each has in that direction takes its share, and `overscroll-behavior: contain` or `none` keeps the
-     * rest in the page. A drag over an element whose `touch-action` (or an ancestor's) keeps the browser from panning
+     * whatever room each has in that direction takes its share, and `overscroll-behavior: contain` or `none` on one that
+     * scrolls on that axis keeps the rest in the page. On one that doesn't (a root as tall as its view) it keeps nothing. A drag over an element whose `touch-action` (or an ancestor's) keeps the browser from panning
      * an axis is the page's on that axis: a canvas with `touch-action: none` (a 3D scene, a map) keeps its drags. Deltas
      * are in CSS px, positive down and right (the DOM's sign); a drag that ends while chaining also sends its release
      * velocity, in CSS px per second.
@@ -263,19 +263,20 @@ internal object WebShim {
         : (sign > 0 ? el.scrollWidth - el.clientWidth - abs(el.scrollLeft) : abs(el.scrollLeft));
       return r > 0 ? r : 0;
     }
+    // An element keeps the overscroll only on an axis it scrolls on: a page as tall as its view (a card in a chat sized
+    // to its page) whose root says overscroll-behavior none, to stop iOS's bounce, still hands the wheel on (#198).
     function leftOver(chain, axis, delta) {
       if (!(delta > 0 || delta < 0)) return 0;
-      var sign = delta > 0 ? 1 : -1, left = sign * delta, list = chain.list, last = null;
+      var sign = delta > 0 ? 1 : -1, left = sign * delta, list = chain.list;
       for (var i = 0; i < list.length; i++) {
         var c = list[i], el = c.el;
-        last = c;
         if (!(axis === 'y' ? c.y : c.x)) continue;
         if (axis === 'y' ? el.scrollHeight > el.clientHeight : el.scrollWidth > el.clientWidth) {
           left -= roomOn(el, axis, sign);
           if (left <= 0 || (axis === 'y' ? c.keepY : c.keepX)) return 0;
         }
       }
-      return last && (axis === 'y' ? last.keepY : last.keepX) ? 0 : sign * left;
+      return sign * left;
     }
     // A wheel gesture: wheels over one element, each within GESTURE ms of the last.
     var GESTURE = 250, wheelChain = null, wheelOver = null, wheelAt = -1e9;

@@ -44,7 +44,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -1016,7 +1015,6 @@ fun ChatPanel(
     // The list's bottom inset follows the chrome: with the composer tucked away the last row would sit on the window's
     // edge, so it gets the breathing room the composer's own padding gave it. Read as the list MEASURES (it asks for its
     // padding then), so the slide relayouts the list each frame without recomposing the transcript.
-    val transcriptPadding = remember { ChromeFollowingPadding(top = Space.md) { Space.xl * (1f - chromeFraction) } }
     // The composer growing back shrinks the viewport; FOLLOWING keeps the end on screen through it (TranscriptScroll).
 
     // The WHOLE panel accepts dropped files, not just the composer card: a drop on the transcript
@@ -1331,20 +1329,21 @@ fun ChatPanel(
                 LocalHtmlCards provides actions.htmlCards,
             ) {
             LocalChatCompositionProbe.current?.let { probe -> androidx.compose.runtime.SideEffect { probe("transcript") } }
+            // #198: the list fills the chat and the reading width is its side padding, so a wheel or a drag in the
+            // margins beside the column scrolls it too.
+            androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) {
+            val side = timelineSidePadding(maxWidth, compact = LocalWindowWidthClass.current == WindowWidthClass.Compact, gutter = if (pointer) Space.lg else Space.md)
+            val contentPadding = remember(side) { ChromeFollowingPadding(top = Space.md, side = side) { Space.xl * (1f - chromeFraction) } }
             LazyColumn(
                 state = listState,
-                // widthIn BEFORE fillMaxHeight: cap the reading width first, then fill the height.
                 modifier = Modifier
                     // Card #121: the keyboard, the composer or the chrome changing the transcript's height keep a
                     // FOLLOWING end on screen in the same layout pass (before the list measures), not a frame later.
                     .then(scroll.holdEndThroughResize { if (holding) lastRow else -1 })
-                    .timelineReadingWidth()
-                    .fillMaxHeight()
-                    .padding(horizontal = if (pointer) Space.lg else Space.md),
-                // Vertical inset as CONTENT padding, not a Modifier pad: a Modifier pad clips the
-                // scroll viewport so rows pop into view at a hard edge instead of scrolling under
-                // the scrim.
-                contentPadding = transcriptPadding,
+                    .fillMaxSize(),
+                // Insets as CONTENT padding, not a Modifier pad: a Modifier pad clips the scroll viewport so rows pop
+                // into view at a hard edge instead of scrolling under the scrim, and leaves the sides out of the list.
+                contentPadding = contentPadding,
                 verticalArrangement = Arrangement.spacedBy(0.dp),
             ) {
                 itemsIndexed(timelineItems, key = { i, _ -> timelineKeys[i] }) { i, item ->
@@ -1420,6 +1419,7 @@ fun ChatPanel(
                         item(key = "__waiting__") { WaitingIndicator(agent.bgOpen) }
                     }
                 }
+            }
             }
             }
         }
@@ -1942,13 +1942,17 @@ private const val REVEAL_HOLD_MS = 900L
 private const val REVEAL_FADE_MS = 1_200
 
 /**
- * A lazy list's content padding: [top], and a [bottom] that follows the chrome's slide. A lazy list asks for its padding
+ * A lazy list's content padding: [top], [side] left and right, and a [bottom] that follows the chrome's slide. A lazy list asks for its padding
  * as it measures, so [bottom] is read in the layout phase and an animation drives it without recomposing the list.
  */
-private class ChromeFollowingPadding(private val top: androidx.compose.ui.unit.Dp, private val bottom: () -> androidx.compose.ui.unit.Dp) : PaddingValues {
-    override fun calculateLeftPadding(layoutDirection: androidx.compose.ui.unit.LayoutDirection) = 0.dp
+private class ChromeFollowingPadding(
+    private val top: androidx.compose.ui.unit.Dp,
+    private val side: androidx.compose.ui.unit.Dp,
+    private val bottom: () -> androidx.compose.ui.unit.Dp,
+) : PaddingValues {
+    override fun calculateLeftPadding(layoutDirection: androidx.compose.ui.unit.LayoutDirection) = side
     override fun calculateTopPadding() = top
-    override fun calculateRightPadding(layoutDirection: androidx.compose.ui.unit.LayoutDirection) = 0.dp
+    override fun calculateRightPadding(layoutDirection: androidx.compose.ui.unit.LayoutDirection) = side
     override fun calculateBottomPadding() = bottom()
 }
 

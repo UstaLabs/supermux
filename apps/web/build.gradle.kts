@@ -404,7 +404,12 @@ val distDir = layout.buildDirectory.dir("dist/wasmJs/productionExecutable")
 // and WebNavigator.withElementInView's reveal/restore scripts. Waste check: all of it is shared Browser-tab code the
 // web compiles anyway (the web has no page pictures, so it never calls the capture; the dead-code pass keeps the
 // lambda as it can't prove that). Measured + 1 from the rounded-up figure.
-val maxGzipBytes = 9520L * 1024
+// 2026-12-14 (#198 the wheel scrolls the chat over a card and in the margins, run 49178540749 on the branch): under
+// 1 KiB, measured 9520.x KiB (dev 9519.x): the transcript list fills the chat and takes the reading width as its side
+// padding (a BoxWithConstraints around it, ChromeFollowingPadding's two sides), plus three lines of the card shim.
+// Waste check: all of it runs on the web, where both bugs were reported. Measured + 1 from the rounded-up figure (9521),
+// which leaves release.yml's slightly higher figure room.
+val maxGzipBytes = 9522L * 1024
 
 // THE NATIVE EDITOR'S SYNTAX MODULE IS OUTSIDE THAT CEILING, with a ceiling of its own (M5).
 // `supermux-syntax.wasm` is 7.45 MB raw / 2.69 MB gzipped (editor-syntax/native/README.md): counted

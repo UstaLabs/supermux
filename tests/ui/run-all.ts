@@ -24,6 +24,7 @@ import { main as voiceRecorder } from "./voice-recorder.spec"
 import { main as dictationStream } from "./dictation-stream.spec"
 import { main as pushBanner } from "./push-banner.spec"
 import { main as bundleSmoke } from "./bundle-smoke.spec"
+import { main as chatWheel } from "./chat-wheel.spec"
 
 const JOURNEYS: Array<[string, () => Promise<void>]> = [
   ["core-journey", coreJourney],
@@ -31,6 +32,8 @@ const JOURNEYS: Array<[string, () => Promise<void>]> = [
   ["voice-recorder", voiceRecorder],
   ["dictation-stream", dictationStream],
   ["push-banner", pushBanner],
+  // #198: the wheel scrolls the chat over a tall HTML card and in the margins beside the column.
+  ["chat-wheel", chatWheel],
   // Last: it opens a Terminal tab in the shared workspace, which no journey above expects.
   ["bundle-smoke", bundleSmoke],
 ]
