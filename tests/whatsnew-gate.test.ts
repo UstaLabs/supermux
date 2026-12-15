@@ -45,7 +45,7 @@ test("the release PR's title names its version", () => {
 
 test("every edition the app lists exists and passes", () => {
   const src = readFileSync(resolve(import.meta.dir, "../apps/ui/src/commonMain/kotlin/dev/supermux/ui/whatsnew/WhatsNew.kt"), "utf8")
-  const list = /val EDITIONS: List<String> = listOf\(([^)]*)\)/.exec(src)![1].match(/"([^"]+)"/g)!.map(s => s.slice(1, -1))
+  const list = /val EDITIONS: List<String> = listOf\(([^)]*)\)/.exec(src)![1]!.match(/"([^"]+)"/g)!.map(s => s.slice(1, -1))
   expect(list).toContain("0.18.6")
   for (const v of list) {
     const f = resolve(import.meta.dir, "..", editionPath(v))
