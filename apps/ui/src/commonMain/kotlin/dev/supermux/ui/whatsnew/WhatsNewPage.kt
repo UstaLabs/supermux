@@ -43,10 +43,13 @@ import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import dev.supermux.ui.i18n.localized
+import dev.supermux.ui.i18n.shownLanguageTag
 
 /** What the page can ask the app for, by the name it uses (`data-actions`, `hostBridge.call('whatsnew', {action})`). */
 enum class WhatsNewAction(val id: String) {
     Done("done"), Notes("notes"), Settings("settings"), ResumeSetting("resume-setting"), Browser("browser"), CardPrompt("card"),
+    /** Settings › Channels (#79). */
+    ChannelSettings("channels"),
 }
 
 /** The action a page's call names, or null for anything else. */
@@ -58,12 +61,20 @@ fun whatsNewAction(params: JsonElement): WhatsNewAction? {
 private val HTML_OPEN = Regex("<html(?=[\\s>])", RegexOption.IGNORE_CASE)
 
 /**
- * The page an edition shows: [page] told its [platform] (`data-platform`, empty where unknown) and the [actions] the
- * app takes (`data-actions`), with the theme a card gets.
+ * The page an edition shows: [page] told its [platform] (`data-platform`, empty where unknown), the [actions] the
+ * app takes (`data-actions`) and the app's [language] (`data-lang`, "en" or "tr": an edition carries both), with the
+ * theme a card gets.
  */
-internal fun whatsNewDocument(page: String, theme: CardTheme, platform: ReleasePlatform?, actions: Set<WhatsNewAction>): String {
+internal fun whatsNewDocument(
+    page: String,
+    theme: CardTheme,
+    platform: ReleasePlatform?,
+    actions: Set<WhatsNewAction>,
+    language: String = "en",
+): String {
     val names = actions.sortedBy { it.ordinal }.joinToString(" ") { it.id }
-    val told = HTML_OPEN.replaceFirst(page, "<html data-platform=\"${platform?.id.orEmpty()}\" data-actions=\"$names\"")
+    val lang = language.filter { it.isLetterOrDigit() || it == '-' }
+    val told = HTML_OPEN.replaceFirst(page, "<html data-platform=\"${platform?.id.orEmpty()}\" data-actions=\"$names\" data-lang=\"$lang\"")
     return cardDocument(told, theme)
 }
 
@@ -100,7 +111,10 @@ fun WhatsNewPage(
         )
         Box(Modifier.weight(1f).fillMaxWidth()) {
             val html = page ?: return@Box
-            val content = remember(html, theme, platform, actions) { WebContent.Html(whatsNewDocument(html, theme, platform, actions)) }
+            val language = shownLanguageTag()
+            val content = remember(html, theme, platform, actions, language) {
+                WebContent.Html(whatsNewDocument(html, theme, platform, actions, language))
+            }
             EditionView(content, theme, onAction)
         }
     }

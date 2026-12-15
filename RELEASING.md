@@ -36,6 +36,23 @@ git checkout main && git merge dev && git push
 git tag v0.12.0 && git push origin v0.12.0
 ```
 
+## What's new
+
+Every stable release ships an in-app **What's new** edition for what it brings: the page the app offers once after
+an update (`apps/ui/src/commonMain/composeResources/files/whatsnew/<version>.html`, listed in `EDITIONS` in
+`ui/whatsnew/WhatsNew.kt`). Its chapters are the big new features, each a real-app scene from the website's kit
+(UstaLabs/supermux-website `app/*-scene.js`, bundled by `bun scripts/sync-site-kit.ts <website sha>`), in English
+and Turkish; smaller items are one line each under "Also in this release". Ahmet sees a preview before it is built.
+
+- Start it while the release is being assembled, not at tag time: each landed card with something a user can see
+  is a candidate chapter.
+- The edition is the release's notes: `scripts/whatsnew-notes.ts` writes GitHub's "What's new" and the store text
+  from it. A chapter can carry `"since"` (an earlier release that shipped without an edition); GitHub's notes leave
+  those out, the store text keeps them.
+- Gate: the release PR (`Release vX.Y.Z`, dev → main) fails CI's `whatsnew` job without the edition, and
+  release.yml's classify job fails the tag. A release with nothing to show (a hotfix) says why on a line of its own
+  in the release PR: `No What's new: <reason>`.
+
 ## Who gets prompted
 
 A build follows a channel according to **its own version**: a build whose version has a

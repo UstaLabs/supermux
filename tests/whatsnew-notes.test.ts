@@ -37,10 +37,31 @@ test("a store lists only what its platform has, untagged", () => {
 })
 
 test("every chapter of a shipped edition has a title", () => {
-  const html = readFileSync(resolve(import.meta.dir, "..", editionPath("0.18.0")), "utf8")
-  const edition = readEdition(html)
-  expect(edition.version).toBe("0.18.0")
-  for (const c of edition.chapters) expect(c.title?.length ?? 0).toBeGreaterThan(0)
+  for (const version of ["0.18.0", "0.18.6"]) {
+    const html = readFileSync(resolve(import.meta.dir, "..", editionPath(version)), "utf8")
+    const edition = readEdition(html)
+    expect(edition.version).toBe(version)
+    for (const c of edition.chapters) expect(c.title?.length ?? 0).toBeGreaterThan(0)
+  }
+})
+
+// #175: an edition can introduce features an earlier release shipped without one
+const catchUp = `<script type="application/json" id="edition">
+{"version":"9.9.9","since":"9.9.0","chapters":[
+  {"id":"applets","title":"Applets","since":"9.9.4","on":["mac","iphone"]},
+  {"id":"share","title":"Share to your agents","since":"9.9.5","on":["android"]},
+  {"id":"fresh","title":"Something new in this one","since":"9.9.9"}
+]}
+</script>`
+
+test("GitHub leaves out what an earlier release introduced: its own notes already have it", () => {
+  expect(githubHighlights(readEdition(catchUp))).toEqual(["- Something new in this one"])
+  expect(githubHighlights(readEdition(catchUp.replace(',\n  {"id":"fresh","title":"Something new in this one","since":"9.9.9"}', "")))).toEqual([])
+})
+
+test("a store lists earlier releases' chapters too: its users never saw them", () => {
+  expect(storeText(readEdition(catchUp), "iphone")).toBe("• Applets\n• Something new in this one")
+  expect(storeText(readEdition(catchUp), "android")).toBe("• Share to your agents\n• Something new in this one")
 })
 
 test("a page without a manifest is refused", () => {
