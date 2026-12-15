@@ -51,6 +51,17 @@ jobs:
             echo "::error::${GITHUB_REF_NAME} is on the $CHANNEL channel but its commit is not on origin/$BRANCH"
             exit 1
           fi
+      - uses: oven-sh/setup-bun@v2
+        if: github.ref_type == 'tag'
+      - name: What's new edition (#175)
+        # A stable release ships its in-app edition, or its release PR says "No What's new: <reason>". ci.yml checks
+        # the release PR already; this is the backstop for a tag cut by hand. It runs before anything is built.
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "repos/${GITHUB_REPOSITORY}/commits/${GITHUB_SHA}/pulls" --jq '.[0].body // ""' > /tmp/pr-body.txt 2>/dev/null || : > /tmp/pr-body.txt
+          bun scripts/whatsnew-gate.ts "$GITHUB_REF_NAME" --pr-body /tmp/pr-body.txt
 
   build-binaries:
     strategy:

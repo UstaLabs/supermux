@@ -1,7 +1,7 @@
 {
   "repo": "UstaLabs/supermux-website",
-  "sha": "e3ee5974ed814509aee24fb9bd982eaab63a993c",
-  "sha256": "64a7f2b9e91115897e14792621da33815a16c5ddfc70faed2100b08b0c837b9a",
+  "sha": "d897e598e2d837edc34426a4a37b2578a95aa275",
+  "sha256": "fd7cb658b0e1c6c56d6e350c2e4e373a25170502607246945e46e72b4e16c5cc",
   "files": [
     "assets/fonts/geist-400.woff2",
     "assets/fonts/geist-500.woff2",
@@ -16,9 +16,15 @@
     "app/resume-scene.css",
     "app/restart-scene.css",
     "app/settings-scene.css",
+    "app/channels-scene.css",
+    "app/agentbrowser-scene.css",
+    "app/widgets3-scene.css",
+    "app/notify2-scene.css",
+    "app/expand-scene.css",
     "app/replay-data.js",
     "app/agents-data.js",
     "app/avatar.js",
+    "app/applet-icons.js",
     "app/app.js",
     "app/scene-kit.js",
     "app/browser-scene.js",
@@ -27,6 +33,11 @@
     "app/offline-scene.js",
     "app/resume-scene.js",
     "app/restart-scene.js",
-    "app/settings-scene.js"
+    "app/settings-scene.js",
+    "app/channels-scene.js",
+    "app/agentbrowser-scene.js",
+    "app/widgets3-scene.js",
+    "app/notify2-scene.js",
+    "app/expand-scene.js"
   ]
 }

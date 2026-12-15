@@ -133,6 +133,19 @@ class WhatsNewTest {
         assertEquals(listOf("0.17.9", "0.17.7"), tracker(store, "0.17.9", editions).start(existingInstall = true))
     }
 
+    // #175: v0.18.5 shipped without an edition; v0.18.6's introduces its features. A device that ran 0.18.5 (and closed
+    // 0.18.0's card there, so it settled at 0.18.5) is still offered it on 0.18.6, and so is one coming from older.
+    @Test fun a_device_that_settled_on_a_release_without_an_edition_is_offered_the_next_one() = runTest {
+        val editions = listOf("0.18.0", "0.18.6")
+        val store = FakeSettingsStore()
+        tracker(store, "0.18.5", editions).apply { start(existingInstall = true); settle() }
+        assertEquals("0.18.5", store.map.value[WhatsNewTracker.SEEN_KEY])
+        assertEquals(listOf("0.18.6"), tracker(store, "0.18.6", editions).start(existingInstall = true))
+        val older = FakeSettingsStore()
+        tracker(older, "0.18.3", editions).apply { start(existingInstall = true); settle() }
+        assertEquals(listOf("0.18.6"), tracker(older, "0.18.6", editions).start(existingInstall = true))
+    }
+
     @Test fun an_edition_newer_than_the_running_build_is_not_offered() = runTest {
         assertTrue(tracker(FakeSettingsStore(), "0.17.6").start(existingInstall = true).isEmpty())
     }

@@ -1352,6 +1352,7 @@ fun SupermuxApp(
                                                 WhatsNewAction.ResumeSetting -> ui.openSettings(SettingsSection.Providers, anchor = "limit-resume")
                                                 WhatsNewAction.Browser -> ui.requestBrowserTab()
                                                 WhatsNewAction.CardPrompt -> ui.askAgentForCard(cardPrompt)
+                                                WhatsNewAction.ChannelSettings -> ui.openSettings(SettingsSection.Channels)
                                             }
                                         },
                                         onBack = { ui.goBack() },
