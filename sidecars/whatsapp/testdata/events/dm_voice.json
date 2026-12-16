@@ -1,0 +1,33 @@
+{
+  "data": {
+    "account": "a_test",
+    "chat": {
+      "ref": "15550000002@s.whatsapp.net",
+      "name": "Someone",
+      "kind": "direct"
+    },
+    "message": {
+      "ext_id": "3EB0dm_voice",
+      "at": "2025-12-02T00:00:00Z",
+      "sender": {
+        "ref": "15550000002@s.whatsapp.net",
+        "name": "Someone",
+        "is_self": false
+      },
+      "text": "",
+      "mentions": [],
+      "reply_to": null,
+      "thread": null,
+      "files": [
+        {
+          "ref": "Qi8SFmF1ZGlvL29nZzsgY29kZWNzPW9wdXMggCAoAzABOgEJSgsvdi90NjIvZmFrZQ",
+          "kind": "voice",
+          "mime": "audio/ogg; codecs=opus",
+          "size": 4096,
+          "seconds": 3
+        }
+      ]
+    }
+  },
+  "event": "message"
+}

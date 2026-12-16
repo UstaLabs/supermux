@@ -78,6 +78,16 @@
     <string name="page_permission_allow">Allow</string>
     <string name="page_permission_block">Block</string>
     <string name="page_permission_os_denied">supermux isn't allowed to use this — turn it on in this device's settings</string>
+    <string name="browser_search_title">Search engine</string>
+    <string name="browser_search_hint">Text typed in a Browser tab's address bar that isn't an address searches here.</string>
+    <string name="browser_search_default">Default search engine</string>
+    <string name="browser_search_custom">Custom</string>
+    <string name="browser_search_custom_address">Search address</string>
+    <string name="browser_search_custom_hint">A web address with %1$s where the search goes, such as %2$s.</string>
+    <string name="browser_search_custom_invalid">Use an address that starts with https:// and has %1$s in it.</string>
+    <string name="browser_search_save">Save</string>
+    <string name="browser_search_cancel">Cancel</string>
+    <string name="browser_search_failed">The search engine couldn't be saved.</string>
     <string name="site_permissions_title">Site permissions</string>
     <string name="site_permissions_hint">What websites in Browser tabs may use on this device. Change an answer, or forget it so the site asks again.</string>
     <string name="site_permissions_empty">No website has asked for anything yet.</string>

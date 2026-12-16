@@ -16,8 +16,25 @@ import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.input.key.isShiftPressed
+import androidx.compose.ui.input.pointer.AwaitPointerEventScope
 import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerInputChange
+import androidx.compose.ui.input.pointer.PointerType
+import androidx.compose.ui.input.pointer.isPrimaryPressed
+import androidx.compose.ui.input.pointer.isCtrlPressed as pointerCtrl
+import androidx.compose.ui.input.pointer.isMetaPressed as pointerMeta
+import androidx.compose.ui.input.pointer.isShiftPressed as pointerShift
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
+import dev.supermux.editor.compose.isApplePlatform
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.isSpecified
@@ -107,9 +124,17 @@ import dev.supermux.ui.theme.HapticKind
 import dev.supermux.ui.theme.MonoFontFamily
 import dev.supermux.ui.theme.rememberHaptics
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlin.time.TimeSource
+
+/** The drop folder's rows (or the whole list, for the root) while a drag is over them. */
+private const val DropTint = 0.12f
+private const val DraggedAlpha = 0.45f
+
+/** A row's place relative to a drag's drop folder: the folder itself, a row inside it, or neither. */
+private enum class DropMark { None, Folder, Inside }
 
 private val IndentStep: Dp = 14.dp
 private val IndentBase: Dp = 8.dp
@@ -166,6 +191,62 @@ private class TreeSubscriptions(private val fs: FileSystemService) {
     }
 }
 
+/** How long a dragged entry hovers over a closed folder before it opens (#195). */
+private const val HoverExpandMs = 600L
+/** How close to the list's top or bottom edge a drag starts scrolling it, and how fast. */
+private val EdgeScrollZone: Dp = 32.dp
+private const val EdgeScrollStepPx = 10f
+
+/**
+ * One pane's drag-to-move (#195): what is being dragged, where the pointer is (in the list's own
+ * coordinates), the folder it would land in, and the closed folder it hovers over.
+ */
+@Stable
+private class TreeDrag {
+    var items by mutableStateOf<List<String>>(emptyList())
+    var firstIsFolder = false
+    var pointer by mutableStateOf(Offset.Zero)
+    /** The folder a drop moves into; null → dropping here does nothing. */
+    var target by mutableStateOf<String?>(null)
+    /** The pointer is over a folder the dragged entries can't go into (one of them, or inside one). */
+    var refused by mutableStateOf(false)
+    /** A closed folder under the pointer: it opens after [HoverExpandMs]. */
+    var hover by mutableStateOf<String?>(null)
+    /** Touch: the row held long enough to drag, before it has moved (a release opens its menu). */
+    var picked by mutableStateOf<String?>(null)
+    /** A touch is down on the tree: the rows' own long-press waits for this gesture to decide. */
+    var touchHeld = false
+    var bounds = IntSize.Zero
+    val active: Boolean get() = items.isNotEmpty()
+
+    fun cancel() { items = emptyList(); target = null; refused = false; hover = null; picked = null }
+}
+
+/** The modifier keys held on the last press: ⌘/Ctrl adds a row to the selection, Shift selects a range. */
+private class ClickMods {
+    var toggle = false
+    var range = false
+}
+
+private enum class Hold { Held, Released, Moved }
+
+/** A touch held still for the long-press time: [Hold.Held]; lifted or moved first, the gesture is not ours. */
+private suspend fun AwaitPointerEventScope.awaitHold(down: PointerInputChange): Hold =
+    withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
+        var out: Hold? = null
+        while (out == null) {
+            val e = awaitPointerEvent(PointerEventPass.Initial)
+            val c = e.changes.firstOrNull { it.id == down.id }
+            out = when {
+                e.changes.size > 1 -> Hold.Moved
+                c == null || !c.pressed -> Hold.Released
+                c.isConsumed || (c.position - down.position).getDistance() > viewConfiguration.touchSlop -> Hold.Moved
+                else -> null
+            }
+        }
+        out
+    } ?: Hold.Held
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun FileTreeView(
@@ -195,6 +276,14 @@ fun FileTreeView(
      * [TreeViewState.inlineEdit] is ignored.
      */
     inlineField: (@Composable (edit: InlineEdit, modifier: Modifier, finish: (refocusTree: Boolean) -> Unit) -> Unit)? = null,
+    /**
+     * Drag-to-move (#195): drop the dragged [items] (absolute paths) into the folder [target]. Non-null
+     * also turns on ⌘/Ctrl- and Shift-click multi-selection. A pointer drags after a press and a small
+     * move; touch after a long-press (released without moving, the long-press opens the row menu).
+     */
+    onMove: ((items: List<String>, target: String) -> Unit)? = null,
+    /** ⌘Z / Ctrl+Z in the tree: undo the last move. False → nothing to undo (the key goes on). */
+    onUndo: (() -> Boolean)? = null,
 ) {
     // ── subscriptions (owned here, never by rows) ────────────────────────────────────────────
     val wanted by remember(view) {
@@ -311,8 +400,22 @@ fun FileTreeView(
             }
         }
     }
-    val onClick: (TreeRow) -> Unit = remember(activate, haptics) {
-        { row -> haptics.perform(HapticKind.Tick); takeFocus(); activate(row) }
+    val mods = remember { ClickMods() }
+    val multiSelect = onMove != null
+    val onClick: (TreeRow) -> Unit = remember(activate, haptics, multiSelect) {
+        { row ->
+            haptics.perform(HapticKind.Tick)
+            takeFocus()
+            val range = multiSelect && mods.range
+            val toggle = multiSelect && mods.toggle
+            mods.range = false
+            mods.toggle = false
+            when {
+                range -> view.selectRange(lines.filter { it.isRow }.map { it.row.path }, row.path)
+                toggle -> view.toggleSelected(row.path)
+                else -> activate(row)
+            }
+        }
     }
     // The chevron always toggles — the only way to fold a failed folder, whose row click retries.
     val onToggle: (TreeRow) -> Unit = remember(view, haptics) {
@@ -326,7 +429,19 @@ fun FileTreeView(
     val typeAhead = remember { TypeAhead() }
     // The in-place name field has focus: its keys are its own (the list sees them first, in preview).
     var inlineFocused by remember(view) { mutableStateOf(false) }
-    val onKey: (KeyEvent) -> Boolean = { e ->
+    val drag = remember(view) { TreeDrag() }
+    val undo by rememberUpdatedState(onUndo)
+    val onKey: (KeyEvent) -> Boolean = onKey@{ e ->
+        if (e.type == KeyEventType.KeyDown && e.key == Key.Escape && drag.active) {
+            drag.cancel()
+            return@onKey true
+        }
+        val undoChord = if (isApplePlatform) e.isMetaPressed && !e.isCtrlPressed else e.isCtrlPressed && !e.isMetaPressed
+        if (e.type == KeyEventType.KeyDown && e.key == Key.Z && undoChord && !e.isShiftPressed && !e.isAltPressed &&
+            !(inlineFocused && view.inlineEdit != null)
+        ) {
+            return@onKey undo?.invoke() ?: false
+        }
         val key = if (e.type == KeyEventType.KeyDown && !(inlineFocused && view.inlineEdit != null)) treeKeyOf(e, typeAhead) else null
         if (key == null) {
             false
@@ -362,10 +477,13 @@ fun FileTreeView(
     }
     val onLongClick: (TreeRow) -> Unit = remember(openMenu, haptics) {
         { row ->
-            contextMenu?.invoke(row)
-            if (menuSlot != null) {
-                haptics.perform(HapticKind.Confirm)
-                openMenu(row, DpOffset(IndentStep * row.depth + IndentBase + ChevronSize + RowGap, Dp.Unspecified))
+            // A touch on a tree that drags: the drag gesture owns the long-press (see below).
+            if (!drag.touchHeld) {
+                contextMenu?.invoke(row)
+                if (menuSlot != null) {
+                    haptics.perform(HapticKind.Confirm)
+                    openMenu(row, DpOffset(IndentStep * row.depth + IndentBase + ChevronSize + RowGap, Dp.Unspecified))
+                }
             }
         }
     }
@@ -389,6 +507,163 @@ fun FileTreeView(
             index >= 0 && view.list.layoutInfo.visibleItemsInfo.any { it.index == index }
         }.first { onScreen -> !onScreen }
         if (menuOpen?.first == menuPath) menuOpen = null
+    }
+
+    // ── drag to move (#195) ──────────────────────────────────────────────────────────────────
+    val move by rememberUpdatedState(onMove)
+    val dragOn = onMove != null
+    // Where a drop at [pos] (list coordinates) lands: the folder row under it, a file row's folder,
+    // the tree's root below the last row; nothing outside the list.
+    val dragUpdate: (Offset) -> Unit = remember(view, drag, states) {
+        { pos ->
+            drag.pointer = pos
+            val b = drag.bounds
+            val inside = pos.x >= 0f && pos.y >= 0f && pos.x < b.width && pos.y < b.height
+            val index = view.list.layoutInfo.visibleItemsInfo.firstOrNull { pos.y >= it.offset && pos.y < it.offset + it.size }?.index
+            val line = index?.let { lines.getOrNull(it) }
+            val row = line?.row
+            val target: String? = when {
+                !inside -> null
+                line == null || row == null -> view.rootPath
+                line.create != null || line.isError -> row.path
+                row.status == RowStatus.FILE -> parentOf(row.path) ?: view.rootPath
+                else -> row.path
+            }
+            val verdict = target?.let { dropVerdict(drag.items, it) }
+            drag.target = target.takeIf { verdict == DropVerdict.Moves }
+            drag.refused = verdict == DropVerdict.IntoItself
+            drag.hover = row?.path?.takeIf { verdict == DropVerdict.Moves && line.isRow && row.status == RowStatus.CLOSED && it == target }
+        }
+    }
+    val touchRelease: (TreeRow) -> Unit = remember(openMenu) {
+        { row ->
+            contextMenu?.invoke(row)
+            if (menuSlot != null) openMenu(row, DpOffset(IndentStep * row.depth + IndentBase + ChevronSize + RowGap, Dp.Unspecified))
+        }
+    }
+    val dragGesture = if (!dragOn) Modifier else Modifier.pointerInput(view, drag, states) {
+        awaitEachGesture {
+            val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+            drag.bounds = size
+            val first = currentEvent
+            val apple = isApplePlatform
+            mods.range = first.keyboardModifiers.pointerShift
+            mods.toggle = if (apple) first.keyboardModifiers.pointerMeta else first.keyboardModifiers.pointerCtrl
+            val mouse = down.type == PointerType.Mouse
+            if (mouse && !first.buttons.isPrimaryPressed) return@awaitEachGesture
+            if (view.inlineEdit != null || drag.active) return@awaitEachGesture
+            val index = view.list.layoutInfo.visibleItemsInfo
+                .firstOrNull { down.position.y >= it.offset && down.position.y < it.offset + it.size }?.index
+                ?: return@awaitEachGesture
+            val line = lines.getOrNull(index)?.takeIf { it.isRow } ?: return@awaitEachGesture
+            val row = line.row
+            var at = down.position
+            if (mouse) {
+                // Press, then a move past the slop: a drag (and no click).
+                while (true) {
+                    val e = awaitPointerEvent(PointerEventPass.Initial)
+                    val c = e.changes.firstOrNull { it.id == down.id } ?: return@awaitEachGesture
+                    if (!c.pressed || c.isConsumed) return@awaitEachGesture
+                    if ((c.position - down.position).getDistance() > viewConfiguration.touchSlop) {
+                        at = c.position
+                        c.consume()
+                        break
+                    }
+                }
+            } else {
+                drag.touchHeld = true
+                try {
+                    if (awaitHold(down) != Hold.Held) return@awaitEachGesture
+                    // Picked up: a release now opens the menu, a move drags.
+                    haptics.perform(HapticKind.Confirm)
+                    drag.picked = row.path
+                    while (true) {
+                        val e = awaitPointerEvent(PointerEventPass.Initial)
+                        val c = e.changes.firstOrNull { it.id == down.id }
+                        e.changes.forEach { it.consume() }
+                        if (c == null || !c.pressed) {
+                            drag.picked = null
+                            if (c != null) touchRelease(row)
+                            return@awaitEachGesture
+                        }
+                        if ((c.position - down.position).getDistance() > viewConfiguration.touchSlop) {
+                            at = c.position
+                            break
+                        }
+                    }
+                } finally {
+                    if (drag.picked == null) drag.touchHeld = false
+                }
+            }
+            // Dragging: what is selected goes along when the pressed row is part of it.
+            val order = lines.filter { it.isRow }.map { it.row.path }
+            val items = if (view.selection.size > 1 && view.isSelected(row.path)) {
+                dragItems(view.selection, order)
+            } else {
+                view.selected = row.path
+                listOf(row.path)
+            }
+            drag.picked = null
+            drag.firstIsFolder = lines.firstOrNull { it.isRow && it.row.path == items.first() }?.row?.status?.let { it != RowStatus.FILE } ?: false
+            drag.items = items
+            menuOpen = null
+            takeFocus()
+            dragUpdate(at)
+            try {
+                while (true) {
+                    val e = awaitPointerEvent(PointerEventPass.Initial)
+                    val c = e.changes.firstOrNull { it.id == down.id }
+                    e.changes.forEach { it.consume() }
+                    if (!drag.active) {
+                        // Esc: wait the gesture out without doing anything.
+                        if (e.changes.none { it.pressed }) break else continue
+                    }
+                    if (c == null || !c.pressed) {
+                        val target = drag.target
+                        val carried = drag.items
+                        drag.cancel()
+                        if (c != null && target != null) move?.invoke(carried, target)
+                        break
+                    }
+                    dragUpdate(c.position)
+                }
+            } finally {
+                drag.cancel()
+                drag.touchHeld = false
+            }
+        }
+    }
+    // Near the list's top or bottom edge, the list scrolls under the dragged entries.
+    val edgeZone = with(LocalDensity.current) { EdgeScrollZone.toPx() }
+    // Frames are asked for only while the pointer sits in an edge zone and the list can still move.
+    LaunchedEffect(drag.active, view) {
+        if (!drag.active) return@LaunchedEffect
+        snapshotFlow {
+            val y = drag.pointer.y
+            val h = drag.bounds.height.toFloat()
+            when {
+                !drag.active || y < 0f || y > h -> 0f
+                y < edgeZone -> -EdgeScrollStepPx
+                y > h - edgeZone -> EdgeScrollStepPx
+                else -> 0f
+            }
+        }.collectLatest { step ->
+            if (step == 0f) return@collectLatest
+            while (drag.active) {
+                withFrameNanos { }
+                if (view.list.scrollBy(step) == 0f) break
+                dragUpdate(drag.pointer)
+            }
+        }
+    }
+    // A closed folder hovered for a moment opens, so a drop can go deeper (Finder's spring-loading).
+    LaunchedEffect(drag.hover, view) {
+        val folder = drag.hover ?: return@LaunchedEffect
+        delay(HoverExpandMs)
+        if (drag.active && drag.hover == folder) {
+            view.expand(folder)
+            drag.hover = null
+        }
     }
 
     // ── in-place edit ────────────────────────────────────────────────────────────────────────
@@ -424,16 +699,27 @@ fun FileTreeView(
         snapshotFlow { view.rootPath }.collect { if (!first) view.inlineEdit = null; first = false }
     }
 
+    val cs = MaterialTheme.colorScheme
     Box(modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize()) {
         rootRefreshFailed?.let { failed ->
             TreeErrorStrip(failed.message.ifBlank { failed.code }, compact, onRetry = { subs.retry(view.rootPath) })
         }
+        val dropTarget = drag.target
+        val rootTarget = dropTarget != null && dropTarget == view.rootPath
+        Box(Modifier.weight(1f).fillMaxWidth()) {
         LazyColumn(
             Modifier
-                .weight(1f)
-                .fillMaxWidth()
+                .fillMaxSize()
+                .then(
+                    if (rootTarget) {
+                        Modifier.background(cs.primary.copy(alpha = DropTint)).border(1.dp, cs.primary.copy(alpha = 0.6f))
+                    } else {
+                        Modifier
+                    },
+                )
                 .testTag("editor_tree")
+                .then(dragGesture)
                 .onPreviewKeyEvent(onKey)
                 .focusRequester(focus)
                 .focusable(),
@@ -458,9 +744,13 @@ fun FileTreeView(
                         } else {
                             null
                         }
+                    val inTarget = dropTarget != null && !rootTarget && isWithin(dropTarget, row.path)
                     TreeRowLine(
                         line = line,
-                        selected = view.selected == row.path,
+                        selected = if (multiSelect) view.isSelected(row.path) else view.selected == row.path,
+                        dropTarget = if (inTarget) (if (row.path == dropTarget) DropMark.Folder else DropMark.Inside) else DropMark.None,
+                        dragged = drag.active && drag.items.any { isWithin(it, row.path) },
+                        picked = drag.picked == row.path,
                         active = activePath == row.path,
                         compact = compact,
                         onClick = onClick,
@@ -474,6 +764,18 @@ fun FileTreeView(
                     )
                 }
             }
+        }
+        if (drag.active) {
+            val density = LocalDensity.current
+            DragChip(
+                items = drag.items,
+                firstIsFolder = drag.firstIsFolder,
+                refused = drag.refused,
+                modifier = Modifier.offset {
+                    with(density) { IntOffset(drag.pointer.x.toInt() + 14.dp.roundToPx(), drag.pointer.y.toInt() + 10.dp.roundToPx()) }
+                },
+            )
+        }
         }
         }
         if (isEmpty) {
@@ -589,6 +891,12 @@ private fun TreeRowLine(
     line: TreeLine,
     selected: Boolean,
     active: Boolean,
+    /** Where this row sits relative to a drag's drop folder. */
+    dropTarget: DropMark = DropMark.None,
+    /** Being dragged: drawn faint. */
+    dragged: Boolean = false,
+    /** Touch: held long enough to drag. */
+    picked: Boolean = false,
     compact: Boolean,
     onClick: (TreeRow) -> Unit,
     onToggle: (TreeRow) -> Unit,
@@ -646,7 +954,16 @@ private fun TreeRowLine(
                         Modifier
                     },
                 )
-                .then(if (selected) Modifier.background(cs.secondaryContainer) else Modifier)
+                .then(
+                    when {
+                        picked -> Modifier.background(cs.primaryContainer)
+                        dropTarget != DropMark.None -> Modifier.background(cs.primary.copy(alpha = DropTint))
+                        selected -> Modifier.background(cs.secondaryContainer)
+                        else -> Modifier
+                    },
+                )
+                .then(if (dropTarget == DropMark.Folder) Modifier.border(1.dp, cs.primary.copy(alpha = 0.6f)) else Modifier)
+                .then(if (dragged) Modifier.alpha(DraggedAlpha) else Modifier)
                 .then(
                     // While renamed in place, clicks belong to the name field, not the row.
                     if (nameField != null) {

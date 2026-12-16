@@ -1,0 +1,25 @@
+{
+  "data": {
+    "account": "a_test",
+    "chat": {
+      "ref": "120363000000000001@g.us",
+      "name": "Family",
+      "kind": "group"
+    },
+    "message": {
+      "ext_id": "3EB0GROUP1",
+      "at": "2025-12-02T00:00:00Z",
+      "sender": {
+        "ref": "15550000002@s.whatsapp.net",
+        "name": "Someone",
+        "is_self": false
+      },
+      "text": "hey Miso are you there",
+      "mentions": [],
+      "reply_to": null,
+      "thread": null,
+      "files": []
+    }
+  },
+  "event": "message"
+}

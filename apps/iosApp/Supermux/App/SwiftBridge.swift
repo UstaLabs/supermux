@@ -413,6 +413,16 @@ final class SwiftBridge: NSObject, IosBridge {
         PushManager.shared.clearDelivered(sessionId: sessionId)
     }
 
+    /// #190: notifications seen on another device (a connected host's `notifications_cleared`).
+    func clearNotifications(keys: [String]) {
+        PushManager.shared.clearDelivered(keys: keys)
+    }
+
+    /// #190: on launch / return to the foreground / the read map moving: the chats read past lose their notifications.
+    func reconcileNotifications(lastRead: [String: String]) {
+        PushManager.shared.reconcile(lastRead: lastRead)
+    }
+
     /// #117 W1: the applet widgets' snapshot (App Group, applet-widgets/) changed; WidgetKit redraws them.
     func reloadWidgets() {
         WidgetCenter.shared.reloadAllTimelines()

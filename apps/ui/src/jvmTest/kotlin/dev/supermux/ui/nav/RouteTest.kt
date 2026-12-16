@@ -115,9 +115,10 @@ class RouteTest {
 
     @Test
     fun settings_sections_keep_the_rail_order_and_labels() {
-        // #97 structure C; #163's Notifications second, then #96's Keyboard shortcuts; Machine last, opened by a machine card rather than listed.
+        // #97 structure C; #163's Notifications second, #182's Channels third (the approved prototype's rail), then #96's
+        // Keyboard shortcuts; Machine last, opened by a machine card rather than listed.
         assertEquals(
-            listOf("General", "Notifications", "Keyboard shortcuts", "Providers & accounts", "Voice", "Coding", "Memory", "Privacy & labs", "Machine"),
+            listOf("General", "Notifications", "Channels", "Keyboard shortcuts", "Providers & accounts", "Voice", "Coding", "Memory", "Privacy & labs", "Machine"),
             SettingsSection.entries.map { it.label },
         )
     }

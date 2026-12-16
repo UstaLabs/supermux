@@ -28,6 +28,8 @@ registry.register({
   workdir,
   pid: 0,
   core: true,
+  // MUX_TEST_SEED_AGENT=1: the seeded session is an Agent (Channels rooms belong to Agents only)
+  ...(process.env.MUX_TEST_SEED_AGENT === "1" ? { role: "personal_assistant" as const } : {}),
 })
 db.close()
 

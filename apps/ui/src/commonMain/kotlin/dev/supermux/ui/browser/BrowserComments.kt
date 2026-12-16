@@ -48,13 +48,15 @@ internal fun commentsMessage(url: String?, viewedAs: String?, comments: List<Com
 
 /**
  * The part of [page] around [box] (viewport fractions), [margin] px each side, with the element outlined and its pin
- * as a dot on its corner: the picture a comment carries.
+ * as a dot on its corner: the picture a comment carries. Null when the element isn't in the picture at all (#197: a
+ * box the page had scrolled away cut a blank strip from the page's edge).
  */
-internal fun cropWithPin(page: ImageBitmap, box: PageBox, accent: Color, margin: Int = 24): ImageBitmap {
+internal fun cropWithPin(page: ImageBitmap, box: PageBox, accent: Color, margin: Int = 24): ImageBitmap? {
     val left = (box.x * page.width).roundToInt()
     val top = (box.y * page.height).roundToInt()
     val right = ((box.x + box.width) * page.width).roundToInt()
     val bottom = ((box.y + box.height) * page.height).roundToInt()
+    if (right <= 0 || bottom <= 0 || left >= page.width || top >= page.height) return null
     val x0 = max(0, left - margin)
     val y0 = max(0, top - margin)
     val x1 = min(page.width, max(right + margin, x0 + 1))

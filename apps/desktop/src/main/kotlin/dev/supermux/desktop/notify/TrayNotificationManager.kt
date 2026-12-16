@@ -19,13 +19,19 @@ class TrayNotificationManager(
     private val sniTray: SniTray? = null,
 ) : NotificationManager {
     override fun notify(sessionId: String, title: String, message: String) {
+        BalloonClicks.clear() // #189: a click is this toast's now, not an earlier applet balloon's
         if (sniTray != null && sniTray.busUp) {
-            sniTray.notify(title, message)
+            sniTray.notify(title, message, key = "chat:$sessionId")
             return
         }
         // sessionId isn't carried by Compose's Notification (title/message/type only, confirmed
         // via javap) — NotificationController is the one that remembers WHICH session this toast
         // was for (lastNotifiedSession), for the tray icon's best-effort click-to-focus.
         trayState.sendNotification(Notification(title, message, Notification.Type.Info))
+    }
+
+    /** #190: Linux withdraws them (org.freedesktop.Notifications CloseNotification); an AWT balloon expires by itself. */
+    override fun clear(keys: List<String>) {
+        sniTray?.closeNotifications(keys)
     }
 }

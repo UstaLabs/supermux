@@ -29,6 +29,15 @@ import { makeReadAdvancer } from "./core/session-manager/read-status"
 import { AppletService } from "./core/applets/service"
 import { createWidgetPusher } from "./core/applets/widget-push"
 import { handleAppletOp } from "./core/applets/ops"
+import { appletOpenRoute } from "./core/applets/notify"
+import { ChannelsCore, handleRoomOp } from "./core/channels/core"
+import { builtinConnectors } from "./core/channels/connectors"
+import { WhatsAppBusinessConnector } from "./channels/whatsapp-business/connector"
+import { channelsRoute } from "./core/channels/routes"
+import { appendAgentNote } from "./core/channels/agent-chat"
+import { channelsHookUrl } from "./channels/web/channels-hook"
+import { LoopbackConnector } from "./core/channels/loopback"
+import { fileVault } from "../packages/supermux-core/src/accounts/vault.js"
 import { ProxyLivenessMonitor, type ProxyStatus } from "./core/proxy/liveness"
 import { exposedLinksPublicUrl, hostRelayUrl } from "./core/relay/public-url"
 
@@ -175,6 +184,7 @@ import { loadOrGenerateVapid } from "./core/push/vapid"
 import { PushSubscriptionStore } from "./core/push/subscriptions"
 import { createPushSender } from "./core/push/sender"
 import { firePushForReply, firePushForRequest, firePushToAll } from "./core/push/hook"
+import { createNotificationLedger } from "./core/push/clear"
 import { brokerLang, t as brokerText, type MessageKey } from "./core/i18n/messages"
 import { DevicePushTokenStore } from "./core/push/device-tokens"
 import { createRelayClient } from "./core/push/relay-adapter"
@@ -212,7 +222,7 @@ import { followAdapterModels, LearnedModels } from "./core/models/learned"
 import { discoverGrokModels } from "./core/agents/grok/model-discovery"
 import { grokHasScheduledTasks } from "./core/agents/grok/scheduled-tasks"
 import { keeperAgentRunning, keeperInfoOf } from "../packages/supermux-core/src/keeper/index.js"
-import { checkOperator, checkPeer } from "./core/session-manager/peer-identity"
+import { checkPeer, operatorCheck } from "./core/session-manager/peer-identity"
 import { userInfo } from "node:os"
 import { discoverAntigravityModels } from "./core/agents/antigravity/model-discovery"
 import { refreshModelCache, seedModelCache, SharedRefreshes, type ModelDiscoverers } from "./core/models/refresh"
@@ -239,6 +249,7 @@ import { normalizeToolName } from "./core/agents/tool-normalize"
 import { gcOrphanAgentHomes, reclaimCursorHomes } from "./core/agents/shared-runtime"
 import { CuratorScheduler } from "./core/curator/scheduler"
 import { runCurator, type CuratorDeps } from "./core/curator/run"
+import { removeCuratorCopy, unmergedReason, type CuratorCopy } from "./core/curator/cleanup"
 import { curatorPromptPath } from "./core/runtime-assets"
 import { SettingsStore } from "./core/settings/store"
 import { KeepAwake, batteryProbe, loginSessionProbe, spawnInhibitor } from "./core/power/keep-awake"
@@ -1220,12 +1231,24 @@ const vapidSubject = process.env.MUX_WEB_VAPID_SUBJECT ?? (() => {
 })()
 const vapid = loadOrGenerateVapid(join(STATE_DIR, "push-keys.json"), vapidSubject)
 const pushStore = new PushSubscriptionStore(db)
-const pushSender = createPushSender({ vapid, store: pushStore })
 /** #123: a web device's language, as its app said when it subscribed (undefined = English). */
 const pushLangOf = (device: string): string | undefined => pushStore.get(device)?.lang
 const deviceTokenStore = new DevicePushTokenStore(db)
 const relayUrl = process.env.MUX_PUSH_RELAY_URL ?? "https://push.supermux.dev"
-const nativeSender = createRelayClient({ store: deviceTokenStore, relayUrl })
+const relayClient = createRelayClient({ store: deviceTokenStore, relayUrl })
+// #190: a notification seen on one device comes off the others. Every push goes through the ledger, which tags it with
+// its key and remembers where it went; a clear reaches the phones as a silent push (iOS: a background one, sent only
+// through a relay that has /push/silent), the open apps as a frame, and everything else with its next notification.
+const notificationLedger = createNotificationLedger({
+  nativePlatform: (device) => deviceTokenStore.get(device)?.platform,
+  sendClear: (device, payload, platform) => platform === "ios"
+    ? (relayClient.sendSilentToDevice?.(device, payload) ?? Promise.resolve())
+    : relayClient.sendToDevice(device, payload),
+  broadcast: (frame) => webChannel?.broadcastToAll(frame),
+  hostId: () => hostIdentity.hostId,
+})
+const pushSender = notificationLedger.wrapWeb(createPushSender({ vapid, store: pushStore }))
+const nativeSender = notificationLedger.wrapNative(relayClient)
 const nativeDevices = () => deviceTokenStore.all().filter((r) => r.routing_token).map((r) => r.device)
 const viewingTracker = new ViewingTracker()
 log.info("push_ready", { publicKey: vapid.publicKey.slice(0, 16) + "…", subject: vapid.subject })
@@ -1515,6 +1538,10 @@ const sessionManager = new SessionManager(registry, {
   orchestration: {
     // #117: `supermux applet …` from any session's shell.
     appletOp: (sessionId, name, args) => handleAppletOp(appletService, name, args, { sessionId, publicUrl: exposedProxyLinksBaseUrl() }),
+    // #79: `supermux room …` — an Agent's rooms; from the operator socket (null), the owner's.
+    // #191: `supermux browser …` from any session's shell; the web channel relays it to the device with the tab.
+    browserOp: (sessionId, name, args) => webChannel ? webChannel.browser.op(sessionId, name, args ?? {}) : Promise.resolve({ ok: false, error: "the app connection is not running", code: "not_found" }),
+    roomOp: (sessionId, name, args) => handleRoomOp(channelsCore, sessionId, name, args, { kind: "owner", user: OWNER, device: "cli" }),
     // spawn_session: the app's create path, so the new session gets its workspace and the full frames.
     spawnSession: async (args) => {
       const trace = startTraces.begin()
@@ -1803,6 +1830,7 @@ async function onAssistantMessage(
         nativeSender,
         nativeDevices,
         hostId: hostIdentity.hostId,
+        at: entry.ts,
       }).catch((err) => log.warn("push_hook_failed", { err: err?.message ?? String(err) }))
       const mid = (res.value as any)?.message_id
       // Store the immutable session ID, not the name: classifyInbound's quote-reply
@@ -2334,6 +2362,8 @@ function wireAdapterEvents(adapter: AgentAdapter, sessionId: string): void {
     // #143 (team rule): who answered, recorded with the close and logged.
     const by = answeredBy.take(sessionId, ev.requestId)
     log.info("request_closed", { session: sessionId, requestId: ev.requestId, outcome: ev.outcome, ...(ev.answerLabel ? { answer: ev.answerLabel } : {}), ...(by ? { answered_by: by } : {}) })
+    // #190: an answered (or gone) prompt's notification comes off every device.
+    notificationLedger.cleared([`request:${ev.requestId}`], { reason: `request_${ev.outcome}` })
     webChannel?.broadcastToAll({
       type: "request_closed",
       session: sessionId,
@@ -2503,10 +2533,24 @@ const appletService = new AppletService({
   },
   // supermux.notify: every device, like a broker notice; the applet's title is the sender.
   notify: async (applet, title, body, opts) => {
+    // #189: the desktop app has no push: it shows the notice from this frame (the same settings decide).
+    const verdict = pushVerdict({ kind: "applet", id: applet.id }, "applet", opts.needsYou)
+    if (verdict.send) {
+      webChannel?.broadcastToAll({
+        type: "applet_notice", applet: applet.name, title: applet.title, text: body ? `${title}: ${body}` : title,
+        open: appletOpenRoute(applet.name, opts.path), ...(opts.actions?.length ? { actions: opts.actions } : {}),
+      })
+    }
     await firePushToAll({
       sender: pushSender, nativeSender, nativeDevices,
       devices: () => pushStore.all().map((s) => s.device),
-      payload: { session: applet.title, text: body ? `${title}: ${body}` : title, ts: new Date().toISOString(), applet: applet.name },
+      // #189: a tap opens the applet itself (at its path); its buttons run the applet's declared actions.
+      payload: {
+        session: applet.title, text: body ? `${title}: ${body}` : title, ts: new Date().toISOString(), applet: applet.name,
+        open: appletOpenRoute(applet.name, opts.path),
+        ...(opts.actions?.length ? { actions: opts.actions } : {}),
+        hostId: hostIdentity.hostId,
+      },
       trigger: "applet_notify",
       decide: () => pushVerdict({ kind: "applet", id: applet.id }, "applet", opts.needsYou),
     })
@@ -2515,6 +2559,88 @@ const appletService = new AppletService({
   // No payload: a device showing applets reloads GET /applets (older apps skip the unknown frame).
   onChange: () => webChannel?.broadcastToAll({ type: "applets_changed" }),
 })
+// #79 Channels: connected accounts → rooms → one Agent per room. The core decides (router, room rules, drafts,
+// requests, the summary schedule); connectors only read and send. Wake turns go through the same chain as a user's
+// message, logged in the Agent's chat with a room card; drafts and requests are "needs you" notifications.
+const CHANNELS_DIR = join(STATE_DIR, "channels")
+const channelsSecrets = fileVault(join(CHANNELS_DIR, "secrets"))
+const channelsIsAgent = (id: string) => { const s = registry.get(id); return !!s && s.role === "personal_assistant" && !s.internal && !s.parent_session_id }
+const channelsCore = new ChannelsCore(db, {
+  sessions: {
+    get: (id) => { const s = registry.get(id); return s ? { id: s.id, name: s.name, isAgent: channelsIsAgent(s.id) } : null },
+    agents: () => registry.list().filter((s) => channelsIsAgent(s.id)).map((s) => ({ id: s.id, name: s.name, isAgent: true })),
+  },
+  wake: async (agent, text, card) => {
+    const s = registry.get(agent)
+    if (!s) return { handed: false }
+    const messageId = `room-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
+    try {
+      messageLog.append(s.id, { id: `in:web:${messageId}`, ts: new Date().toISOString(), direction: "inbound", channel: "web", chat_id: "web", message_id: messageId, text, room_card: card })
+    } catch (err: any) { log.error("channels_wake_append_failed", { session: s.name, err: err?.message ?? String(err) }) }
+    // chat_id "web": the Agent answers in its own chat; a room is only ever written to with `supermux room send`.
+    const sent = await deliverToSession(s.id, text, { channel: "web", chat_id: "web", message_id: messageId })
+    return sent.handed ? { handed: true, turn: sent.turn } : { handed: false }
+  },
+  // An outbound web row is never mirrored by the log's append listener: appendAgentNote broadcasts it itself.
+  note: (agent, text, card) => {
+    const s = registry.get(agent)
+    if (!s) return
+    try { appendAgentNote(messageLog, (f) => webChannel?.broadcastToAll(f), s.id, text, card) }
+    catch (err: any) { log.error("channels_note_append_failed", { session: s.name, err: err?.message ?? String(err) }) }
+  },
+  broadcast: (frame) => webChannel?.broadcastToAll(frame),
+  needsYou: (n) => {
+    const agent = n.agent ? registry.get(n.agent) : undefined
+    void firePushToAll({
+      sender: pushSender, nativeSender, nativeDevices,
+      devices: () => pushStore.all().map((s) => s.device),
+      payload: {
+        session: agent?.name ?? "Channels", ...(agent ? { sessionId: agent.id } : {}), text: `${n.title}: ${n.body}`, ts: new Date().toISOString(),
+        ...(agent && n.actions.length ? { request: { requestId: `ch:${n.key}`, kind: "question" as const, options: n.actions } } : {}),
+        ...(n.open ? { open: n.open } : {}),
+        key: `channels:${n.key}`,
+      },
+      trigger: "channels",
+      decide: () => pushVerdict(agent ? sessionPushSource(agent.id) : { kind: "supermux" }, "request", true),
+    }).catch((err) => log.warn("channels_push_failed", { err: err?.message ?? String(err) }))
+  },
+  // #190: handled (approved, ignored, sent, dropped, expired, re-linked): its notification comes off every device.
+  clearNeedsYou: (key) => notificationLedger.cleared([`channels:${key}`], { reason: "channels" }),
+  secrets: { get: (id) => channelsSecrets.get(id), put: (id, v) => channelsSecrets.put(id, v), delete: (id) => channelsSecrets.delete(id) },
+  files: {
+    put: async (path, meta) => {
+      const bytes = readFileSync(path)
+      const mime = meta.mime
+      const kind = mime?.startsWith("image/") ? "photo" : mime?.startsWith("video/") ? "video" : mime?.startsWith("audio/") ? "audio" : "document"
+      const r = await fileStore.put({ kind, ...(mime ? { mime } : {}), ...(meta.name ? { name: meta.name } : {}), origin: "channels", bytes })
+      // Room history references it (the room view, `supermux file get`); keep it past the unreferenced-file GC.
+      await fileStore.bumpRef(r.file_id)
+      return r.file_id
+    },
+    path: async (fileId) => { const f = await fileStore.get(fileId); return f ? { path: f.path, name: f.name ?? fileId, ...(f.mime ? { mime: f.mime } : {}) } : null },
+  },
+  dataDir: CHANNELS_DIR,
+  webhookUrl: (service, account) => { const base = exposedProxyLinksBaseUrl(); return base ? channelsHookUrl(base, service, account) : undefined },
+  ownerName: () => "the owner",
+  log: { info: (ev, f) => log.info(ev, f), error: (ev, f) => log.error(ev, f) },
+})
+for (const c of builtinConnectors({ env: process.env, dataDir: CHANNELS_DIR, log: { info: (ev, f) => log.info(ev, f), error: (ev, f) => log.error(ev, f) }, telegramRemoteControlToken: () => TG_TOKEN })) channelsCore.register(c)
+// #185: WhatsApp Business shows Meta a callback URL on this broker's public origin (the relay URL can change).
+{ const wab = channelsCore.connector("whatsapp_business"); if (WhatsAppBusinessConnector.is(wab)) wab.setPublicOrigin(() => exposedProxyLinksBaseUrl()) }
+
+/** A Channels notification's button (requestId "ch:draft:<id>" / "ch:request:<id>"), answered from a device. */
+async function answerChannelsNotification(requestId: string, answer: unknown, by: string): Promise<{ ok: true } | { ok: false; error: string }> {
+  const [, kind, id] = requestId.split(":")
+  const option = typeof answer === "object" && answer && "optionId" in answer ? String((answer as { optionId: unknown }).optionId) : String(answer ?? "")
+  const actor = { kind: "owner" as const, user: OWNER, device: by }
+  const r = kind === "draft" && option === "send" ? await channelsCore.draftSend(id ?? "", undefined, actor)
+    : kind === "draft" && option === "drop" ? channelsCore.draftDrop(id ?? "", undefined, actor)
+    : kind === "request" && option === "approve" ? await channelsCore.requestApprove(id ?? "", undefined, actor)
+    : kind === "request" && option === "ignore" ? channelsCore.requestIgnore(id ?? "", actor)
+    : { ok: false as const, code: "usage" as const, error: `unknown answer ${option}` }
+  return r.ok ? { ok: true } : { ok: false, error: r.error }
+}
+
 // loginManager is declared here (before webChannel opts, which close over it) and
 // assigned after webChannel is constructed (so its onChange can reference webChannel).
 // Both closures are arrow functions that run at request/event time — well after both
@@ -2915,7 +3041,11 @@ updateChecker?.start()
 const advanceRead = makeReadAdvancer({
   sessions: registry.sessions,
   messages: messageLog,
-  broadcast: (frame) => webChannel?.broadcastToAll(frame),
+  broadcast: (frame) => {
+    webChannel?.broadcastToAll(frame)
+    // #190: read here, so its notifications come off every other device (not the ones looking at it: they did it).
+    notificationLedger.cleared([`chat:${frame.session}`], { except: viewingTracker.presentDevicesFor(frame.session), reason: "read" })
+  },
 })
 
 // Host identity (Ed25519 keypair, derived hostId) + one-time pairing claims.
@@ -3083,6 +3213,7 @@ if (MUX_WEB_PORT && MUX_WEB_PUBLIC_URL) {
     }
   }
   webChannel = new WebChannel({
+    sessionName: (id) => registry.get(id)?.name,
     updateChecker,
     perf: perfLog,
     getHostInfo: () => ({
@@ -3117,6 +3248,8 @@ if (MUX_WEB_PORT && MUX_WEB_PUBLIC_URL) {
     },
     setKeepAwake: (patch) => keepAwake.update(settings.setKeepAwake(patch, process.env)),
     claimStore,
+    // #79: a service calling a connector back (Meta's webhook); the connector verifies the service's signature.
+    channelsWebhook: (service, account, req) => channelsCore.webhook(service, account, req),
     // CSRF trusts this as a second allowed Origin for cookie browsers on the
     // hosted relay. Prefer the live online URL, but fall back to the
     // deterministic host URL whenever MUX_RELAY_DOMAIN is set — the tunnel can be
@@ -3326,6 +3459,9 @@ if (MUX_WEB_PORT && MUX_WEB_PUBLIC_URL) {
     getDrafts: () => registry.sessions.allDrafts(),
     setDraft: (id, text) => registry.sessions.setDraft(id, text),
     markRead: (id) => advanceRead(id),
+    // #190: a notification tapped or swiped away on [device] comes off the others; the clears it missed, on connect.
+    notificationsSeen: (device, keys) => notificationLedger.cleared(keys, { except: [device], reason: "seen" }),
+    takeNotificationClears: (device) => notificationLedger.takeForConnect(device),
     getModels: (agent) => modelCache.get(agent).map((m) => ({ id: m.id, displayName: m.displayName })),
     refreshModels: (agent) => refreshAgentModels(agent),
     switchModel: async (id, model, applyNow) => {
@@ -3368,7 +3504,24 @@ if (MUX_WEB_PORT && MUX_WEB_PUBLIC_URL) {
       const adapter = s ? sessionManager.adapterFor(s.id) : undefined
       return adapter?.openRequests?.() ?? []
     },
+    channelsRoute: async (req, path, method, device) => {
+      // Throwaway/test brokers only: play "the other people" in a Loopback chat (the manual e2e drives this).
+      if (path === "/channels/debug/loopback" && method === "POST" && (process.env.MUX_TEST_BROKER === "1" || process.env.MUX_CHANNELS_LOOPBACK === "1")) {
+        const lb = channelsCore.connector("loopback") as LoopbackConnector | undefined
+        if (!lb) return new Response(JSON.stringify({ error: "no loopback" }), { status: 503 })
+        const b = await req.json().catch(() => ({})) as any
+        if (b.add_chat) lb.addChat(String(b.account), b.add_chat)
+        const ext = b.text !== undefined ? lb.inject(String(b.account), String(b.chat), b) : null
+        if (b.edit) lb.injectEdit(String(b.account), String(b.chat), String(b.edit.ext_id), String(b.edit.text))
+        if (b.fail !== undefined) lb.setFailure(String(b.account), b.fail ?? undefined)
+        await channelsCore.idle(); await channelsCore.flushWakes()
+        return new Response(JSON.stringify({ ok: true, ext_id: ext, sent: lb.sent }), { headers: { "content-type": "application/json" } })
+      }
+      return channelsRoute(channelsCore, req, path, method, { kind: "owner", user: OWNER, device })
+    },
     respondRequest: async (sessionId, requestId, answer, who) => {
+      // #79: a Channels draft or stranger request answered from its notification (Send / Drop, Let in / Ignore).
+      if (requestId.startsWith("ch:")) return answerChannelsNotification(requestId, answer, who?.by ?? "notification")
       const s = registry.get(sessionId)
       if (!s) return { ok: false, error: "session not found" }
       const adapter = sessionManager.adapterFor(s.id)
@@ -4207,22 +4360,15 @@ if (muxShimMode() === "host") {
   }, 2_000).unref()
 }
 
-/**
- * #156: the session whose root process (its keeper, or a persistent-runtime session's own pid) `pid` is, if any. A
- * snapshot reused for 5 s: one operator command walks a handful of pids.
- */
-let rootPids: { at: number; map: Map<number, string> } | undefined
-function sessionOfRootPid(pid: number): string | undefined {
-  if (!rootPids || Date.now() - rootPids.at > 5000) {
-    const map = new Map<number, string>()
-    for (const s of registry.list()) {
-      if (s.status === "archived") continue
-      const root = isPersistentRuntimeSession(s) ? s.pid || undefined : keeperInfoOf(join(STATE_DIR, "core", s.agent), s.id)?.pid
-      if (root) map.set(root, s.name)
-    }
-    rootPids = { at: Date.now(), map }
+/** #156: every live session's root process (its keeper, or a persistent-runtime session's own pid) → its name, now. */
+function sessionRootPids(): Map<number, string> {
+  const map = new Map<number, string>()
+  for (const s of registry.list()) {
+    if (s.status === "archived") continue
+    const root = isPersistentRuntimeSession(s) ? s.pid || undefined : keeperInfoOf(join(STATE_DIR, "core", s.agent), s.id)?.pid
+    if (root) map.set(root, s.name)
   }
-  return rootPids.map.get(pid)
+  return map
 }
 
 const server = await startSocketServer({
@@ -4253,7 +4399,7 @@ const server = await startSocketServer({
   // #156: `supermux` from outside any session (a timer, a script, a terminal) acts as the machine's OWNER: recorded as
   // the OS user (team-ready), shown to the user as "You (from a script)". A session's own process is refused there.
   operator: {
-    check: (socket) => checkOperator(socket, sessionOfRootPid),
+    check: operatorCheck(sessionRootPids),
     handle: (op, peer) => sessionManager.handleOperator(op, { id: `owner:${userInfo().username}`, name: "You (from a script)", pid: peer.pid, uid: peer.uid }),
   },
 })
@@ -5287,6 +5433,8 @@ await supervisor.superviseAgents()
 // Inbox messages appended but not delivered before the last shutdown (inbox spec §1.3, step 5).
 // Fire-and-forget: a recipient that never becomes deliverable waits up to a minute, and boot must not.
 void inboxDelivery.recoverOnStartup()
+// #79: open the stored Channels accounts, redeliver wakes a restart interrupted, start the summary schedule.
+void channelsCore.start().catch((err) => log.error("channels_start_failed", { err: err?.message ?? String(err) }))
   .catch((err) => log.warn("inbox_recover_failed", { err: err instanceof Error ? err.message : String(err) }))
   .then(seedChildTasks)
 
@@ -5467,11 +5615,12 @@ const modelRefreshInterval = IS_TEST_BROKER ? undefined : setInterval(() => {
       sendInbound: async (sid, content, cid) => {
         // Through the ONE funnel (adapter for codex/cursor/…, shim socket for
         // claude). Deliberately NO message_id in meta: run.ts re-sends on a
-        // quiet agent and the funnel's dedupe would swallow that retry. A
-        // not-ready result is logged, not thrown — the deliverUntilActive
+        // refused delivery and the funnel's dedupe would swallow that retry. A
+        // not-ready result is logged and returned as false — the deliverUntilActive
         // retry/backstop in core/curator/run.ts owns recovery.
         const r = await sessionManager.deliver(sid, content, { chat_id: cid })
         if (!r.ok) log.warn("curator_deliver_not_ready", { sid, reason: r.reason })
+        return r.ok
       },
       isIdle: (sid) => (agentStateStore.get(sid)?.phase ?? "idle") === "idle",
       getActive: (cid) => registry.getActive(cid),
@@ -5479,14 +5628,16 @@ const modelRefreshInterval = IS_TEST_BROKER ? undefined : setInterval(() => {
         const s = registry.get(name) ?? registry.resolveName(name)
         if (s) registry.setActive(cid, s.id)
       },
-      archive: (name) => {
-        void (async () => {
-          const killed = registry.get(name) ?? registry.resolveName(name)
-          if (!killed) return
-          await killSession(killed.id)
-          unregisterSession(killed.id)
-          webChannel?.broadcastToAll({ type: "session_removed", id: killed.id })
-        })().catch((err) => log.warn("curator_archive_failed", { err: String(err) }))
+      // #193: by session ID — the curator renames itself on its first turn, so the old
+      // archive-by-name found nothing and every night's session (and copy) was left behind.
+      unmerged: async (sid) => {
+        const copy = curatorCopyOf(sid)
+        return copy ? unmergedReason(copy) : undefined
+      },
+      cleanup: async (sid) => {
+        const copy = curatorCopyOf(sid) // read before the session is archived
+        if (registry.get(sid)) await sessionManager.killAndArchive(sid)
+        if (copy) await removeCuratorCopy(copy)
       },
       postNotice: async (_cid, text) => {
         await firePushToAll({
@@ -5498,6 +5649,11 @@ const modelRefreshInterval = IS_TEST_BROKER ? undefined : setInterval(() => {
         })
       },
       reindex: () => { searchStore.rebuildKnowledge() },
+  }
+  function curatorCopyOf(sid: string): CuratorCopy | undefined {
+    const s = registry.get(sid)
+    if (!s?.repo_root || !s.session_branch || !s.base_branch) return undefined
+    return { repoRoot: s.repo_root, worktreeDir: s.workdir, sessionBranch: s.session_branch, baseBranch: s.base_branch }
   }
   curatorScheduler = new CuratorScheduler(() => runCurator(curatorDeps))
   curatorScheduler.reconfigure(settings.getCurator())

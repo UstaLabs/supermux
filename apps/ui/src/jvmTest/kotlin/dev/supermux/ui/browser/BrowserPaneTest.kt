@@ -19,6 +19,7 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.snapshots.SnapshotStateMap
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
@@ -44,6 +45,7 @@ import androidx.compose.ui.test.runComposeUiTest
 import androidx.compose.ui.test.withKeyDown
 import androidx.compose.ui.unit.dp
 import dev.supermux.net.PreviewCookieDto
+import dev.supermux.browser.SearchEngine
 import dev.supermux.net.ProxyDto
 import dev.supermux.proto.ViewDto
 import dev.supermux.ui.chat.setPlatformContent
@@ -220,6 +222,36 @@ class BrowserPaneTest {
         onNodeWithTag("browser-address").performTextReplacement("vitejs.dev")
         onNodeWithTag("browser-address").performKeyInput { pressKey(Key.Enter) }
         waitUntil(timeoutMillis = 5_000) { "https://vitejs.dev" in rig.loads() }
+    }
+
+    /** #196: words typed in the bar search the user's engine, looked up as typing starts (a change elsewhere holds). */
+    @Test fun wordsTypedInTheBarSearchTheUsersEngine() = runComposeUiTest {
+        val rig = Rig()
+        var engine: SearchEngine = SearchEngine.Preset.DuckDuckGo
+        show(rig, mutableStateOf(view(null)), rig.actions().let { a ->
+            BrowserActions(saveView = a.saveView, proxies = a.proxies, byPort = a.byPort, preview = a.preview, searchEngine = { engine })
+        })
+        onNodeWithTag("browser-address").performClick()
+        onNodeWithTag("browser-address").performTextReplacement("how do I center a div")
+        onNodeWithTag("browser-address").performKeyInput { pressKey(Key.Enter) }
+        waitUntil(timeoutMillis = 5_000) { "https://duckduckgo.com/?q=how+do+I+center+a+div" in rig.loads() }
+        engine = SearchEngine.Custom("https://s.example/find?q=%s")
+        onNodeWithTag("browser-address").performClick()
+        waitForIdle()
+        onNodeWithTag("browser-address").performTextReplacement("kedi")
+        onNodeWithTag("browser-address").performKeyInput { pressKey(Key.Enter) }
+        waitUntil(timeoutMillis = 5_000) { "https://s.example/find?q=kedi" in rig.loads() }
+    }
+
+    @Test fun withNoEngineKnownWordsSearchGoogle() = runComposeUiTest {
+        val rig = Rig()
+        show(rig, mutableStateOf(view(null)), rig.actions().let { a ->
+            BrowserActions(saveView = a.saveView, proxies = a.proxies, byPort = a.byPort, preview = a.preview, searchEngine = { error("404: an older broker") })
+        })
+        onNodeWithTag("browser-address").performClick()
+        onNodeWithTag("browser-address").performTextReplacement("supermux")
+        onNodeWithTag("browser-address").performKeyInput { pressKey(Key.Enter) }
+        waitUntil(timeoutMillis = 5_000) { "https://www.google.com/search?q=supermux" in rig.loads() }
     }
 
     /** #122: a new tab (⌘T) waits with its address bar focused, as Chrome's does. A tab with a page doesn't take it. */
@@ -812,11 +844,19 @@ class BrowserPaneTest {
     }
 
     /** The picker's page: a Pay button in the middle of the viewport (as the engine's evaluate answers), or gone. */
-    private fun Rig.answerPicks(gone: () -> Boolean = { false }) {
+    private fun Rig.answerPicks(page: PayPage? = null, gone: () -> Boolean = { false }) {
         val pay = """{"selector":"button.buy","tag":"button","text":"Pay €42","label":"button.buy · 312×44","box":{"x":0.25,"y":0.5,"w":0.5,"h":0.1}}"""
         engines.created.toList().forEach { engine ->
             engine.evaluateAnswer = { script ->
                 when {
+                    // #197: the page scrolls the button in (when it is out) and back after.
+                    page != null && "scrollIntoView" in script -> {
+                        page.seen += "reveal"
+                        if (page.y in 0f..0.9f) """{"scrolled":false}"""
+                        else { page.scrolledFrom = page.y; page.y = 0.5f; """{"scrolled":true,"restore":[["",0,900]]}""" }
+                    }
+                    page != null && "scrollTo(" in script -> { page.seen += "restore"; page.scrolledFrom?.let { page.y = it }; "true" }
+                    page != null && "querySelector(q)" in script -> """[{"x":0.25,"y":${page.y},"w":0.5,"h":0.1}]"""
                     "elementFromPoint" in script && ",up=1;" in script ->
                         """{"selector":"aside.summary","tag":"aside","text":"Order summary","label":"aside.summary · 360×240","box":{"x":0,"y":0.4,"w":1,"h":0.3}}"""
                     "elementFromPoint" in script -> pay
@@ -871,6 +911,100 @@ class BrowserPaneTest {
         onNodeWithTag("browser-pick-clear").performClick()
         onNodeWithTag("browser-pin-1-gone", useUnmergedTree = true).assertDoesNotExist()
         onNodeWithTag("browser-pick-sendbar").assertDoesNotExist()
+    }
+
+    /** #197: where the page has its Pay button now (its top, as a fraction of the viewport), and what it was asked. */
+    private class PayPage(var y: Float = 0.5f) {
+        var scrolledFrom: Float? = null
+        val seen = mutableListOf<String>()
+    }
+
+    /**
+     * #197: a comment's picture is taken when it is done, not when it's sent: after Return the page scrolls the button
+     * away, and the comment still carries its picture (the old crop at send cut a blank strip from the page's edge).
+     */
+    @Test fun aCommentsPictureIsTakenWhenItIsDone() = runComposeUiTest {
+        val rig = Rig()
+        val sink = ChatSink()
+        val page = PayPage()
+        showWithChat(rig, mutableStateOf(view("https://vitejs.dev/")), sink)
+        rig.answerPicks(page = page)
+        onNodeWithTag("browser-pick").performClick()
+        onNodeWithTag("browser-pick-layer").performMouseInput { click(center) }
+        onNodeWithTag("browser-pick-comment").performTextInput("the Pay button is cut off")
+        onNodeWithTag("browser-pick-comment").performKeyInput { pressKey(Key.Enter) }
+        waitUntil(timeoutMillis = 5_000) { "reveal" in page.seen }
+        waitForIdle()
+        val snapshots = rig.engines.created.sumOf { e -> e.calls.count { it == "snapshot" } }
+        assertTrue(snapshots >= 1, "pictured when done")
+        page.y = 2.5f // he scrolls on, the button far below the viewport
+        onNodeWithTag("browser-pick-send").performClick()
+        waitUntil(timeoutMillis = 5_000) { sink.messages.isNotEmpty() }
+        val (text, images, _) = sink.messages.single()
+        assertTrue("- picture: comment-1.png" in text, text)
+        assertEquals(listOf("comment-1.png"), images.map { it.first })
+        assertTrue(images.single().second.isPng(), "a PNG")
+        assertEquals(listOf("reveal"), page.seen, "taken once, when done, and the button was in view: no scrolling")
+    }
+
+    /**
+     * #197: a comment done on an element the page has scrolled away is pictured with the element brought back into
+     * view first, and the page's scroll put back after.
+     */
+    @Test fun anElementScrolledAwayIsBroughtIntoViewForItsPicture() = runComposeUiTest {
+        val rig = Rig()
+        val sink = ChatSink()
+        val page = PayPage()
+        showWithChat(rig, mutableStateOf(view("https://vitejs.dev/")), sink)
+        rig.answerPicks(page = page)
+        onNodeWithTag("browser-pick").performClick()
+        onNodeWithTag("browser-pick-layer").performMouseInput { click(center) }
+        page.y = -1.5f // scrolled past while writing
+        onNodeWithTag("browser-pick-comment").performTextInput("x")
+        onNodeWithTag("browser-pick-comment").performKeyInput { pressKey(Key.Enter) }
+        waitUntil(timeoutMillis = 5_000) { "restore" in page.seen }
+        assertEquals(listOf("reveal", "restore"), page.seen)
+        assertEquals(-1.5f, page.y, "his place kept")
+        onNodeWithTag("browser-pick-send").performClick()
+        waitUntil(timeoutMillis = 5_000) { sink.messages.isNotEmpty() }
+        assertEquals(listOf("comment-1.png"), sink.messages.single().second.map { it.first })
+        assertEquals(listOf("reveal", "restore"), page.seen, "the picture taken when done is the one sent")
+    }
+
+    /**
+     * #197: while a comment is open nothing else is hovered or picked; a click outside it closes it: an empty one is
+     * dropped, one with words kept, and neither starts another.
+     */
+    @Test fun anOpenCommentBlocksPickingAndAClickOutsideClosesIt() = runComposeUiTest {
+        val rig = Rig()
+        showWithChat(rig, mutableStateOf(view("https://vitejs.dev/")), ChatSink())
+        rig.answerPicks()
+        onNodeWithTag("browser-pick").performClick()
+        onNodeWithTag("browser-pick-layer").performMouseInput { click(center) }
+        onNodeWithTag("browser-pick-comment").assertExists()
+        onNodeWithTag("browser-pick-layer").performMouseInput { moveTo(Offset(10f, 10f)); moveTo(center) }
+        waitForIdle()
+        onNodeWithTag("browser-pick-hover", useUnmergedTree = true).assertDoesNotExist()
+        // Empty: a click outside drops it, and picks nothing.
+        onNodeWithTag("browser-pick-layer").performMouseInput { click(Offset(10f, 10f)) }
+        waitForIdle()
+        onNodeWithTag("browser-pick-comment").assertDoesNotExist()
+        onNodeWithTag("browser-pin-1", useUnmergedTree = true).assertDoesNotExist()
+        onNodeWithTag("browser-pin-2", useUnmergedTree = true).assertDoesNotExist()
+        // With words: a click outside keeps it, as Return does, and picks nothing.
+        onNodeWithTag("browser-pick-layer").performMouseInput { click(center) }
+        onNodeWithTag("browser-pick-comment").performTextInput("too tight")
+        onNodeWithTag("browser-pick-layer").performMouseInput { click(Offset(10f, 10f)) }
+        waitForIdle()
+        onNodeWithTag("browser-pick-comment").assertDoesNotExist()
+        onNodeWithTag("browser-pin-1", useUnmergedTree = true).assertExists()
+        onNodeWithTag("browser-pin-2", useUnmergedTree = true).assertDoesNotExist()
+        onNodeWithText("1 comment", useUnmergedTree = true).assertExists()
+        // And then picking goes on: the next click opens a new one.
+        onNodeWithTag("browser-pick-layer").performMouseInput { click(center) }
+        // (The fake page answers one box, so the new pin reads as gone: its field is what says it was picked.)
+        waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag("browser-pick-comment").fetchSemanticsNodes().isNotEmpty() }
+        onNodeWithTag("browser-pin-1", useUnmergedTree = true).assertExists()
     }
 
     /** Picks a Pay button and comments [words] on it. */

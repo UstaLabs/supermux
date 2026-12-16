@@ -340,7 +340,79 @@ val distDir = layout.buildDirectory.dir("dist/wasmJs/productionExecutable")
 // journeys pass): Settings › Providers › Import sessions (the page, its agent switch, folder groups and checkboxes), the
 // importable/import DTOs and their serializers, the wizard's and the launcher's entry links, ~25 strings × 2. Waste check:
 // all of it is UI the web shows; nothing native-only.
-val maxGzipBytes = 9274L * 1024
+// 2026-12-02 (#182 + #183 Channels, Channels App Agent Side; Tally approved): +176 KiB, measured 9449 KiB on CI-only run
+// 46790724268 (mux/channels-app-agent-side on mux/channels): #182 alone measured 9362 KiB on mux/channels (run
+// 46785055500), #183 adds 87 KiB. Settings ▸ Channels (accounts, rooms, the add flow, webhooks, requests) and the Agent
+// side (room cards in an Agent's chat, Agent details, the room view in four service skins, the owner's composer with
+// templates), their DTOs and broker calls, ~400 strings × 2. Waste check: the fake repositories and the prototype's seed
+// data are test-only and dropped; everything else is UI the web shows.
+// 2026-12-02 (#183 e2e fixes, Channels App Agent Side): +1 KiB, measured 9450.x KiB on mux/channels c2b9b07d3 (run
+// 46801898686): the room draws a waiting draft in place, an approved draft's label, a nameless account's sender line.
+// Waste check: all three are UI the web shows.
+// 2026-12-02 (#182 real service marks, used by #183 too): +3 KiB, measured 9453 KiB on run 46859118675: the shared
+// BrandMarks.kt (WhatsApp, Telegram, Gmail and Discord logos as filled paths, Simple Icons CC0). Waste check: the
+// Agent side's own hand-drawn marks (ServiceMarks) were deleted in the same change; one icon set remains.
+// 2026-12-02 train18 (Channels batch = dev + #182/#183 + the WhatsApp sidecar branches): +1 KiB, measured 9455 KiB on
+// run 46864200099 once merged with dev (the branch alone measured 9453). No new feature weight; the merge sums both.
+// 2026-12-02 (decision A, Channels App Agent Side): +1 KiB, measured 9456.x KiB on run 46878681904: a request with no
+// Agent opens Settings ▸ Channels at its picker (ChannelsUi.openRequest). Waste check: web-visible UI, a few lines.
+// 2026-12-02 (decision A, Channels Settings UI #182): +2 KiB, measured 9458 KiB on run 46885508166 with both halves in:
+// Settings' Agent picker for a request no Agent has (AgentPickSheet, the request:<id> place) and the push "open" route
+// (pushOpenPlace + the web tab's navigate hook). Waste check: all of it runs on the web (the web picks Agents and takes
+// notification taps); no native-only code reaches the bundle.
+// 2026-12-03 (#190 Notification Sync): +2 KiB, measured 9459.x KiB on run 47125103603 (mux/notification-sync-190):
+// an open tab closes notifications seen on another device and the ones its chats were read past (NotificationSyncEffect,
+// WebPushRegistrar.clearKeys/reconcile with one getNotifications() pass in JS, the notifications_cleared frame). Waste
+// check: all of it runs on the web; nothing native-only reaches the bundle. Measured + 1 from the rounded-up figure.
+// 2026-12-04 (#191 Agents use the Browser): +12 KiB, measured 9473 KiB on run 47336064643 (mux/agent-browser-control-19):
+// the browser_cmd/result/live/stop frames and their serializers, a session's `supermux browser` calls as Browser rows in
+// chat (BrowserToolRows, ~45 strings × 2), and webview-compose's new navigator calls. Waste check: the agent UI that
+// only runs where a device drives tabs (the strip, page layers, live card, tab host, the executor) is installed by the
+// native apps through BrowserAgentHooks and never reaches this bundle (moving it out saved 4 KiB); what remains the web
+// shows or parses. Measured + 1.
+// 2026-12-04 (#191, run 47344891221 on 74897cf1c): 9474.x KiB, a fraction over 9474: measured + 1 from the rounded-up
+// figure, as the #190 line did. No new weight (the outline fix is in the agent script, a file the web never loads).
+// 2026-12-04 (#192 Expand Tab): +17 KiB, measured 9477.x KiB on runs 47355837043 and 47364386194 (mux/expand-tab-192): a pane
+// laid over the whole pane area and back (PaneExpandState, the lifted layout, the strip's ⤢, the "Behind" pills with
+// their pulse, the Collapse pill and hint, a double-click on a tab, ⌘⇧↩ / Esc) and the phone's full screen (its grabber,
+// swipe-down and hints), ~16 strings × 2. Waste check: all of it runs on the web (wide web expands panes, compact web is
+// the phone layout); nothing native-only. Measured + 1.
+// 2026-12-04 train24 (#191 on dev + #192): the two lines above, each waste-checked by its author, add up: 9475 KiB
+// (#191 measured + 1) + 17 KiB (#192's own +17 over 9461) = 9492, + 1 for rounding. No other weight in the merge.
+// 2026-12-04 train25 (#191 outline rules 632627da2 + 25975bc79 on dev b22c89f14): measured 9493.x KiB on run 47399549299,
+// a fraction over 9493: measured + 1 from the rounded-up figure. Waste check: no web weight of its own. The outline and
+// card/link rules are in the agent script (files/browser-agent/agent.js, under composeResources, outside this ceiling,
+// and the web never loads it); the Kotlin changes are in the executor, which only the native apps start
+// (BrowserAgents.start), so the web's dead-code pass drops them. The fraction is train24's rounded sum.
+// 2026-12-08 (#195 Files drag to move): +15 KiB, measured 9509.x KiB on run 47913912460 (mux/files-drag-to-move-195):
+// the tree's drag gesture (pointer press+slop, touch long-press), the drag chip, drop highlight, hover-open and edge
+// scroll, ⌘/Ctrl- and Shift-click multi-selection, the "already exists" dialog, the Undo bar and ⌘Z, the move/undo
+// runner, ~24 strings × 2. Waste check: all of it runs on the web (mouse and touch drag both work there); nothing
+// native-only. Measured + 1 from the rounded-up figure.
+// 2026-12-08 (#191 browser upload, run 47909072533 on 067d3bcfe): +1 KiB, measured 9495.x KiB: the web shows a session's
+// `supermux browser upload` as a Browser row in chat (BrowserToolRows' upload phrase, 2 strings × 2). Waste check: the
+// upload itself (fetching the files, staging them in the page, setting the input) is in the executor, which only the
+// native apps start, and in agent.js, outside this ceiling; neither reaches the bundle. Measured + 1, rounded up.
+// 2026-12-08 train29 (#195 on dev + #191 upload): the two lines above add up: #195 measured 9509.x KiB, #191 adds
+// under 2 KiB (9493.x → 9495.x on its own base), so at most 9511.x; rounded up + 1. No other weight in the merge.
+// 2026-12-12 (#196 Browser search + default search engine, run 48902340440 on 9ceea914e): +4 KiB, measured 9517 KiB:
+// Settings › Privacy's Search engine row and its picker sheet (8 rows, the custom-address field and its check), the
+// URL-vs-search parser and its file-ending list, the search-engine presets, 11 strings × 2. Waste check: all of it runs
+// on the web (the setting is the user's on every device, and the web edits it); nothing native-only. Measured + 1.
+// 2026-12-13 (#197 browser comments: picture when done, an open comment blocks picking, run 49045698305 on the branch):
+// +1 KiB, measured 9519 KiB (rounded up): the pick layer's open-comment branch, the done-hook that pictures a comment
+// and WebNavigator.withElementInView's reveal/restore scripts. Waste check: all of it is shared Browser-tab code the
+// web compiles anyway (the web has no page pictures, so it never calls the capture; the dead-code pass keeps the
+// lambda as it can't prove that). Measured + 1 from the rounded-up figure.
+// 2026-12-14 (#198 the wheel scrolls the chat over a card and in the margins, run 49178540749 on the branch): under
+// 1 KiB, measured 9520.x KiB (dev 9519.x): the transcript list fills the chat and takes the reading width as its side
+// padding (a BoxWithConstraints around it, ChromeFollowingPadding's two sides), plus three lines of the card shim.
+// Waste check: all of it runs on the web, where both bugs were reported. Measured + 1 from the rounded-up figure (9521),
+// which leaves release.yml's slightly higher figure room.
+// 2026-12-15 (#175 the v0.18.6 What's new edition, run 49631556799 on the branch): under 1 KiB, measured 9522.x KiB:
+// the page is told the app's language (shownLanguageTag → data-lang) and a Channels Try-it action. Waste check: the
+// web shows editions too (Channels and Expand are web chapters). Measured + 1 from the rounded-up figure (9523).
+val maxGzipBytes = 9524L * 1024
 
 // THE NATIVE EDITOR'S SYNTAX MODULE IS OUTSIDE THAT CEILING, with a ceiling of its own (M5).
 // `supermux-syntax.wasm` is 7.45 MB raw / 2.69 MB gzipped (editor-syntax/native/README.md): counted

@@ -70,6 +70,14 @@ fun DesktopSettingsSection(
             anchor = place.anchor,
             onAnchorShown = scope.onAnchorShown,
         )
+        SettingsSection.Channels -> dev.supermux.ui.settings.channels.ChannelsSettings(
+            repo = dev.supermux.ui.settings.channels.rememberChannelsRepository(host, dev.supermux.ui.settings.kit.currentMachineName()),
+            sub = place.sub,
+            onOpen = { scope.onOpen(SettingsPlace(SettingsSection.Channels, it)) },
+            onBack = scope.onClose,
+            anchor = place.anchor,
+            onAnchorShown = scope.onAnchorShown,
+        )
         SettingsSection.KeyboardShortcuts -> KeyboardShortcutsPage(
             anchor = place.anchor,
             onAnchorShown = scope.onAnchorShown,

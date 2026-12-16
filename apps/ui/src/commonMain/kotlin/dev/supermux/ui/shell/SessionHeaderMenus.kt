@@ -471,6 +471,25 @@ fun OverflowMenu(
                 expanded = expanded,
                 onDismissRequest = { expanded = false; detailSubmenu = false },
             ) {
+                // #183 Channels (approach D): an Agent's details, and with no rooms yet "Connect a room…".
+                val channelsUi = dev.supermux.ui.channels.LocalChannelsUi.current
+                val channelsRepo = dev.supermux.ui.channels.LocalChannelsAgent.current
+                if (channelsUi != null && channelsRepo != null && session.role == "personal_assistant") {
+                    DropdownMenuItem(
+                        text = { Text(localized(Str.chagent_menu_details, session.name)) },
+                        modifier = Modifier.testTag("overflow_agent_details"),
+                        onClick = { expanded = false; channelsUi.openDetails(session.id) },
+                    )
+                    val noRooms = channelsRepo.state.collectAsState().value.roomsOf(session.id).isEmpty()
+                    val openChannels = channelsUi.openSettings
+                    if (noRooms && openChannels != null) {
+                        DropdownMenuItem(
+                            text = { Text(localized(Str.chagent_menu_connect)) },
+                            modifier = Modifier.testTag("overflow_connect_room"),
+                            onClick = { expanded = false; openChannels() },
+                        )
+                    }
+                }
                 DropdownMenuItem(
                     text = {
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {

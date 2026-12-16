@@ -103,9 +103,20 @@ test("Windows release signs the app image's binaries, then the MSI built from th
   expect(signMsi).toBeLessThan(verify)
   // The checksum is of the signed MSI.
   expect(verify).toBeLessThan(checksum)
-  for (const file of ["supermux-broker.exe", "mux-sessiond.exe", "supermux.exe"]) {
+  for (const file of ["supermux-broker.exe", "mux-sessiond.exe", "supermux-update.exe", "supermux.exe"]) {
     expect(windowsJob.slice(signImage, msi)).toContain(file)
+    expect(windowsJob.slice(verify)).toContain(file)
   }
+})
+
+// #172: the in-app update's elevated half is our signed exe, so Windows' prompt names "supermux updater" and our
+// publisher. It is built into the staged resources before the image, then signed and verified with the rest.
+test("the update helper is built before the image and signed with the other binaries", () => {
+  const build = position("Build the update helper (#172)")
+  expect(build).toBeGreaterThan(position("Assert staged host helpers"))
+  expect(build).toBeLessThan(position(":desktop:createDistributable"))
+  const line = windowsJob.split("\n").find((l) => l.includes("windows-update-helper/build.ps1"))!
+  expect(line).toContain("-Out desktop/resources/windows-x64/supermux-update.exe")
 })
 
 // jpackage leaves its launcher read-only in the app image: signtool /dg then fails with "Access is denied" (rc.18/rc.19).

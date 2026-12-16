@@ -285,6 +285,8 @@ fun main() {
                 // looking at it, so a banner about it is noise. Same rule and the same shared
                 // helpers as `MainActivity`/`MainViewController`; gated on [foreground] because a
                 // hidden tab keeps its composition alive, so "selected" there does not mean "read".
+                // #190: notifications seen on another device come off this browser (and on return, the stale ones).
+                dev.supermux.ui.push.NotificationSyncEffect(platform.push, fleet.notificationsCleared, fleet.lastRead, foreground)
                 LaunchedEffect(ui.selectedId, workspaces, compact, foreground) {
                     val sid = ui.selectedId ?: return@LaunchedEffect
                     if (!foreground) return@LaunchedEffect
@@ -295,6 +297,15 @@ fun main() {
                     for (id in notificationCancelSessionIds(visibleIds, sid)) {
                         platform.push?.cancelForSession(id)
                     }
+                }
+
+                // #79: a tapped notification about a place (a stranger's request no Agent has yet) opens that place in
+                // this tab; a cold tab gets there through its URL instead.
+                val pendingOpen by WebAppState.pendingPushOpen.collectAsState()
+                LaunchedEffect(pendingOpen) {
+                    val open = pendingOpen ?: return@LaunchedEffect
+                    WebAppState.consumePendingPushOpen()
+                    dev.supermux.ui.push.pushOpenPlace(open)?.let { ui.openSettings(it.section, it.sub) }
                 }
 
                 // A tapped notification carries the chat id (`sw.js` posts `{type:"navigate",

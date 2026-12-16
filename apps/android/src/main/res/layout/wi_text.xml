@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Applet widgets v3: a text in more than one colour (a list row's "#183" tag before its title). Glance's Text is
+     one colour, so the widget sets a styled text on this view instead. -->
+<TextView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/wi_text"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:ellipsize="end"
+    android:gravity="top|start" />

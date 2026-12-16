@@ -15,6 +15,9 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.builtins.MapSerializer
+import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.Json
 import org.khronos.webgl.Int8Array
 import org.khronos.webgl.toInt8Array
@@ -141,6 +144,37 @@ private fun closeNotificationsJs(reg: JsAny, tag: String, onDone: () -> Unit): U
     }""",
 )
 
+/**
+ * #190: close the shown notifications [sw.js] stamped with one of [keysJson]'s keys (a JSON array), or, with
+ * [readsJson] (a JSON object session → last_read_at), every chat notification read past (its `ts` at or before it).
+ * One shown before keys existed is matched by its chat's tag. Mirrors `NotificationKeys` (ISO `…Z` compare as strings).
+ */
+@Suppress("UNUSED_PARAMETER")
+private fun closeSeenNotificationsJs(reg: JsAny, keysJson: String, readsJson: String, onDone: () -> Unit): Unit = js(
+    """{
+      try {
+        var keys = JSON.parse(keysJson), reads = JSON.parse(readsJson);
+        reg.getNotifications().then(
+          function (ns) {
+            for (var i = 0; i < ns.length; i++) {
+              var n = ns[i], d = n.data || {};
+              var key = d.key || (d.sessionId ? "chat:" + d.sessionId : (n.tag && n.tag.indexOf("cmux:") === 0 && n.tag.indexOf("/") < 0 ? "chat:" + n.tag.slice(5) : null));
+              if (!key) continue;
+              var seen = keys.indexOf(key) >= 0;
+              if (!seen && key.indexOf("chat:") === 0 && d.ts) {
+                var read = reads[key.slice(5)];
+                seen = typeof read === "string" && d.ts <= read;
+              }
+              if (seen) { try { n.close(); } catch (e) {} }
+            }
+            onDone();
+          },
+          function () { onDone(); }
+        );
+      } catch (e) { onDone(); }
+    }""",
+)
+
 // ── the registrar ─────────────────────────────────────────────────────────────
 
 /** `PushSubscription.toJSON()` — the only two fields the broker wants. */
@@ -200,6 +234,23 @@ class WebPushRegistrar(
             // The tag `sw.js` writes: one notification per chat, so closing the tag closes the lot.
             suspendCancellableCoroutine { cont ->
                 closeNotificationsJs(reg, "cmux:$sessionId") { if (cont.isActive) cont.resume(Unit) }
+            }
+        }
+    }
+
+    /** #190: notifications seen on another device (a connected host's `notifications_cleared`). */
+    override fun clearKeys(keys: List<String>) = closeSeen(keys, emptyMap())
+
+    /** #190: every chat notification read past (launch, return to the tab, the read map moving). */
+    override fun reconcile(lastRead: Map<String, String>) = closeSeen(emptyList(), lastRead)
+
+    private fun closeSeen(keys: List<String>, lastRead: Map<String, String>) {
+        scope.launch {
+            val reg = swRegistrationNow() ?: return@launch
+            val keysJson = json.encodeToString(ListSerializer(String.serializer()), keys)
+            val readsJson = json.encodeToString(MapSerializer(String.serializer(), String.serializer()), lastRead)
+            suspendCancellableCoroutine { cont ->
+                closeSeenNotificationsJs(reg, keysJson, readsJson) { if (cont.isActive) cont.resume(Unit) }
             }
         }
     }

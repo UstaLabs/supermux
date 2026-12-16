@@ -12,6 +12,10 @@
     <string name="browser_comment_on_page">Sayfaya yorum yap</string>
     <string name="browser_device_mode">Cihaz modu</string>
     <string name="browser_more">Diğer</string>
+    <string name="browser_full_screen">Tam ekran</string>
+    <string name="browser_full_screen_swipe">Tam ekrandan çıkmak için aşağı kaydırın</string>
+    <string name="browser_full_screen_release">Tam ekrandan çıkmak için bırakın</string>
+    <string name="browser_full_screen_exit">Tam ekrandan çık</string>
     <string name="browser_find_in_page">Sayfada bul</string>
     <string name="browser_send_screenshot">Ekran görüntüsünü sohbete gönder</string>
     <string name="browser_screenshot_to_chat">Ekran görüntüsü sohbete</string>
@@ -174,6 +178,16 @@
     <string name="update_finishing_upload">Yükleme bitiriliyor…</string>
     <string name="update_finishing_recording">Kayıt bitiriliyor…</string>
     <string name="update_restart_caption">Güncellemek için yeniden başlatın: supermux kapanır, güncellemeyi kurar ve yeniden açılır. Oturumlarınız sürer.</string>
+    <string name="update_restart_caption_windows">Güncellemek için yeniden başlatın: supermux kapanır ve Windows kurulum için izin ister. Evet'i seçin, güncellenmiş olarak yeniden açılır. Oturumlarınız sürer.</string>
+    <string name="update_failed_declined">v%1$s kurulmadı: Windows izin istedi ama izin verilmedi (pencere iptal edildi ya da zaman aşımına uğradı). Yeniden deneyip Evet'i seçin ya da yükleyiciyi indirip kendiniz çalıştırın.</string>
+    <string name="update_failed_policy">v%1$s kurulmadı: Windows bu hesabın uygulama kurmasına izin vermiyor. Yükleyiciyi bir yöneticiye çalıştırtın.</string>
+    <string name="update_failed_reboot">v%1$s kuruldu, tamamlanması için Windows'un yeniden başlatılması gerekiyor.</string>
+    <string name="update_failed_code">v%1$s kurulmadı (Windows Installer hatası %2$s). Yeniden deneyin ya da yükleyiciyi indirip kendiniz çalıştırın.</string>
+    <string name="update_failed_swap">v%1$s, uygulamayı bulunduğu klasörde değiştiremedi. Yeniden deneyin ya da indirip Uygulamalar klasörüne kendiniz sürükleyin.</string>
+    <string name="update_failed">v%1$s kurulmadı, bu yüzden hâlâ eski sürüm açık. Yeniden deneyin ya da yükleyiciyi indirip kendiniz çalıştırın.</string>
+    <string name="update_download_installer">Yükleyiciyi indir</string>
+    <string name="update_permission_declined">Windows güncellemeyi kurmak için izin vermedi (pencere iptal edildi ya da bu hesap için bir yönetici gerekiyor). supermux olduğu gibi kalır. Yeniden deneyip Evet'i seçin ya da yükleyiciyi indirip kendiniz çalıştırın.</string>
+    <string name="update_launch_failed">Güncelleme başlatılamadı, supermux olduğu gibi kalır. Yeniden deneyin ya da yükleyiciyi indirip kendiniz çalıştırın.</string>
     <string name="update_card_caption_apk">Yeni APK'yı indirir ve bu derlemenin üzerine kurar.</string>
     <string name="update_card_caption">Yeni sürümü indirir ve yükleyiciyi açar.</string>
     <string name="update_card_caption_kind">Yeni .%1$s dosyasını indirir ve açar.</string>
@@ -186,4 +200,29 @@
     <string name="update_whats_new">Yenilikler</string>
     <string name="update_whats_new_in">%1$s sürümündeki yenilikler</string>
     <string name="update_full_notes">Tüm sürüm notları</string>
+    <!-- #191: a session using the tab (strip, cursor, ask) -->
+    <string name="browser_agent_using">%1$s bu sekmeyi kullanıyor</string>
+    <string name="browser_agent_asking">%1$s size soruyor</string>
+    <string name="browser_agent_paused">Sekme sizde · %1$s duraklatıldı</string>
+    <string name="browser_agent_paused_short">Sekme sizde</string>
+    <string name="browser_agent_handed_back">%1$s sekmeyi size geri verdi</string>
+    <string name="browser_agent_take_over">Devral</string>
+    <string name="browser_agent_hand_back">Geri ver</string>
+    <string name="browser_agent_stop">Durdur</string>
+    <string name="browser_agent_now_click">Tıklıyor: %1$s</string>
+    <string name="browser_agent_now_type">Yazıyor: %1$s</string>
+    <string name="browser_agent_now_select">Seçiyor: %1$s</string>
+    <string name="browser_agent_now_hover">Gösteriyor: %1$s</string>
+    <string name="browser_agent_now_read">Sayfayı okuyor</string>
+    <string name="browser_agent_now_open">Açıyor: %1$s</string>
+    <string name="browser_agent_now_press">Basıyor: %1$s</string>
+    <string name="browser_agent_now_scroll">Kaydırıyor</string>
+    <string name="browser_agent_now_wait">Bekliyor: %1$s</string>
+    <string name="browser_agent_now_screenshot">Sayfanın resmini alıyor</string>
+    <string name="browser_agent_asks">%1$s size soruyor</string>
+    <string name="browser_agent_tab_waits">Sekme cevabınızı bekliyor</string>
+    <string name="browser_agent_yes">Evet</string>
+    <string name="browser_agent_no">Hayır</string>
+    <string name="browser_agent_open_tab">Sekmeyi aç</string>
+    <string name="browser_agent_now_upload">Yüklüyor: %1$s</string>
 </resources>

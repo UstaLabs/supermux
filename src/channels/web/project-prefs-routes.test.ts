@@ -82,3 +82,18 @@ test("Settings: the branch prefix is the user's own, automatic until set, None i
   expect((await call(phone, "PUT", "/settings/branch-prefix", { branchPrefix: "a b/" })).status).toBe(400)
   expect((await call(phone, "PUT", "/settings/branch-prefix", { branchPrefix: 3 })).status).toBe(400)
 })
+
+test("#196 Settings: the search engine is the user's own on every device, Google until picked, a preset or a custom %s template", async () => {
+  const { phone, laptop, call } = await boot()
+  expect(await (await call(phone, "GET", "/settings/search-engine")).json()).toEqual({ engine: "google" })
+  expect(await (await call(phone, "PUT", "/settings/search-engine", { engine: "duckduckgo" })).json()).toEqual({ engine: "duckduckgo" })
+  expect(await (await call(laptop, "GET", "/settings/search-engine")).json()).toEqual({ engine: "duckduckgo" })
+  const custom = "https://search.example.org/find?q=%s&lang=tr"
+  expect(await (await call(laptop, "PUT", "/settings/search-engine", { engine: custom })).json()).toEqual({ engine: custom })
+  expect(await (await call(phone, "GET", "/settings/search-engine")).json()).toEqual({ engine: custom })
+  for (const bad of ["yahoo", "https://s.test/?q=", "javascript:%s", "https://%s.test/", "s.test/?q=%s", "https://s.test/?q=%s x", 7]) {
+    expect((await call(phone, "PUT", "/settings/search-engine", { engine: bad })).status).toBe(400)
+  }
+  expect(await (await call(phone, "GET", "/settings/search-engine")).json()).toEqual({ engine: custom })
+  expect(await (await call(phone, "PUT", "/settings/search-engine", { engine: null })).json()).toEqual({ engine: "google" })
+})

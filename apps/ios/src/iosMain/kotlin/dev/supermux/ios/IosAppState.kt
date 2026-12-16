@@ -85,6 +85,42 @@ object IosAppState {
         _pendingPushSessionId.value = null
     }
 
+    private val _pendingPushOpen = MutableStateFlow<String?>(null)
+
+    /**
+     * #79: the app route a tapped notification opens when it is about a place, not a chat (a stranger's request no
+     * Agent has yet: Settings ▸ Channels at that request's Agent picker). State, like [pendingPushSessionId], because
+     * the tap can be what launches the app.
+     */
+    val pendingPushOpen: StateFlow<String?> = _pendingPushOpen.asStateFlow()
+
+    fun setPendingPushOpen(route: String?) {
+        _pendingPushOpen.value = route
+    }
+
+    fun consumePendingPushOpen() {
+        _pendingPushOpen.value = null
+    }
+
+    /**
+     * #189: this device's record of the host an applet's notification came from (its broker identity [hostId]; with
+     * none, the only paired host), or null. The record is what the applet's address and the widget keys are keyed by.
+     */
+    fun pushAppletHost(hostId: String?): String? =
+        dev.supermux.ui.push.pushHostRecord(hostId, runCatching { dev.supermux.host.IosHostStores.store().list() }.getOrDefault(emptyList()))
+
+    /**
+     * #189: a tapped applet notification (`open` = `/a/<applet>/<place>`): opens that applet of the host that sent it, at
+     * the place (an open page goes there). False when it names no applet or no host here knows it: the app opens as is.
+     */
+    fun openPushApplet(hostId: String?, applet: String?, open: String?): Boolean {
+        val target = dev.supermux.ui.push.pushOpenApplet(open)?.takeIf { it.name == applet } ?: return false
+        val host = pushAppletHost(hostId) ?: return false
+        dev.supermux.ui.applets.AppletDeepLinks.open(host, target.name, target.at)
+        _openedUrl.value = dev.supermux.ui.applets.appletUri(host, target.name)
+        return true
+    }
+
     private val _pendingPairLink = MutableStateFlow<String?>(null)
 
     /**

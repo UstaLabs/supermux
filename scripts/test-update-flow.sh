@@ -66,6 +66,8 @@ echo "UPDATE-FLOW: root=$ROOT work=$WORK port=$PORT"
 # each of the two builds to change nothing that is asserted here; the bundle is
 # gated where it belongs, in the release lane's smoke + asset probe.
 export SUPERMUX_SKIP_ZMX=1
+# Same reason for the WhatsApp sidecar (#184): nothing here talks to WhatsApp.
+export SUPERMUX_SKIP_WA_SIDECAR=1
 BIN_A="$WORK/supermux-linux-x64-A"
 BIN_B="$WORK/supermux-linux-x64-B"
 

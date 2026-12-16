@@ -1,0 +1,28 @@
+{
+  "data": {
+    "account": "a_test",
+    "chat": {
+      "ref": "120363000000000001@g.us",
+      "name": "Family",
+      "kind": "group"
+    },
+    "message": {
+      "ext_id": "3EB0group_reply_to_agent",
+      "at": "2025-12-02T00:00:00Z",
+      "sender": {
+        "ref": "15550000002@s.whatsapp.net",
+        "name": "Someone",
+        "is_self": false
+      },
+      "text": "thanks!",
+      "mentions": [],
+      "reply_to": {
+        "ext_id": "AGENT_EXT",
+        "sender_is_self": true
+      },
+      "thread": null,
+      "files": []
+    }
+  },
+  "event": "message"
+}

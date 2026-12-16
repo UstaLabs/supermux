@@ -1,0 +1,1478 @@
+{
+ "v": 3,
+ "title": "Rides",
+ "href": "/",
+ "theme": {
+  "accent": "#ffb347",
+  "surface": "gradient",
+  "gradient": [
+   "#211a45",
+   "#4a2463"
+  ]
+ },
+ "layouts": {
+  "slim": {
+   "type": "stack",
+   "bleed": true,
+   "children": [
+    {
+     "type": "draw",
+     "label": "A painted dusk over hills",
+     "view": [
+      200,
+      200
+     ],
+     "fit": "cover",
+     "fill": true,
+     "ops": [
+      {
+       "rect": [
+        0,
+        0,
+        200,
+        200
+       ],
+       "fill": {
+        "linear": [
+         0,
+         0,
+         0,
+         200
+        ],
+        "stops": [
+         [
+          0,
+          "#2a1e5c"
+         ],
+         [
+          0.62,
+          "#b8466a"
+         ],
+         [
+          1,
+          "#ff9a4d"
+         ]
+        ]
+       }
+      },
+      {
+       "circle": [
+        140,
+        112,
+        38
+       ],
+       "fill": {
+        "radial": [
+         140,
+         112,
+         38
+        ],
+        "stops": [
+         [
+          0,
+          "#fff3c4"
+         ],
+         [
+          0.45,
+          "#ffc36b"
+         ],
+         [
+          1,
+          "#ffc36b/0"
+         ]
+        ]
+       }
+      },
+      {
+       "circle": [
+        140,
+        112,
+        14
+       ],
+       "fill": "#fff6d8"
+      },
+      {
+       "path": "M0 140 L30 118 L52 130 L84 100 L112 126 L140 112 L170 128 L200 110 L200 200 L0 200 Z",
+       "fill": "#5b2d6e",
+       "opacity": 0.85
+      },
+      {
+       "path": "M0 160 L26 146 L60 158 L96 134 L128 156 L160 146 L200 160 L200 200 L0 200 Z",
+       "fill": "#3a1f52"
+      },
+      {
+       "path": "M0 182 L40 170 L80 180 L120 166 L160 178 L200 170 L200 200 L0 200 Z",
+       "fill": "#1d1233"
+      },
+      {
+       "group": [
+        {
+         "circle": [
+          30,
+          30,
+          0.9
+         ],
+         "fill": "#ffffff"
+        },
+        {
+         "circle": [
+          62,
+          18,
+          0.7
+         ],
+         "fill": "#ffffff"
+        },
+        {
+         "circle": [
+          96,
+          40,
+          0.8
+         ],
+         "fill": "#ffffff"
+        },
+        {
+         "circle": [
+          20,
+          66,
+          0.6
+         ],
+         "fill": "#ffffff"
+        }
+       ],
+       "opacity": 0.7
+      }
+     ]
+    },
+    {
+     "type": "col",
+     "pad": 15,
+     "children": [
+      {
+       "type": "row",
+       "children": [
+        {
+         "type": "icon",
+         "name": "bike",
+         "size": 14,
+         "color": "#ffffff"
+        },
+        {
+         "type": "text",
+         "role": "label",
+         "color": "#ffffff/0.85",
+         "text": "This week"
+        }
+       ],
+       "gap": 5
+      },
+      {
+       "type": "spacer"
+      },
+      {
+       "type": "text",
+       "runs": [
+        {
+         "text": "142",
+         "role": "display",
+         "color": "#ffffff"
+        },
+        {
+         "text": " km",
+         "role": "title",
+         "color": "#ffffff/0.8"
+        }
+       ]
+      },
+      {
+       "type": "text",
+       "role": "caption",
+       "color": "#ffffff/0.85",
+       "text": "↑ 1,840 m · 5 rides"
+      }
+     ],
+     "gap": 2
+    }
+   ]
+  },
+  "small": {
+   "type": "stack",
+   "bleed": true,
+   "children": [
+    {
+     "type": "draw",
+     "label": "A painted dusk over hills",
+     "view": [
+      200,
+      200
+     ],
+     "fit": "cover",
+     "fill": true,
+     "ops": [
+      {
+       "rect": [
+        0,
+        0,
+        200,
+        200
+       ],
+       "fill": {
+        "linear": [
+         0,
+         0,
+         0,
+         200
+        ],
+        "stops": [
+         [
+          0,
+          "#2a1e5c"
+         ],
+         [
+          0.62,
+          "#b8466a"
+         ],
+         [
+          1,
+          "#ff9a4d"
+         ]
+        ]
+       }
+      },
+      {
+       "circle": [
+        140,
+        112,
+        38
+       ],
+       "fill": {
+        "radial": [
+         140,
+         112,
+         38
+        ],
+        "stops": [
+         [
+          0,
+          "#fff3c4"
+         ],
+         [
+          0.45,
+          "#ffc36b"
+         ],
+         [
+          1,
+          "#ffc36b/0"
+         ]
+        ]
+       }
+      },
+      {
+       "circle": [
+        140,
+        112,
+        14
+       ],
+       "fill": "#fff6d8"
+      },
+      {
+       "path": "M0 140 L30 118 L52 130 L84 100 L112 126 L140 112 L170 128 L200 110 L200 200 L0 200 Z",
+       "fill": "#5b2d6e",
+       "opacity": 0.85
+      },
+      {
+       "path": "M0 160 L26 146 L60 158 L96 134 L128 156 L160 146 L200 160 L200 200 L0 200 Z",
+       "fill": "#3a1f52"
+      },
+      {
+       "path": "M0 182 L40 170 L80 180 L120 166 L160 178 L200 170 L200 200 L0 200 Z",
+       "fill": "#1d1233"
+      },
+      {
+       "group": [
+        {
+         "circle": [
+          30,
+          30,
+          0.9
+         ],
+         "fill": "#ffffff"
+        },
+        {
+         "circle": [
+          62,
+          18,
+          0.7
+         ],
+         "fill": "#ffffff"
+        },
+        {
+         "circle": [
+          96,
+          40,
+          0.8
+         ],
+         "fill": "#ffffff"
+        },
+        {
+         "circle": [
+          20,
+          66,
+          0.6
+         ],
+         "fill": "#ffffff"
+        }
+       ],
+       "opacity": 0.7
+      }
+     ]
+    },
+    {
+     "type": "col",
+     "pad": 15,
+     "children": [
+      {
+       "type": "row",
+       "children": [
+        {
+         "type": "icon",
+         "name": "bike",
+         "size": 14,
+         "color": "#ffffff"
+        },
+        {
+         "type": "text",
+         "role": "label",
+         "color": "#ffffff/0.85",
+         "text": "This week"
+        }
+       ],
+       "gap": 5
+      },
+      {
+       "type": "spacer"
+      },
+      {
+       "type": "text",
+       "runs": [
+        {
+         "text": "142",
+         "role": "display",
+         "color": "#ffffff"
+        },
+        {
+         "text": " km",
+         "role": "title",
+         "color": "#ffffff/0.8"
+        }
+       ]
+      },
+      {
+       "type": "text",
+       "role": "caption",
+       "color": "#ffffff/0.85",
+       "text": "↑ 1,840 m · 5 rides"
+      }
+     ],
+     "gap": 2
+    }
+   ]
+  },
+  "medium": {
+   "type": "row",
+   "children": [
+    {
+     "type": "stack",
+     "radius": 14,
+     "w": 132,
+     "children": [
+      {
+       "type": "draw",
+       "label": "A painted dusk over hills",
+       "view": [
+        200,
+        200
+       ],
+       "fit": "cover",
+       "fill": true,
+       "ops": [
+        {
+         "rect": [
+          0,
+          0,
+          200,
+          200
+         ],
+         "fill": {
+          "linear": [
+           0,
+           0,
+           0,
+           200
+          ],
+          "stops": [
+           [
+            0,
+            "#2a1e5c"
+           ],
+           [
+            0.62,
+            "#b8466a"
+           ],
+           [
+            1,
+            "#ff9a4d"
+           ]
+          ]
+         }
+        },
+        {
+         "circle": [
+          140,
+          112,
+          38
+         ],
+         "fill": {
+          "radial": [
+           140,
+           112,
+           38
+          ],
+          "stops": [
+           [
+            0,
+            "#fff3c4"
+           ],
+           [
+            0.45,
+            "#ffc36b"
+           ],
+           [
+            1,
+            "#ffc36b/0"
+           ]
+          ]
+         }
+        },
+        {
+         "circle": [
+          140,
+          112,
+          14
+         ],
+         "fill": "#fff6d8"
+        },
+        {
+         "path": "M0 140 L30 118 L52 130 L84 100 L112 126 L140 112 L170 128 L200 110 L200 200 L0 200 Z",
+         "fill": "#5b2d6e",
+         "opacity": 0.85
+        },
+        {
+         "path": "M0 160 L26 146 L60 158 L96 134 L128 156 L160 146 L200 160 L200 200 L0 200 Z",
+         "fill": "#3a1f52"
+        },
+        {
+         "path": "M0 182 L40 170 L80 180 L120 166 L160 178 L200 170 L200 200 L0 200 Z",
+         "fill": "#1d1233"
+        },
+        {
+         "group": [
+          {
+           "circle": [
+            30,
+            30,
+            0.9
+           ],
+           "fill": "#ffffff"
+          },
+          {
+           "circle": [
+            62,
+            18,
+            0.7
+           ],
+           "fill": "#ffffff"
+          },
+          {
+           "circle": [
+            96,
+            40,
+            0.8
+           ],
+           "fill": "#ffffff"
+          },
+          {
+           "circle": [
+            20,
+            66,
+            0.6
+           ],
+           "fill": "#ffffff"
+          }
+         ],
+         "opacity": 0.7
+        }
+       ]
+      },
+      {
+       "type": "col",
+       "pad": 11,
+       "children": [
+        {
+         "type": "icon",
+         "name": "bike",
+         "size": 14,
+         "color": "#ffffff"
+        },
+        {
+         "type": "spacer"
+        },
+        {
+         "type": "text",
+         "runs": [
+          {
+           "text": "142",
+           "role": "big",
+           "color": "#ffffff"
+          },
+          {
+           "text": " km",
+           "role": "caption",
+           "color": "#ffffff/0.8"
+          }
+         ]
+        },
+        {
+         "type": "text",
+         "role": "caption",
+         "color": "#ffffff/0.8",
+         "text": "this week"
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "type": "col",
+     "grow": true,
+     "children": [
+      {
+       "type": "row",
+       "children": [
+        {
+         "type": "text",
+         "role": "label",
+         "text": "Last ride · Belgrad Forest"
+        },
+        {
+         "type": "spacer"
+        }
+       ]
+      },
+      {
+       "type": "draw",
+       "grow": true,
+       "label": "Elevation profile of the last ride, 1,840 m climbed",
+       "view": [
+        300,
+        64
+       ],
+       "fit": "stretch",
+       "ops": [
+        {
+         "path": "M0 19.227 L5 17.659 L10 20.355 L15 23.726 L20 24.666 L25 22.776 L30 20.356 L35 20.246 L40 23.25 L45 27.212 L50 28.509 L55 24.85 L60 17.225 L65 9.456 L70 6 L75 7.479 L80 13.158 L85 19.099 L90 22.664 L95 24.05 L100 25.822 L105 30.507 L110 38.196 L115 46.062 L120 50.251 L125 48.729 L130 42.909 L135 36.785 L140 34.2 L145 36.27 L150 40.897 L155 44.647 L160 45.513 L165 44.395 L170 44.181 L175 47.155 L180 52.827 L185 57.911 L190 58 L195 53.161 L200 43.649 L205 34.19 L210 28.345 L215 26.766 L220 27.136 L225 26.335 L230 23.084 L235 19.001 L240 17.232 L245 19.764 L250 25.517 L255 30.79 L260 31.774 L265 27.269 L270 19.552 L275 12.751 L280 9.932 L285 11.128 L290 13.729 L295 14.872 L300 13.91 L300 64 L0 64 Z",
+         "fill": {
+          "linear": [
+           0,
+           0,
+           0,
+           64
+          ],
+          "stops": [
+           [
+            0,
+            "accent/0.55"
+           ],
+           [
+            1,
+            "accent/0"
+           ]
+          ]
+         },
+         "tint": "accent"
+        },
+        {
+         "path": "M0 19.227 L5 17.659 L10 20.355 L15 23.726 L20 24.666 L25 22.776 L30 20.356 L35 20.246 L40 23.25 L45 27.212 L50 28.509 L55 24.85 L60 17.225 L65 9.456 L70 6 L75 7.479 L80 13.158 L85 19.099 L90 22.664 L95 24.05 L100 25.822 L105 30.507 L110 38.196 L115 46.062 L120 50.251 L125 48.729 L130 42.909 L135 36.785 L140 34.2 L145 36.27 L150 40.897 L155 44.647 L160 45.513 L165 44.395 L170 44.181 L175 47.155 L180 52.827 L185 57.911 L190 58 L195 53.161 L200 43.649 L205 34.19 L210 28.345 L215 26.766 L220 27.136 L225 26.335 L230 23.084 L235 19.001 L240 17.232 L245 19.764 L250 25.517 L255 30.79 L260 31.774 L265 27.269 L270 19.552 L275 12.751 L280 9.932 L285 11.128 L290 13.729 L295 14.872 L300 13.91",
+         "stroke": "accent",
+         "w": 2,
+         "tint": "accent"
+        },
+        {
+         "circle": [
+          205,
+          34.18965801532407,
+          3.5
+         ],
+         "fill": "#ffffff"
+        }
+       ]
+      },
+      {
+       "type": "row",
+       "children": [
+        {
+         "type": "text",
+         "runs": [
+          {
+           "text": "48 ",
+           "role": "headline"
+          },
+          {
+           "text": "km",
+           "role": "caption"
+          }
+         ]
+        },
+        {
+         "type": "text",
+         "runs": [
+          {
+           "text": "612 ",
+           "role": "headline"
+          },
+          {
+           "text": "m ↑",
+           "role": "caption"
+          }
+         ]
+        },
+        {
+         "type": "text",
+         "priority": 2,
+         "runs": [
+          {
+           "text": "1:52",
+           "role": "headline"
+          }
+         ]
+        }
+       ],
+       "gap": 12
+      }
+     ],
+     "gap": 6
+    }
+   ],
+   "gap": 14,
+   "align": "stretch"
+  },
+  "tall": {
+   "type": "col",
+   "children": [
+    {
+     "type": "stack",
+     "radius": 16,
+     "h": 150,
+     "children": [
+      {
+       "type": "draw",
+       "label": "A painted dusk over hills",
+       "view": [
+        200,
+        200
+       ],
+       "fit": "cover",
+       "fill": true,
+       "ops": [
+        {
+         "rect": [
+          0,
+          0,
+          200,
+          200
+         ],
+         "fill": {
+          "linear": [
+           0,
+           0,
+           0,
+           200
+          ],
+          "stops": [
+           [
+            0,
+            "#2a1e5c"
+           ],
+           [
+            0.62,
+            "#b8466a"
+           ],
+           [
+            1,
+            "#ff9a4d"
+           ]
+          ]
+         }
+        },
+        {
+         "circle": [
+          140,
+          112,
+          38
+         ],
+         "fill": {
+          "radial": [
+           140,
+           112,
+           38
+          ],
+          "stops": [
+           [
+            0,
+            "#fff3c4"
+           ],
+           [
+            0.45,
+            "#ffc36b"
+           ],
+           [
+            1,
+            "#ffc36b/0"
+           ]
+          ]
+         }
+        },
+        {
+         "circle": [
+          140,
+          112,
+          14
+         ],
+         "fill": "#fff6d8"
+        },
+        {
+         "path": "M0 140 L30 118 L52 130 L84 100 L112 126 L140 112 L170 128 L200 110 L200 200 L0 200 Z",
+         "fill": "#5b2d6e",
+         "opacity": 0.85
+        },
+        {
+         "path": "M0 160 L26 146 L60 158 L96 134 L128 156 L160 146 L200 160 L200 200 L0 200 Z",
+         "fill": "#3a1f52"
+        },
+        {
+         "path": "M0 182 L40 170 L80 180 L120 166 L160 178 L200 170 L200 200 L0 200 Z",
+         "fill": "#1d1233"
+        },
+        {
+         "group": [
+          {
+           "circle": [
+            30,
+            30,
+            0.9
+           ],
+           "fill": "#ffffff"
+          },
+          {
+           "circle": [
+            62,
+            18,
+            0.7
+           ],
+           "fill": "#ffffff"
+          },
+          {
+           "circle": [
+            96,
+            40,
+            0.8
+           ],
+           "fill": "#ffffff"
+          },
+          {
+           "circle": [
+            20,
+            66,
+            0.6
+           ],
+           "fill": "#ffffff"
+          }
+         ],
+         "opacity": 0.7
+        }
+       ]
+      },
+      {
+       "type": "col",
+       "pad": 12,
+       "children": [
+        {
+         "type": "row",
+         "children": [
+          {
+           "type": "icon",
+           "name": "bike",
+           "size": 14,
+           "color": "#ffffff"
+          },
+          {
+           "type": "spacer"
+          },
+          {
+           "type": "gauge",
+           "priority": 2,
+           "value": 0.71,
+           "text": "71%",
+           "size": 40,
+           "stroke": 4,
+           "color": "#ffffff"
+          }
+         ]
+        },
+        {
+         "type": "spacer"
+        },
+        {
+         "type": "text",
+         "runs": [
+          {
+           "text": "142",
+           "role": "display",
+           "color": "#ffffff"
+          },
+          {
+           "text": " km",
+           "role": "title",
+           "color": "#ffffff/0.8"
+          }
+         ]
+        },
+        {
+         "type": "text",
+         "role": "caption",
+         "color": "#ffffff/0.8",
+         "text": "this week"
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "type": "row",
+     "children": [
+      {
+       "type": "text",
+       "role": "label",
+       "text": "Daily km"
+      },
+      {
+       "type": "spacer"
+      },
+      {
+       "type": "text",
+       "priority": 1,
+       "role": "caption",
+       "text": "↑ 1,840 m"
+      }
+     ]
+    },
+    {
+     "type": "chart",
+     "grow": true,
+     "kind": "bars",
+     "values": [
+      22,
+      0,
+      31,
+      18,
+      0,
+      48,
+      23
+     ],
+     "labels": [
+      "M",
+      "T",
+      "W",
+      "T",
+      "F",
+      "S",
+      "S"
+     ],
+     "highlight": "last"
+    }
+   ],
+   "gap": 10
+  },
+  "large": {
+   "type": "col",
+   "children": [
+    {
+     "type": "stack",
+     "radius": 16,
+     "h": 150,
+     "children": [
+      {
+       "type": "draw",
+       "label": "A painted dusk over hills",
+       "view": [
+        200,
+        200
+       ],
+       "fit": "cover",
+       "fill": true,
+       "ops": [
+        {
+         "rect": [
+          0,
+          0,
+          200,
+          200
+         ],
+         "fill": {
+          "linear": [
+           0,
+           0,
+           0,
+           200
+          ],
+          "stops": [
+           [
+            0,
+            "#2a1e5c"
+           ],
+           [
+            0.62,
+            "#b8466a"
+           ],
+           [
+            1,
+            "#ff9a4d"
+           ]
+          ]
+         }
+        },
+        {
+         "circle": [
+          140,
+          112,
+          38
+         ],
+         "fill": {
+          "radial": [
+           140,
+           112,
+           38
+          ],
+          "stops": [
+           [
+            0,
+            "#fff3c4"
+           ],
+           [
+            0.45,
+            "#ffc36b"
+           ],
+           [
+            1,
+            "#ffc36b/0"
+           ]
+          ]
+         }
+        },
+        {
+         "circle": [
+          140,
+          112,
+          14
+         ],
+         "fill": "#fff6d8"
+        },
+        {
+         "path": "M0 140 L30 118 L52 130 L84 100 L112 126 L140 112 L170 128 L200 110 L200 200 L0 200 Z",
+         "fill": "#5b2d6e",
+         "opacity": 0.85
+        },
+        {
+         "path": "M0 160 L26 146 L60 158 L96 134 L128 156 L160 146 L200 160 L200 200 L0 200 Z",
+         "fill": "#3a1f52"
+        },
+        {
+         "path": "M0 182 L40 170 L80 180 L120 166 L160 178 L200 170 L200 200 L0 200 Z",
+         "fill": "#1d1233"
+        },
+        {
+         "group": [
+          {
+           "circle": [
+            30,
+            30,
+            0.9
+           ],
+           "fill": "#ffffff"
+          },
+          {
+           "circle": [
+            62,
+            18,
+            0.7
+           ],
+           "fill": "#ffffff"
+          },
+          {
+           "circle": [
+            96,
+            40,
+            0.8
+           ],
+           "fill": "#ffffff"
+          },
+          {
+           "circle": [
+            20,
+            66,
+            0.6
+           ],
+           "fill": "#ffffff"
+          }
+         ],
+         "opacity": 0.7
+        }
+       ]
+      },
+      {
+       "type": "col",
+       "pad": 14,
+       "children": [
+        {
+         "type": "row",
+         "children": [
+          {
+           "type": "icon",
+           "name": "bike",
+           "size": 15,
+           "color": "#ffffff"
+          },
+          {
+           "type": "text",
+           "role": "headline",
+           "color": "#ffffff",
+           "text": "Rides"
+          },
+          {
+           "type": "spacer"
+          },
+          {
+           "type": "chip",
+           "text": "Goal 200 km",
+           "icon": "flame",
+           "color": "#ffffff"
+          }
+         ],
+         "gap": 6
+        },
+        {
+         "type": "spacer"
+        },
+        {
+         "type": "row",
+         "children": [
+          {
+           "type": "text",
+           "runs": [
+            {
+             "text": "142",
+             "role": "display",
+             "color": "#ffffff"
+            },
+            {
+             "text": " km this week",
+             "role": "title",
+             "color": "#ffffff/0.8"
+            }
+           ]
+          },
+          {
+           "type": "spacer"
+          },
+          {
+           "type": "gauge",
+           "value": 0.71,
+           "text": "71%",
+           "size": 50,
+           "stroke": 5,
+           "color": "#ffffff"
+          }
+         ],
+         "align": "end"
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "type": "row",
+     "children": [
+      {
+       "type": "text",
+       "role": "label",
+       "text": "Daily km"
+      },
+      {
+       "type": "spacer"
+      },
+      {
+       "type": "text",
+       "role": "caption",
+       "text": "↑ 1,840 m"
+      }
+     ]
+    },
+    {
+     "type": "chart",
+     "grow": true,
+     "kind": "bars",
+     "values": [
+      22,
+      0,
+      31,
+      18,
+      0,
+      48,
+      23
+     ],
+     "labels": [
+      "M",
+      "T",
+      "W",
+      "T",
+      "F",
+      "S",
+      "S"
+     ],
+     "highlight": "last"
+    }
+   ],
+   "gap": 10
+  },
+  "xlarge": {
+   "type": "col",
+   "children": [
+    {
+     "type": "stack",
+     "radius": 16,
+     "h": 150,
+     "children": [
+      {
+       "type": "draw",
+       "label": "A painted dusk over hills",
+       "view": [
+        200,
+        200
+       ],
+       "fit": "cover",
+       "fill": true,
+       "ops": [
+        {
+         "rect": [
+          0,
+          0,
+          200,
+          200
+         ],
+         "fill": {
+          "linear": [
+           0,
+           0,
+           0,
+           200
+          ],
+          "stops": [
+           [
+            0,
+            "#2a1e5c"
+           ],
+           [
+            0.62,
+            "#b8466a"
+           ],
+           [
+            1,
+            "#ff9a4d"
+           ]
+          ]
+         }
+        },
+        {
+         "circle": [
+          140,
+          112,
+          38
+         ],
+         "fill": {
+          "radial": [
+           140,
+           112,
+           38
+          ],
+          "stops": [
+           [
+            0,
+            "#fff3c4"
+           ],
+           [
+            0.45,
+            "#ffc36b"
+           ],
+           [
+            1,
+            "#ffc36b/0"
+           ]
+          ]
+         }
+        },
+        {
+         "circle": [
+          140,
+          112,
+          14
+         ],
+         "fill": "#fff6d8"
+        },
+        {
+         "path": "M0 140 L30 118 L52 130 L84 100 L112 126 L140 112 L170 128 L200 110 L200 200 L0 200 Z",
+         "fill": "#5b2d6e",
+         "opacity": 0.85
+        },
+        {
+         "path": "M0 160 L26 146 L60 158 L96 134 L128 156 L160 146 L200 160 L200 200 L0 200 Z",
+         "fill": "#3a1f52"
+        },
+        {
+         "path": "M0 182 L40 170 L80 180 L120 166 L160 178 L200 170 L200 200 L0 200 Z",
+         "fill": "#1d1233"
+        },
+        {
+         "group": [
+          {
+           "circle": [
+            30,
+            30,
+            0.9
+           ],
+           "fill": "#ffffff"
+          },
+          {
+           "circle": [
+            62,
+            18,
+            0.7
+           ],
+           "fill": "#ffffff"
+          },
+          {
+           "circle": [
+            96,
+            40,
+            0.8
+           ],
+           "fill": "#ffffff"
+          },
+          {
+           "circle": [
+            20,
+            66,
+            0.6
+           ],
+           "fill": "#ffffff"
+          }
+         ],
+         "opacity": 0.7
+        }
+       ]
+      },
+      {
+       "type": "col",
+       "pad": 14,
+       "children": [
+        {
+         "type": "row",
+         "children": [
+          {
+           "type": "icon",
+           "name": "bike",
+           "size": 15,
+           "color": "#ffffff"
+          },
+          {
+           "type": "text",
+           "role": "headline",
+           "color": "#ffffff",
+           "text": "Rides"
+          },
+          {
+           "type": "spacer"
+          },
+          {
+           "type": "chip",
+           "text": "Goal 200 km",
+           "icon": "flame",
+           "color": "#ffffff"
+          }
+         ],
+         "gap": 6
+        },
+        {
+         "type": "spacer"
+        },
+        {
+         "type": "row",
+         "children": [
+          {
+           "type": "text",
+           "runs": [
+            {
+             "text": "142",
+             "role": "display",
+             "color": "#ffffff"
+            },
+            {
+             "text": " km this week",
+             "role": "title",
+             "color": "#ffffff/0.8"
+            }
+           ]
+          },
+          {
+           "type": "spacer"
+          },
+          {
+           "type": "gauge",
+           "value": 0.71,
+           "text": "71%",
+           "size": 50,
+           "stroke": 5,
+           "color": "#ffffff"
+          }
+         ],
+         "align": "end"
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "type": "row",
+     "children": [
+      {
+       "type": "text",
+       "role": "label",
+       "text": "Daily km"
+      },
+      {
+       "type": "spacer"
+      },
+      {
+       "type": "text",
+       "role": "caption",
+       "text": "↑ 1,840 m"
+      }
+     ]
+    },
+    {
+     "type": "chart",
+     "grow": true,
+     "kind": "bars",
+     "values": [
+      22,
+      0,
+      31,
+      18,
+      0,
+      48,
+      23
+     ],
+     "labels": [
+      "M",
+      "T",
+      "W",
+      "T",
+      "F",
+      "S",
+      "S"
+     ],
+     "highlight": "last"
+    }
+   ],
+   "gap": 10
+  }
+ },
+ "lock": {
+  "circular": {
+   "type": "gauge",
+   "value": 0.71,
+   "text": "142",
+   "icon": "bike",
+   "size": 68,
+   "stroke": 5
+  },
+  "rectangular": {
+   "type": "col",
+   "children": [
+    {
+     "type": "text",
+     "role": "headline",
+     "text": "142 km this week"
+    },
+    {
+     "type": "draw",
+     "h": 30,
+     "label": "Elevation profile of the last ride, 1,840 m climbed",
+     "view": [
+      300,
+      64
+     ],
+     "fit": "stretch",
+     "ops": [
+      {
+       "path": "M0 19.227 L5 17.659 L10 20.355 L15 23.726 L20 24.666 L25 22.776 L30 20.356 L35 20.246 L40 23.25 L45 27.212 L50 28.509 L55 24.85 L60 17.225 L65 9.456 L70 6 L75 7.479 L80 13.158 L85 19.099 L90 22.664 L95 24.05 L100 25.822 L105 30.507 L110 38.196 L115 46.062 L120 50.251 L125 48.729 L130 42.909 L135 36.785 L140 34.2 L145 36.27 L150 40.897 L155 44.647 L160 45.513 L165 44.395 L170 44.181 L175 47.155 L180 52.827 L185 57.911 L190 58 L195 53.161 L200 43.649 L205 34.19 L210 28.345 L215 26.766 L220 27.136 L225 26.335 L230 23.084 L235 19.001 L240 17.232 L245 19.764 L250 25.517 L255 30.79 L260 31.774 L265 27.269 L270 19.552 L275 12.751 L280 9.932 L285 11.128 L290 13.729 L295 14.872 L300 13.91 L300 64 L0 64 Z",
+       "fill": {
+        "linear": [
+         0,
+         0,
+         0,
+         64
+        ],
+        "stops": [
+         [
+          0,
+          "accent/0.55"
+         ],
+         [
+          1,
+          "accent/0"
+         ]
+        ]
+       },
+       "tint": "accent"
+      },
+      {
+       "path": "M0 19.227 L5 17.659 L10 20.355 L15 23.726 L20 24.666 L25 22.776 L30 20.356 L35 20.246 L40 23.25 L45 27.212 L50 28.509 L55 24.85 L60 17.225 L65 9.456 L70 6 L75 7.479 L80 13.158 L85 19.099 L90 22.664 L95 24.05 L100 25.822 L105 30.507 L110 38.196 L115 46.062 L120 50.251 L125 48.729 L130 42.909 L135 36.785 L140 34.2 L145 36.27 L150 40.897 L155 44.647 L160 45.513 L165 44.395 L170 44.181 L175 47.155 L180 52.827 L185 57.911 L190 58 L195 53.161 L200 43.649 L205 34.19 L210 28.345 L215 26.766 L220 27.136 L225 26.335 L230 23.084 L235 19.001 L240 17.232 L245 19.764 L250 25.517 L255 30.79 L260 31.774 L265 27.269 L270 19.552 L275 12.751 L280 9.932 L285 11.128 L290 13.729 L295 14.872 L300 13.91",
+       "stroke": "accent",
+       "w": 2,
+       "tint": "accent"
+      },
+      {
+       "circle": [
+        205,
+        34.18965801532407,
+        3.5
+       ],
+       "fill": "#ffffff"
+      }
+     ]
+    }
+   ],
+   "gap": 2
+  },
+  "inline": "Rides"
+ }
+}

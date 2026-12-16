@@ -1,7 +1,14 @@
 // Where inside Settings a page is (#97): the section, an optional second-level page, an optional row to land on.
 package dev.supermux.ui.settings
 
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import dev.supermux.ui.accounts.agentDisplayName
 import dev.supermux.ui.accounts.ACCOUNT_AGENTS
 import dev.supermux.ui.i18n.Str
@@ -68,8 +75,18 @@ fun settingsSubOrNull(section: SettingsSection, sub: String?): String? = sub?.ta
         SettingsSection.Providers -> it in ACCOUNT_AGENTS || it == IMPORT_SUB
         SettingsSection.Voice -> it == GLOSSARY_SUB
         SettingsSection.Machine -> it in MachineSub.ALL
+        SettingsSection.Channels -> dev.supermux.ui.settings.channels.ChannelsPlace.of(it) != null
         else -> false
     }
+}
+
+/**
+ * The sub-page Back goes to from [sub] when it is not the section's own page (a Channels room → its account), else
+ * null (Back goes to the page itself).
+ */
+fun settingsParentSub(section: SettingsSection, sub: String?): String? = when (section) {
+    SettingsSection.Channels -> dev.supermux.ui.settings.channels.ChannelsPlace.of(sub)?.parent()?.sub()
+    else -> null
 }
 
 /**
@@ -101,6 +118,7 @@ fun settingsTitle(place: SettingsPlace, machineName: String? = null, labs: Boole
 fun SettingsSection.titleRes(): StringKey = when (this) {
     SettingsSection.General -> Str.settings_section_general
     SettingsSection.Notifications -> Str.settings_section_notifications
+    SettingsSection.Channels -> Str.settings_section_channels
     SettingsSection.KeyboardShortcuts -> Str.settings_section_shortcuts
     SettingsSection.Providers -> Str.settings_section_providers
     SettingsSection.Voice -> Str.settings_section_voice
@@ -132,3 +150,24 @@ fun localizedSettingsTitle(place: SettingsPlace, machineName: String? = null, la
 
 /** A provider page's name, as the prototype titles it: Claude's agent is "Claude Code"; the rest by their name. */
 private fun providerTitle(agent: String): String = if (agent == "claude") "Claude Code" else agentDisplayName(agent)
+
+/**
+ * A title a page gives its phone top bar when the place alone cannot name it (a Channels account or room is named by
+ * its data). The hub provides one per pushed page and paints it in place of [localizedSettingsTitle].
+ */
+@Stable
+class SettingsBarTitle {
+    var title by mutableStateOf<String?>(null)
+}
+
+val LocalSettingsBarTitle = staticCompositionLocalOf<SettingsBarTitle?> { null }
+
+/** This page's phone top-bar title is [title] while it is shown. */
+@Composable
+fun ProvideSettingsBarTitle(title: String) {
+    val holder = LocalSettingsBarTitle.current ?: return
+    DisposableEffect(holder, title) {
+        holder.title = title
+        onDispose { if (holder.title == title) holder.title = null }
+    }
+}

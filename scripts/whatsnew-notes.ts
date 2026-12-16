@@ -5,7 +5,8 @@
 import { existsSync, readFileSync } from "node:fs"
 import { resolve } from "node:path"
 
-export type Chapter = { id: string; title?: string; on?: string[] }
+// since: the release a chapter arrived in, when an edition also introduces an earlier release's features (#175)
+export type Chapter = { id: string; title?: string; on?: string[]; since?: string }
 export type Edition = { version: string; chapters: Chapter[] }
 
 const NAMES: Record<string, string> = { mac: "Mac", win: "Windows", linux: "Linux", web: "web", android: "Android", iphone: "iPhone" }
@@ -26,12 +27,19 @@ function where(on: string[]): string {
   return on.map(p => NAMES[p] ?? p).join(", ")
 }
 
-/** GitHub's list: the one place that names everything, so a platform-only chapter says where it is. */
+/**
+ * GitHub's list: the one place that names everything, so a platform-only chapter says where it is. A chapter that
+ * arrived in an earlier release is already in that release's notes, so it is left out; an edition with nothing of its
+ * own prints nothing and the release falls back to its PR's bullets.
+ */
 export function githubHighlights(edition: Edition): string[] {
-  return edition.chapters.map(c => `- ${c.title ?? c.id}${c.on ? ` (${where(c.on)})` : ""}`)
+  return edition.chapters.filter(c => !c.since || c.since === edition.version).map(c => `- ${c.title ?? c.id}${c.on ? ` (${where(c.on)})` : ""}`)
 }
 
-/** A store's "What's new": only the chapters [platform] has, so it never promises what its users can't do. */
+/**
+ * A store's "What's new": only the chapters [platform] has, so it never promises what its users can't do. Every
+ * chapter, earlier releases' too: the store's users never saw the page that introduced them.
+ */
 export function storeText(edition: Edition, platform: string): string {
   return edition.chapters.filter(c => !c.on || c.on.includes(platform)).map(c => `• ${c.title ?? c.id}`).join("\n")
 }

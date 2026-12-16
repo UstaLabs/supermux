@@ -99,4 +99,29 @@
     <string name="overlay_show_in">Show in the overlay</string>
     <string name="overlay_default">Default</string>
     <string name="overlay_shown_now">Shown now</string>
+    <!-- #195: drag to move -->
+    <string name="files_move_conflict_title">“%1$s” already exists in “%2$s”</string>
+    <string name="files_move_conflict_body">Replace it with the one you're moving? The one there now goes to the host's trash.</string>
+    <string name="files_move_replace">Replace</string>
+    <string name="files_move_keep_both">Keep both</string>
+    <string name="files_move_skip">Skip</string>
+    <plurals name="files_move_apply_rest">
+        <item quantity="one">Do the same for the other one</item>
+        <item quantity="other">Do the same for the other %1$d</item>
+    </plurals>
+    <string name="files_moved_one">Moved “%1$s” to “%2$s”</string>
+    <plurals name="files_moved_many">
+        <item quantity="one">Moved %1$d item to “%2$s”</item>
+        <item quantity="other">Moved %1$d items to “%2$s”</item>
+    </plurals>
+    <string name="files_move_undo">Undo</string>
+    <string name="files_moved_back">Moved back</string>
+    <string name="files_moved_back_trash">Moved back. What was replaced is in the host's trash.</string>
+    <string name="files_move_failed">Couldn't move “%1$s”: %2$s</string>
+    <string name="files_move_failed_more">%1$s (and %2$d more)</string>
+    <string name="files_move_back_failed">Couldn't move “%1$s” back: %2$s</string>
+    <string name="files_move_into_itself">Can't move a folder into itself</string>
+    <string name="files_move_replace_holds">Can't replace “%1$s”: it holds what you're moving</string>
+    <string name="files_moving">Moving…</string>
+    <string name="files_dismiss">Dismiss</string>
 </resources>

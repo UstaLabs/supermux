@@ -133,7 +133,10 @@ class SettingsSearchAnchorsTest {
     private val curator = CuratorSettingsActions(
         curatorLoad = { CuratorSettingsResponse(CuratorConfig(true, 2, 30, "claude", null, null), "2026-08-05T02:30:00Z") },
     )
-    private val system = SystemSettingsActions(getTelemetry = { TelemetryState(enabled = true) })
+    private val system = SystemSettingsActions(
+        getTelemetry = { TelemetryState(enabled = true) },
+        getSearchEngine = { dev.supermux.net.SearchEngineSetting(engine = "google") },
+    )
 
     private val hosting = ThisComputerHosting(
         HostingUiState(
@@ -167,6 +170,9 @@ class SettingsSearchAnchorsTest {
                     applets = kotlinx.coroutines.flow.MutableStateFlow(emptyList()),
                 ),
                 anchor = a,
+            )
+            SettingsSection.Channels -> dev.supermux.ui.settings.channels.ChannelsSettings(
+                dev.supermux.ui.settings.channels.FakeChannelsRepository(), sub = null, onOpen = {}, onBack = {}, anchor = a,
             )
             SettingsSection.KeyboardShortcuts -> KeyboardShortcutsPage(anchor = a)
             SettingsSection.Providers -> ProvidersListHarness(agents, anchor = a)

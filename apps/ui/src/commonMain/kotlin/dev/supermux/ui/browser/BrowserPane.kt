@@ -43,6 +43,7 @@ import dev.supermux.browser.BrowserTabSync
 import dev.supermux.browser.BrowserViewState
 import dev.supermux.browser.DisplayAddress
 import dev.supermux.browser.addressAction
+import dev.supermux.browser.SearchEngine
 import dev.supermux.browser.displayAddress
 import dev.supermux.browser.nextZoom
 import dev.supermux.net.PreviewCookieDto
@@ -81,6 +82,8 @@ import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.async
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.roundToInt
 import kotlin.time.TimeSource
@@ -166,6 +169,11 @@ fun BrowserPane(
     modifier: Modifier = Modifier,
     /** Desktop ([BrowserTabKeeper]): the page keeps running while its tab is in the back. */
     keepRunning: Boolean = false,
+    /**
+     * #191: the page starts though nothing shows it: a tab a session uses that no screen shows ([agent.AgentTabsHost]).
+     * A hidden view otherwise stays cold until it is shown.
+     */
+    preload: Boolean = false,
 ) {
     val platform = LocalPlatform.current
     val provided = LocalAppWebViews.current
@@ -184,6 +192,13 @@ fun BrowserPane(
     var body by tab::body
     var previews by remember { mutableStateOf<List<ProxyDto>?>(null) }
     var byPort by remember { mutableStateOf<String?>(null) }
+    // #196: where words typed in the bar search. The user's, on the broker: looked up as the tab opens and again each
+    // time typing starts, so a change made on another device holds here too. Google until known (or on an older broker).
+    var engine by remember { mutableStateOf(SearchEngine.Default) }
+    var addressEditing by remember { mutableStateOf(false) }
+    LaunchedEffect(addressEditing) {
+        if (addressEditing || engine == SearchEngine.Default) runCatching { actions.searchEngine() }.getOrNull()?.let { engine = it }
+    }
     var requested by tab::requested
     var finding by remember(view.id) { mutableStateOf(false) }
     val find = remember(view.id) { FindState() }
@@ -225,7 +240,7 @@ fun BrowserPane(
     }
 
     fun go(url: String) {
-        body = when (val action = addressAction(url, previews.orEmpty(), actions.onHost, byPort)) {
+        body = when (val action = addressAction(url, previews.orEmpty(), actions.onHost, byPort, engine)) {
             is AddressAction.Load -> BrowserBody.Page(action.url)
             is AddressAction.Say -> BrowserBody.Said(action.message)
         }
@@ -425,11 +440,27 @@ fun BrowserPane(
     val commentStates by commentStatesFlow.collectAsState()
     val accent = dev.supermux.ui.settings.kit.kitColors().accent
     val sendScope = rememberCoroutineScope()
+    // #197: a comment's picture is taken when it is done, of its element then: brought into view if the page scrolled
+    // it away, given a moment to paint, and the person's scroll put back. One at a time: each scrolls the page.
+    val pictures = platform.caps.pageScreenshots
+    val pictureLock = remember(view.id) { kotlinx.coroutines.sync.Mutex() }
+    suspend fun pictureOf(p: Pick): androidx.compose.ui.graphics.ImageBitmap? = pictureLock.withLock {
+        state.navigator.withElementInView(p.element.selector) { box ->
+            state.navigator.screenshot()?.let { cropWithPin(it, box, accent) }
+        }
+    }
+    pick.onDone = { p ->
+        if (pictures) {
+            p.picture?.cancel()
+            p.picture = sendScope.async { pictureOf(p) }
+        }
+    }
     fun sendComments(send: Boolean) {
         val sink = chat ?: return
+        // An open comment is done when it's sent (#197): its picture is taken now, as any done comment's.
+        pick.closeComment()
         val comments = pick.commented
         if (comments.isEmpty()) return
-        val pictures = platform.caps.pageScreenshots
         val address = shown?.let { displayAddress(it, previews.orEmpty(), byPort) }
         val url = when (address) {
             is DisplayAddress.Preview -> "http://localhost:${address.port}${address.path}"
@@ -438,11 +469,12 @@ fun BrowserPane(
         }
         val viewedAs = if (deviceOn && !phone) "${device.preset?.name ?: "Responsive"} · ${device.width}×${device.height}" else null
         sendScope.launch {
-            val page = if (pictures) state.navigator.screenshot() else null
             val images = mutableListOf<Pair<String, ByteArray>>()
             val outs = comments.map { p ->
                 val name = "comment-${p.number}.png"
-                val png = page?.let { pagePng(cropWithPin(it, p.box, accent)) }
+                // The picture taken when it was done; one that failed (or never started) is taken now, the same way.
+                val taken = p.picture?.let { d -> runCatching { d.await() }.getOrNull().takeUnless { d.isCancelled } }
+                val png = if (pictures) (taken ?: pictureOf(p))?.let(::pagePng) else null
                 if (png != null) images += name to png
                 CommentOut(p.number, p.comment, p.element.selector, p.element.text, name.takeIf { png != null })
             }
@@ -483,9 +515,14 @@ fun BrowserPane(
     RegisterCommand(AppCommands.BrowserDeviceMode, enabled = !phone) { deviceOn = !deviceOn; true }
     RegisterCommand(AppCommands.BrowserPick, enabled = pickOffered) { pick.on = !pick.on; if (!pick.on) pick.hover = null; true }
     val screenshotAction: (() -> Unit)? = if (toChat != null) { { sendScreenshot() } } else null
-    // Esc stops a loading page; on a loaded one it declines, so the page keeps it.
+    // Esc stops a loading page; on a loaded one it collapses an expanded pane (#192), else it declines, so the page keeps it.
+    val expander = dev.supermux.ui.panes.LocalPaneExpander.current
     RegisterCommand(AppCommands.BrowserStop) {
-        (state.loading is LoadingState.Loading).also { if (it) state.navigator.stop() }
+        when {
+            state.loading is LoadingState.Loading -> { state.navigator.stop(); true }
+            expander?.expanded == true -> { expander.collapse(); true }
+            else -> false
+        }
     }
 
     // One page, moved (not rebuilt) between the pane and device mode's stage, so turning it on keeps the live page. What
@@ -494,7 +531,7 @@ fun BrowserPane(
     val livePage = remember(view.id, state) {
         movableContentOf { settings: WebSettings, keep: Boolean ->
             ProvideWebViewRuntime(webViews.runtime) {
-                WebView(state, Modifier.fillMaxSize(), settings = settings, client = client, activation = Activation.Eager, keepRunningWhileHidden = keep)
+                WebView(state, Modifier.fillMaxSize(), settings = settings, client = client, activation = if (preload) Activation.Preload else Activation.Eager, keepRunningWhileHidden = keep)
             }
         }
     }
@@ -518,7 +555,8 @@ fun BrowserPane(
         modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface).testTag("browser-${view.id}"),
     ) {
         val loading = state.loading is LoadingState.Loading
-        BrowserToolbar(
+        // A phone's full screen (#192) is the page alone: its bar goes with the workspace's.
+        if (!(phone && expander?.expanded == true)) BrowserToolbar(
             shown = shown?.let { displayAddress(it, previews.orEmpty(), byPort).text() }.orEmpty(),
             preview = shown?.let { displayAddress(it, previews.orEmpty(), byPort) } is DisplayAddress.Preview,
             full = shown,
@@ -542,6 +580,9 @@ fun BrowserPane(
             onPick = { pick.on = !pick.on; if (!pick.on) pick.hover = null },
             desktopSite = desktopSite.takeIf { desktopSiteOffered },
             onDesktopSite = { desktopSite = !desktopSite },
+            expanded = expander?.expanded,
+            onExpand = { expander?.toggle() },
+            onEditing = { addressEditing = it },
         )
         if (deviceOn && !phone) DeviceBar(
             device, emulation = platform.caps.pageEmulation, scale = stageScale.takeIf { fitting }, ratioAndTouch = emulates,
@@ -549,6 +590,8 @@ fun BrowserPane(
         )
         if (pick.on) PickStrip(touch = phone, onDone = { pick.on = false; pick.closeComment() })
         asking?.let { PermissionStrip(it, touch = phone) }
+        // #191: a session using this tab says so, with Take over and Stop.
+        BrowserAgentHooks.ui?.Strip(view.id, touch = phone)
         notice?.let { text ->
             Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp).testTag("browser-notice"), verticalAlignment = Alignment.CenterVertically) {
                 Text(text, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
@@ -567,6 +610,8 @@ fun BrowserPane(
                     }
                     if (deviceOn && !phone) DeviceStage(device, fit = fitting, onScale = { stageScale = it }) { pageAndPicks() }
                     else Box(Modifier.fillMaxSize().testTag("browser-viewport")) { pageAndPicks() }
+                    // #191: the session's glow, cursor, highlight and question, drawn over the page.
+                    BrowserAgentHooks.ui?.PageLayers(view.id, touch = phone)
                     // A page that didn't load says why, where it would have been, and can be tried again: a blank tab
                     // told nothing (a refused connection, a name that doesn't resolve, plain http the OS refused).
                     // Over the page, as one of its overlays: on macOS the page is a native view under the canvas.

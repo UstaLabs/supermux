@@ -12,5 +12,13 @@
         <activity
             android:name=".debug.ChatPreviewActivity"
             android:exported="true" />
+        <activity
+            android:name=".debug.WidgetPreviewActivity"
+            android:exported="true" />
+        <!-- #189: post a push payload's notification by hand (DebugPushActivity.kt). -->
+        <activity
+            android:name=".debug.DebugPushActivity"
+            android:theme="@android:style/Theme.NoDisplay"
+            android:exported="true" />
     </application>
 </manifest>

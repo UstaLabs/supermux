@@ -797,6 +797,33 @@ internal class AndroidWebEngine(
             InspectorResult.Unsupported
         }
 
+    /**
+     * #191: a session's tap as real touch input (a down and an up at one point), which the page gets as trusted
+     * events. Typing stays the script's: driving the WebView's keyboard would need its input connection.
+     */
+    override suspend fun inputPointer(fx: Float, fy: Float, button: Int, clicks: Int): Boolean {
+        if (!usableNow() || button != 0) return false
+        val view = webView
+        if (view.width <= 0 || view.height <= 0 || !view.isAttachedToWindow) return false
+        val x = fx * view.width
+        val y = fy * view.height
+        repeat(clicks) {
+            val t = android.os.SystemClock.uptimeMillis()
+            val down = android.view.MotionEvent.obtain(t, t, android.view.MotionEvent.ACTION_DOWN, x, y, 0)
+            val up = android.view.MotionEvent.obtain(t, t + 40, android.view.MotionEvent.ACTION_UP, x, y, 0)
+            down.source = android.view.InputDevice.SOURCE_TOUCHSCREEN
+            up.source = android.view.InputDevice.SOURCE_TOUCHSCREEN
+            try {
+                view.dispatchTouchEvent(down)
+                view.dispatchTouchEvent(up)
+            } finally {
+                down.recycle()
+                up.recycle()
+            }
+        }
+        return clicks > 0
+    }
+
     override suspend fun evaluate(script: String): String? {
         if (!usableNow()) return null
         val view = webView

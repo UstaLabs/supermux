@@ -1,0 +1,25 @@
+{
+  "data": {
+    "account": "a_test",
+    "chat": {
+      "ref": "15550000001@s.whatsapp.net",
+      "name": "Message yourself",
+      "kind": "direct"
+    },
+    "message": {
+      "ext_id": "3EB0self_trigger",
+      "at": "2025-12-02T00:00:00Z",
+      "sender": {
+        "ref": "15550000001@s.whatsapp.net",
+        "name": "Someone",
+        "is_self": true
+      },
+      "text": "Miso, what's on today?",
+      "mentions": [],
+      "reply_to": null,
+      "thread": null,
+      "files": []
+    }
+  },
+  "event": "message"
+}

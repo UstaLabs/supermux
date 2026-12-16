@@ -49,6 +49,8 @@ export interface Message {
   card?: { id: string; title: string; height?: number; desktop_height?: number }
   /** #104: set on the user's message that a click in an html card sent. */
   from_card?: { id: string; title: string }
+  /** #79: a Channels room turn in an Agent's chat (RoomCard in src/core/channels/api.ts). */
+  room_card?: import("../channels/api").RoomCard
   /** #144: the "Compacted" line (op "compaction"): how it went, the context before → after, and Claude's summary. */
   compaction?: MessageCompaction
   /** Card #76: the live stream this reply replaces in the app. Sent with the live frame only; never stored. */
@@ -98,8 +100,8 @@ export class MessageStore {
     // file was stored. In place: the channels send this same `entry` right after the append.
     if (this.fileStore && entry.attachments?.length) entry.attachments = this.fileStore.withMediaMeta(entry.attachments)
     this.db.prepare(`
-      INSERT INTO messages (id, session, session_id, ts, direction, channel, chat_id, message_id, op, text, edited_at, attachments, reactions, error, subagent_id, from_session_id, from_session_name, from_agent, council_id, council_round, council_letter, card, from_card, compaction)
-      VALUES (?, '', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      INSERT INTO messages (id, session, session_id, ts, direction, channel, chat_id, message_id, op, text, edited_at, attachments, reactions, error, subagent_id, from_session_id, from_session_name, from_agent, council_id, council_round, council_letter, card, from_card, compaction, room_card)
+      VALUES (?, '', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `).run(
       entry.id,
       sessionId,
@@ -124,6 +126,7 @@ export class MessageStore {
       entry.card ? JSON.stringify(entry.card) : null,
       entry.from_card ? JSON.stringify(entry.from_card) : null,
       entry.compaction ? JSON.stringify(entry.compaction) : null,
+      entry.room_card ? JSON.stringify(entry.room_card) : null,
     )
     // Bump ref_count for each attachment so the hourly GC sweep doesn't reap a
     // file that's still referenced by this row. fileStore is optional (tests
@@ -342,5 +345,6 @@ function rowToMessage(row: any): Message {
     card: row.card ? JSON.parse(row.card) : undefined,
     from_card: row.from_card ? JSON.parse(row.from_card) : undefined,
     compaction: row.compaction ? JSON.parse(row.compaction) : undefined,
+    room_card: row.room_card ? JSON.parse(row.room_card) : undefined,
   }
 }

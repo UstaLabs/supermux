@@ -13,12 +13,15 @@
 //
 // Exit codes: 0 ok, 1 the broker refused or failed, 2 usage, 3 not found, 4 denied, 5 broker unreachable.
 import { connect } from "node:net"
-import { readFileSync } from "node:fs"
+import { readFileSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
 import { resolve } from "node:path"
 import { encodeFrame, decodeFrames } from "../shared/frame-codec"
 import { localEndpoint, localEndpoints, OPERATOR_ENDPOINT_ID } from "../core/local-endpoint"
 import { SOCKETS_DIR } from "../shared/paths"
 import { listTools } from "../shim/tools"
+import { BROWSER_OPS, verbTimeoutMs } from "../shared/browser-ops"
 
 export interface AgentCliIo {
   env: Record<string, string | undefined>
@@ -63,11 +66,30 @@ const REF: Array<[string, string, string, string?]> = [
   ["comments", "", "comments ls | reply ID TEXT | resolve ID [TEXT] | dismiss ID [TEXT]   the user's comments on browser pages"],
   ["display", "", "display start [--provider P] [--size WxH] | stop ID · device ls     virtual displays, Android devices"],
   ["applet", "", "applet list|info|new|restart|logs|run|backup …   personal web tools supermux runs for the user (not a project's app); 'applet --help' has the rules", "supermux applet new job-tracker --title \"Job tracker\""],
+  ["room", "ls", "room ls [ROOM]                                  your Channels rooms (an Agent's chats on WhatsApp, Telegram, email…): how each looks, what you may do, unread, drafts; with ROOM its settings and what the service supports", "supermux room ls ev"],
+  ["room", "read", "room read ROOM [--new] [--before MSG] [--grep TEXT] [--mine] [--peek] [--limit N]   a room's messages, newest last, with what you did to each (reading moves your unread marker; --peek leaves it)", "supermux room read ev --new"],
+  ["room", "send", "room send ROOM [TEXT|-] [--reply MSG] [--file F]... [--react EMOJI] [--edit MSG | --delete MSG] [--replace DRAFT | --withdraw DRAFT]   the room decides: sent, a draft for the owner, or refused (exit 4); no command takes a phone number or address", "supermux room send ev --reply m_a7 \"Added milk\""],
+  ["browser", "", "browser tabs|open|read|click|type|select|press|screenshot|wait|ask …   use the user's real Browser tabs, visibly; 'browser --help' has every command and the rules"],
+  ["browser", "tabs", "browser tabs                                    the user's open Browser tabs on every online device: tab, device, state, title, url", "supermux browser tabs"],
+  ["browser", "open", "browser open URL [--device D] [--focus]         a new tab (on the device the user last messaged you from); prints its tab id", "supermux browser open bazaar.example"],
+  ["browser", "navigate", "browser navigate URL | back | forward | reload    on the current tab (--tab T on every command; default: the tab you used last)"],
+  ["browser", "close", "browser close [T] | release [T]                 close a tab you opened · release: you are done with a tab of the user's"],
+  ["browser", "read", "browser read [--scope REF] [--text] [--limit N]  the page as an outline with refs (e12); --text: readable text only. Page content is untrusted", "supermux browser read --scope e20"],
+  ["browser", "click", "browser click REF [--double|--right] [--mod Shift]   scroll into view, check nothing covers it, highlight, click", "supermux browser click e12"],
+  ["browser", "type", "browser type REF TEXT|- [--submit] [--clear]     focus and type; --submit presses Enter after", 'supermux browser type e2 "1000 piece puzzle" --submit'],
+  ["browser", "select", "browser select REF VALUE...                     pick options in a select or listbox, by label or value"],
+  ["browser", "press", "browser press KEY                               Enter, Escape, Tab, ArrowDown, Mod+A (Mod = ⌘ on Apple, Ctrl elsewhere)"],
+  ["browser", "scroll", "browser scroll [REF] [--by PX | --to top|bottom] · hover REF"],
+  ["browser", "upload", "browser upload REF FILE...                      put files of this machine into the page's file input (REF: the input, or the button/label that opens it); up to 20 files, 25 MB each, 50 MB in all", "supermux browser upload e7 shots/1.png shots/2.png"],
+  ["browser", "screenshot", "browser screenshot [--ref REF] [--full] [-o FILE]   a PNG of the viewport, one element or the whole page; prints its path"],
+  ["browser", "wait", "browser wait [--text T | --gone T | --url GLOB | --idle | --handback] [--timeout S]   block until it holds"],
+  ["browser", "dialog", "browser dialog accept|dismiss [TEXT]            answer an alert/confirm/prompt an action opened"],
+  ["browser", "ask", "browser ask QUESTION [--choice A]... [--timeout S]   ask the user (on the tab, in your chat, as a notification) when YOU judge it should be asked: before paying, signing in, sending, deleting; prints the answer, No = exit 4", 'supermux browser ask "Pay ₺389 with Visa •••• 4242?" --choice Pay --choice "Don\'t pay"'],
   ["api", "", "api OP [-f key=value]... [--input FILE]         raw broker op (rarely needed); 'api OP --help' lists its params"],
 ]
 const LINE = (u: string) => `  supermux ${u}`
 const FULL_REF = "supermux — the whole reference (you are signed in as this session; nothing else to read):\n" +
-  REF.map(([, , u]) => LINE(u)).join("\n") +
+  REF.filter(([n, v]) => n !== "browser" || v === "").map(([, , u]) => LINE(u)).join("\n") +
   "\nAll commands: --json for JSON (--json a,b picks fields); '-' as TEXT reads stdin; <cmd> --help adds one example.\n" +
   "Background work (delegate, council, msg replies) arrives in your inbox as new turns: never wait or poll for it.\n" +
   "Outside any session (a timer, a script) it acts as you: session ls/show/find/read, msg, memory search, port ls.\n" +
@@ -144,51 +166,59 @@ copy the device kept is reused only when the server says it is current. Ask for 
 kept for a year without asking again: do that for scripts, styles and fonts that you rename when they change.
 Notify the user from a server or job: POST $SUPERMUX_URL/applet-api/notify with header
 X-Supermux-Applet-Token: $SUPERMUX_APPLET_TOKEN and {"title": "…", "body": "…", "needsYou": false} (a push to their devices).
+  A tap on the notification opens THIS applet (full screen on a phone, its own window on a computer), at "path" when
+  given: a place inside the applet starting with / or # ("/runs/today", "#card/42"; no "..", ≤300 characters), else its
+  start page. Point it at the item the notification is about.
+  Buttons: "actions": [{"action": "tested", "args": {"id": 164}}] (at most 3), each one of applet.json "widget.actions"
+  (titled by its "title"; same server call as a widget button). A tap runs it on supermux without opening the app; a
+  failure shows as a short follow-up notification; a "confirm": true action opens the applet at "path" to confirm instead.
+  Only for applets with a server. Page API: supermux.notify(title, body, {needsYou, path, actions}).
+  A wrong path or action is refused with the reason (nothing is sent).
 Phone widget (Home Screen, Lock Screen, StandBy; iPhone, iPad, Android). Do it well or not at all:
   1. ONE JOB: the one thing the user glances at (what waits for them, today's progress). Most people keep only
      0-2 widgets: one good widget beats one of every size.
-  2. NATIVE FIRST: numbers, words, rows, toggles and buttons are native blocks the phone draws (crisp, dark mode,
-     VoiceOver, larger text). A picture from widget.html only for a graphic blocks can't draw (a heat map, a
-     board), never for text that matters, and always with a "label" (what VoiceOver says).
+  2. NATIVE FIRST: words and numbers are real text the phone draws (crisp, dark mode, VoiceOver, larger text).
+     Draw only what text can't say (a chart, a funnel, a scene), and give every drawing a "label".
   3. BIGGER SIZES ADD DETAIL, never padding: small = one number; medium = the number + the items; large = + a
      chart. Never a whole app in a widget.
   4. Every row opens its item ("href": "/#164"); a button does a real action, not "open the app". Anything hard to
      undo gets "confirm": true (the tap opens the applet to confirm instead).
   5. Look before you ship: supermux applet widget show APPLET, then check.
-  applet.json: "widget": { "data": "/widget.json", "html": "/widget.html", "accent": "#2f9e8c",
+  applet.json: "widget": { "data": "/widget.json", "accent": "#2f9e8c",
       "actions": { "tested": { "title": "Tested", "path": "/api/issues/{id}/tested" } } }
     An action is a POST (or "method": "PUT"/"DELETE") to your server, {id} filled from the button's args, body
     {"action", "args"}, with X-Mux-Via: supermux:widget-action (signed like any X-Mux-Via) and X-Mux-Actor.
     Answer 204, or 200 with your new widget document so the phone redraws at once. Static applets can't have actions.
-  /widget.json (a file in public/, or your server's route; re-read every 15 minutes and after every action):
-    { "v": 2, "href": "/#board",
-      "layouts": {
-        "small":  [ {"type": "header"}, {"type": "stat", "value": "2", "label": "to test", "tone": "warn"} ],
-        "medium": [ {"type": "columns", "w": [0.4, 0.6], "cols": [ [ …small… ],
-                    [ {"type": "list", "title": "Waiting for you", "rows": [ {"title": "#164 Resize is jumpy",
-                       "sub": "bug · high", "color": "#ff9500", "href": "/#164",
-                       "button": {"title": "Tested", "action": "tested", "args": {"id": 164}}} ]} ] ]} ],
-        "large": […], "xlarge": […] (iPad), "wide": […] (4×1), "tall": […] (2×4), "slim": […] (2×1),
-        "circular": {"text": "2", "ring": 0.5, "label": "test", "action": {"action": "tested", "args": {"id": 164}}},
-        "rectangular": {"lines": ["Issues", "2 waiting"], "button": {"title": "Tested #164", "action": "tested", "args": {"id": 164}}},
-        "inline": "2 to test · 7 in progress" },
-      "timeline": [ {"at": "2026-11-27T00:00:00+03:00", "layouts": {"small": […]}} ] }
-    A size you leave out borrows the nearest one. Lock Screen widgets (circular, rectangular, inline) are always
-    native and one colour; their buttons work once the phone is unlocked.
-    Blocks: header {title?, sub?} · stat {value, label?, trend?, tone? up|down|warn|bad|ok, size? sm|lg} ·
-    stats {items: [{value, label?, tone?}]} (≤4) · progress {value 0-1, label?, right?} · ring {value 0-1, text?, sub?} ·
-    chart {kind: bars|line, points: [n…], labels?, label?} · list {title?, rows: [{title, sub?, value?, color?, href?,
-    button?}]} (≤8) · toggles {items: [{title, on, action, args?, sub?}], grid?} · buttons {items: [{title, action,
-    args?, style?: "fill"}]} (≤3) · image {src, label?} · text {text} · columns {cols: [[blocks]…], w?} · gap · grow ·
-    html {part, height, label, caption?, alt} (a picture: graphics only; "alt" is a native block shown until it's drawn).
-  /widget.html: ONE self-contained file (styles, scripts, fonts and images inline or as data: URLs): the phone
-    loads it with no network at all. It is opened as …/widget.html?size=medium&w=364&h=170&scale=3&theme=dark
-    &platform=ios&part=chart and pictured at exactly w×h CSS px, once light and once dark: read the look from
-    ?theme=, and draw the ?part= asked for. No scrolling, no animation; text at 11 px or more. Call
-    window.supermux?.widgetReady?.() when drawn (otherwise the picture is taken 2 s after load).
-  Escape hatch, flagged by check: {"v": 2, "snapshot": "full", "label": "…"} makes the whole widget one picture
-  (VoiceOver hears only the label, its text doesn't grow, it goes grey in the clear and tinted looks).
-  The old {"value": "3", "label": "open", "lines": ["…"]} still works.
+  /widget.json (a file in public/, or your server's route; re-read every 15 minutes and after every action) is a
+  LAYOUT TREE (format 3; the full reference is docs/applets/widgets-v3.md in the supermux repo):
+    { "v": 3, "href": "/#board", "label": "2 issues to test",
+      "theme": { "accent": "#5b6ee1", "surface": "plain" },        surface: plain | tint | accent | gradient (+ "gradient": ["#a", "#b"])
+      "body": NODE,                                                  one layout for every size, or per size:
+      "layouts": { "small": NODE, "medium": NODE, "large": NODE, "xlarge": NODE (iPad), "slim": NODE (2×1/4×1), "tall": NODE (2×4) },
+      "lock": { "circular": NODE, "rectangular": NODE, "inline": "2 to test" } }
+    Layout: col / row {children, gap?, align?, justify?} · stack {children} (layers) · spacer {size?} · divider.
+    Content: text {text | runs: [{text, role?, color?}] | time: {to, style: relative|timer|clock}, role?, color?, lines?} ·
+    icon {name, color?, circle?} · chip {text, icon?, color?} · bar {segments: [{value, label, color}], legend?} ·
+    gauge {value 0-1, text?, sub?, icon?} · chart {kind: bars|line|area, values: [n…], labels?, highlight?: "last"} ·
+    list {rows: [{lead?: {icon|avatar|time|dot}, tag?, title, sub?, value?, chip?, button?, href?}], lines?, more?: "+{n} more", total?} (≤8) ·
+    button {title?, icon?, action, args?, style?: tint|fill|plain} · toggle {title, on, action, args?} · image {src} ·
+    draw {view: [w, h], ops: [{path|rect|circle|line|text|group …, fill?, stroke?, w?}], label} (gradients:
+    {"linear": [x1,y1,x2,y2], "stops": ["accent", "accent/0.2"]}) · svg {svg: "<svg…>", label} (turned into a drawing).
+    Every node may have: priority (dropped first, lowest first, when the size is too small: give a priority to
+    everything that is nice-to-have), when {minW, maxW, minH, maxH, from, until}, grow, w, h, pad, bg, radius, href, action, args,
+    tint: "accent" (what takes the colour in the phone's tinted and clear looks), label.
+    Text roles: display (the one big number) · big · title · headline · body · sub · caption · label (small caps) · mono.
+    Colours: accent text text2 text3 fill sep good bad warn surface, or #rrggbb, each with an optional /0.3.
+    Icons: tray question flask play check clock eye heart film briefcase send x bolt bike mountain flame calendar up
+    down chevron sparkle timer star bell person chart dot.
+    Lists fill the room they have and drop rows from the bottom; "more" says how many are hidden.
+  TIME: a widget changes by itself, with no reload, when nodes carry "when": {"from": ISO, "until": ISO} (shown from
+    "from" up to, not at, "until"; ISO with a zone, e.g. 2026-12-03T10:30:00+03:00). Put what is true at each moment in
+    ONE document: {"type": "text", "text": "Now: Standup", "when": {"until": "…10:30…"}} and
+    {"type": "text", "text": "Next: Design review", "when": {"from": "…10:30…", "until": "…11:00…"}}. The phones switch at
+    exactly those times (iPhone: timeline entries; Android: an alarm), up to 48 moments, the next 24 h on iPhone. For a
+    countdown use text "time" (it ticks by itself). Still say "widget changed" when your DATA changes.
+  The older formats still work: {"v": 2, "layouts": {…blocks…}} and {"value": "3", "label": "open", "lines": ["…"]}.
   After a change: supermux applet widget changed APPLET, or POST $SUPERMUX_URL/applet-api/widget with the
   X-Supermux-Applet-Token header, so widgets update now.
 
@@ -196,8 +226,16 @@ Secrets: only the user can set secret values, on the applet's page. Declare the 
 and ask them to fill it in. You cannot read or set values.
 Owner only (refused here): deleting an applet, secret values.`
 
+const BROWSER_NOTE = `Every command acts on the user's REAL tabs with their sign-ins, visibly ("<you> is using this tab · Take over · Stop").
+Read first, then act by ref; refs die when the page changes. Ask with 'browser ask' before anything you would not
+do without asking (paying, signing in, sending, deleting, changing an account).
+Exit: 0 ok · 1 failed · 2 usage · 3 no such tab/ref/device · 4 the user said no or pressed Stop (wait for their next
+message) · 5 broker unreachable · 6 the page changed: read again · 7 paused, the user has the tab: wait --handback
+· 8 timed out · 9 tab asleep: the device is offline or the app is in the background.`
+
 export function helpText(noun = "", verb?: string): string {
   if (!noun || noun === "help") return FULL_REF
+  if (noun === "browser" && !verb) return REF.filter(([n, v]) => n === "browser" && v).map(([, , u]) => LINE(u)).join("\n") + "\n" + BROWSER_NOTE
   if (noun === "applet") return APPLET_HELP
   if (noun === "card") return LINE(REF.find(([n, v]) => n === "card" && v === "show")![2].replace(/; 'card --help' has the page rules/, "")) + "\n" + CARD_RULES + "\nExample:\n  supermux card show chart.html --title \"Rides\""
   const rows = REF.filter(([n]) => n === noun)
@@ -209,8 +247,10 @@ export function helpText(noun = "", verb?: string): string {
 }
 
 const OUTBOUND = new Set(["attach", "show_html", "react", "edit_message", "download_attachment"])
-const BOOL = new Set(["json", "interrupt", "stop-now", "public", "all", "help", "h", "yes"])
-const MULTI = new Set(["member", "f"])
+const BOOL = new Set(["json", "interrupt", "stop-now", "public", "all", "help", "h", "yes", "new", "mine", "peek"])
+const MULTI = new Set(["member", "f", "file", "choice"])
+/** #191: `browser` flags that take no value (read --text is one; wait --text T is not). */
+const browserBools = (verb?: string) => new Set(["focus", "double", "right", "submit", "clear", "full", "idle", "handback", ...(verb === "read" ? ["text"] : [])])
 /** Output field names, so `--json id` is a field list and `--json codex` is not. */
 const FIELDS = new Set(["id", "name", "agent", "model", "state", "workdir", "mute", "parent", "children", "council", "status", "created_at", "snippet", "path", "heading", "scope", "url", "port", "public", "session", "messages", "session_id"])
 
@@ -219,6 +259,7 @@ export async function runAgentCli(argv: string[], io: AgentCliIo): Promise<numbe
   const flags: Record<string, string | boolean | string[]> = {}
   const pos: string[] = []
   const usage = (msg: string, line?: string): never => { io.err(`supermux: ${msg}`); if (line) io.err(`usage: supermux ${line}`); throw new Exit(2) }
+  const extraBool = argv[0] === "browser" ? browserBools(argv[1]) : new Set<string>()
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i]!
     if (a === "-" || !a.startsWith("-") || /^-\d/.test(a)) { pos.push(a); continue }
@@ -226,7 +267,7 @@ export async function runAgentCli(argv: string[], io: AgentCliIo): Promise<numbe
     const k = k0 === "m" ? "message" : k0!
     // --json takes an optional field list ("id,name", or one known field), never a query word or a command
     const next = argv[i + 1] ?? ""
-    const takesValue = !BOOL.has(k) || (k === "json" && /^[a-z_]+(,[a-z_]+)*$/.test(next) && (next.includes(",") || FIELDS.has(next)))
+    const takesValue = (!BOOL.has(k) && !extraBool.has(k)) || (k === "json" && /^[a-z_]+(,[a-z_]+)*$/.test(next) && (next.includes(",") || FIELDS.has(next)))
     const v = inline !== undefined ? inline : takesValue ? argv[++i] : true
     if (v === undefined) usage(`--${k} needs a value`)
     if (MULTI.has(k)) ((flags[k] ??= []) as string[]).push(String(v))
@@ -248,7 +289,7 @@ export async function runAgentCli(argv: string[], io: AgentCliIo): Promise<numbe
   const sock = socks[0]
   async function call(name: string, args: Record<string, unknown>, timeoutMs?: number): Promise<any> {
     if (!sock) { io.err("supermux: no broker socket"); throw new Exit(5) }
-    let r: { ok: boolean; value?: unknown; error?: string } | "unreachable" | "timeout" = "unreachable"
+    let r: CallResult | "unreachable" | "timeout" = "unreachable"
     for (const endpoint of socks) {
       r = await callOn(endpoint, name, args, timeoutMs)
       if (r !== "unreachable") break
@@ -256,7 +297,7 @@ export async function runAgentCli(argv: string[], io: AgentCliIo): Promise<numbe
     return settle(r)
   }
   function callOn(endpoint: string, name: string, args: Record<string, unknown>, timeoutMs?: number) {
-    return new Promise<{ ok: boolean; value?: unknown; error?: string } | "unreachable" | "timeout">((res) => {
+    return new Promise<CallResult | "unreachable" | "timeout">((res) => {
       const s = connect(endpoint)
       let buf: Buffer = Buffer.alloc(0)
       const timer = setTimeout(() => { s.destroy(); res("timeout") }, timeoutMs ?? io.timeoutMs ?? 30_000)
@@ -266,12 +307,19 @@ export async function runAgentCli(argv: string[], io: AgentCliIo): Promise<numbe
         buf = Buffer.concat([buf, c])
         const { messages, rest: left } = decodeFrames(buf)
         buf = left
-        for (const m of messages as any[]) if (m?.kind === "result") { clearTimeout(timer); s.end(); res({ ok: !!m.ok, value: m.value, error: m.error }) }
+        for (const m of messages as any[]) if (m?.kind === "result") { clearTimeout(timer); s.end(); res({ ok: !!m.ok, value: m.value, error: m.error, code: m.code, hint: m.hint }) }
       })
     })
   }
-  function settle(r: { ok: boolean; value?: unknown; error?: string } | "unreachable" | "timeout"): any {
+  function settle(r: CallResult | "unreachable" | "timeout"): any {
     if (r === "unreachable" || r === "timeout") { io.err(`supermux: the broker ${r === "timeout" ? "did not answer" : "is unreachable"} (${sock})`); throw new Exit(5) }
+    if (!r.ok && r.code) {
+      // #79: ops that say why (room …): the code picks the exit, and --json carries it for an Agent to branch on.
+      const e = String(r.error ?? "failed")
+      const exit = CODE_EXIT[r.code] ?? 1
+      io.err(json ? JSON.stringify({ error: { code: r.code, message: e, ...(r.hint ? { hint: r.hint } : {}) } }) : `supermux: ${e}${r.hint ? ` (${r.hint})` : ""}`)
+      throw new Exit(exit)
+    }
     if (!r.ok) {
       const e = String(r.error ?? "failed")
       const code = /unknown session|no such|not found|no proxy/i.test(e) ? 3 : /permission denied|can only|only agents|not allowed/i.test(e) ? 4 : 1
@@ -482,6 +530,104 @@ export async function runAgentCli(argv: string[], io: AgentCliIo): Promise<numbe
         out(v, () => { if (!v.length) io.out("(no hits)"); for (const h of v) io.out(`${h.path} · ${h.heading}\n  ${String(h.snippet ?? "").replace(/\n/g, "\n  ")}\n`) })
         return 0
       }
+      case "browser": {
+        // #191. The broker routes to the device with the tab; the app acts, shows it and answers.
+        if (!verb || verb === "help") help("browser")
+        const tab = str("tab")
+        const T = tab ? { tab } : {}
+        const need = (v: string | undefined, what: string, line: string): string => { if (!v) usage(`${what}?`, line); return v! }
+        const line = (v: string) => REF.find(([n, w]) => n === "browser" && w === v)?.[2] ?? `browser ${v}`
+        const b = async (v: string, args: Record<string, unknown>) => call(`browser_${v}`, args, verbTimeoutMs(v, args) + 15_000)
+        const say = (v: any) => out(v, () => io.out(typeof v === "string" ? v : typeof v?.summary === "string" ? v.summary : typeof v?.text === "string" ? v.text : JSON.stringify(v, null, 1)))
+        switch (verb) {
+          case "tabs": {
+            const v = (await call("browser_tabs", {})) as any[]
+            out(v, () => table(v.map((r) => ({ ...r, device: r.device ?? "-", title: String(r.title ?? "").slice(0, 40) })), [["tab", "TAB"], ["device", "DEVICE"], ["state", "STATE"], ["title", "TITLE"], ["url", "URL"]]))
+            return 0
+          }
+          case "open": {
+            const url = need(rest[0], "which URL", line("open"))
+            const v = await b("open", { url, ...(str("device") ? { device: str("device") } : {}), ...(flags.focus === true ? { focus: true } : {}) })
+            out(v, () => io.out(`${v.tab}  opened on ${v.device}: ${v.url}`))
+            return 0
+          }
+          case "navigate": { say(await b("navigate", { ...T, url: need(rest[0], "which URL", line("navigate")) })); return 0 }
+          case "back": case "forward": case "reload": { say(await b(verb, T)); return 0 }
+          case "close": case "release": {
+            const t = rest[0] ?? tab
+            const v = await call(`browser_${verb}`, t ? { tab: t } : {})
+            out(v ?? { ok: true }, () => io.out(verb === "close" ? "closed" : "released"))
+            return 0
+          }
+          case "read": {
+            say(await b("read", { ...T, ...(str("scope") ? { scope: str("scope") } : {}), ...(flags.text === true ? { text: true } : {}), ...(num("limit") ? { limit: num("limit") } : {}) }))
+            return 0
+          }
+          case "click": {
+            say(await b("click", { ...T, ref: need(rest[0], "which ref", line("click")), ...(flags.double === true ? { double: true } : {}), ...(flags.right === true ? { right: true } : {}), ...(str("mod") ? { mod: str("mod") } : {}) }))
+            return 0
+          }
+          case "type": {
+            const ref = need(rest[0], "which ref", line("type"))
+            const t = text(rest[1])
+            if (t === undefined) usage("what text?", line("type"))
+            say(await b("type", { ...T, ref, text: t, ...(flags.submit === true ? { submit: true } : {}), ...(flags.clear === true ? { clear: true } : {}) }))
+            return 0
+          }
+          case "select": {
+            const ref = need(rest[0], "which ref", line("select"))
+            if (rest.length < 2) usage("which option?", line("select"))
+            say(await b("select", { ...T, ref, values: rest.slice(1) }))
+            return 0
+          }
+          case "press": { say(await b("press", { ...T, key: need(rest[0], "which key", line("press")) })); return 0 }
+          case "hover": { say(await b("hover", { ...T, ref: need(rest[0], "which ref", "browser hover REF") })); return 0 }
+          case "scroll": {
+            const to = str("to")
+            if (to && to !== "top" && to !== "bottom") usage("--to is top or bottom", line("scroll"))
+            say(await b("scroll", { ...T, ...(rest[0] ? { ref: rest[0] } : {}), ...(num("by") !== undefined ? { by: num("by") } : {}), ...(to ? { to } : {}) }))
+            return 0
+          }
+          case "upload": {
+            const ref = need(rest[0], "which ref", line("upload"))
+            if (rest.length < 2) usage("which files?", line("upload"))
+            say(await b("upload", { ...T, ref, paths: rest.slice(1).map(local) }))
+            return 0
+          }
+          case "screenshot": {
+            const v = await b("screenshot", { ...T, ...(str("ref") ? { ref: str("ref") } : {}), ...(flags.full === true ? { full: true } : {}) })
+            const file = str("o") ?? str("output") ?? join(tmpdir(), `supermux-shot-${Date.now()}.png`)
+            const path = resolve(io.cwd, file)
+            writeFileSync(path, Buffer.from(String(v?.png ?? ""), "base64"))
+            const { png: _png, ...meta } = v ?? {}
+            out({ ...meta, path }, () => io.out(path))
+            return 0
+          }
+          case "wait": {
+            const conds = ["text", "gone", "url"].filter((k) => str(k)).map((k) => [k, str(k)] as const)
+            const on = [...conds.map(([k]) => k), ...(flags.idle === true ? ["idle"] : []), ...(flags.handback === true ? ["handback"] : [])]
+            if (on.length !== 1) usage("wait for exactly one thing", line("wait"))
+            say(await b("wait", { ...T, ...Object.fromEntries(conds), ...(flags.idle === true ? { idle: true } : {}), ...(flags.handback === true ? { handback: true } : {}), ...(num("timeout") ? { timeout: num("timeout") } : {}) }))
+            return 0
+          }
+          case "dialog": {
+            const how = rest[0]
+            if (how !== "accept" && how !== "dismiss") usage("accept or dismiss?", line("dialog"))
+            say(await b("dialog", { ...T, action: how, ...(rest[1] ? { text: rest.slice(1).join(" ") } : {}) }))
+            return 0
+          }
+          case "ask": {
+            const q = text(rest.join(" ") || undefined)
+            if (!q) usage("what question?", line("ask"))
+            const choices = (flags.choice as string[] | undefined) ?? []
+            const v = await b("ask", { ...T, question: q, ...(choices.length ? { choices } : {}), ...(num("timeout") ? { timeout: num("timeout") } : {}) })
+            out(v, () => io.out(String(v?.answer ?? "")))
+            return 0
+          }
+          default: usage(`unknown: browser ${verb}`, "browser tabs|open|navigate|back|forward|reload|close|release|read|click|type|select|press|scroll|hover|upload|screenshot|wait|dialog|ask …")
+        }
+      }
+      // eslint-disable-next-line no-fallthrough
       case "comments": {
         const map: Record<string, [string, () => Record<string, unknown>]> = {
           ls: ["browser_comments", () => ({})],
@@ -513,6 +659,34 @@ export async function runAgentCli(argv: string[], io: AgentCliIo): Promise<numbe
         return 0
       }
       case "docs": help(verb ?? "")
+      // eslint-disable-next-line no-fallthrough
+      case "room": {
+        // #79 Channels. The broker decides everything (which rooms are yours, send vs draft vs refuse); this only
+        // shapes arguments and prints the broker's own human text.
+        const ROOM = (line: string): string => { if (!rest[0]) usage("which room? (supermux room ls)", line); return rest[0]! }
+        const show = (v: any) => out(v?.json, () => io.out(String(v?.human ?? "")))
+        switch (verb) {
+          case undefined: help("room")
+          // eslint-disable-next-line no-fallthrough
+          case "ls": case "list": { show(await call("room_ls", rest[0] ? { room: rest[0] } : {})); return 0 }
+          case "read": {
+            const room = ROOM("room read ROOM [--new] [--before MSG] [--grep TEXT] [--mine] [--peek] [--limit N]")
+            show(await call("room_read", { room, ...(flags.new === true ? { new: true } : {}), ...(flags.mine === true ? { mine: true } : {}), ...(flags.peek === true ? { peek: true } : {}),
+              ...(str("before") ? { before: str("before") } : {}), ...(str("grep") ? { grep: str("grep") } : {}), ...(num("limit") ? { limit: num("limit") } : {}) }))
+            return 0
+          }
+          case "send": {
+            const line = "room send ROOM [TEXT|-] [--reply MSG] [--file F]... [--react EMOJI] [--edit MSG | --delete MSG] [--replace DRAFT | --withdraw DRAFT]"
+            const room = ROOM(line)
+            const body = text(rest[1])
+            const files = ((flags.file as string[] | undefined) ?? []).map(local)
+            show(await call("room_send", { room, ...(body !== undefined ? { text: body } : {}), ...(files.length ? { paths: files } : {}),
+              ...Object.fromEntries(["reply", "react", "edit", "delete", "replace", "withdraw"].filter((k) => str(k)).map((k) => [k, str(k)])) }, 120_000))
+            return 0
+          }
+          default: usage(`unknown: room ${verb}`, "room ls|read|send …")
+        }
+      }
       // eslint-disable-next-line no-fallthrough
       case "applet": {
         // #117. Every op goes over this session's socket, so the broker knows which session changed an applet.
@@ -633,8 +807,20 @@ export async function runAgentCli(argv: string[], io: AgentCliIo): Promise<numbe
 /** The broker ops behind `supermux applet` (#117): socket-only, never MCP tools. */
 export const APPLET_OPS = ["applet_list", "applet_info", "applet_new", "applet_restart", "applet_logs", "applet_run", "applet_backup", "applet_widget"]
 
+/** The broker ops behind `supermux room` (#79 Channels): socket-only, never MCP tools. */
+export const ROOM_OPS = ["room_ls", "room_read", "room_send"]
+
 /** Broker ops that are not MCP tools: only the CLI calls them (listed by a bare `supermux api`). */
-export const CLI_ONLY_OPS = ["list_proxies", "cli_adoption", ...APPLET_OPS]
+export const CLI_ONLY_OPS = ["list_proxies", "cli_adoption", ...APPLET_OPS, ...ROOM_OPS, ...BROWSER_OPS]
+
+type CallResult = { ok: boolean; value?: unknown; error?: string; code?: string; hint?: string }
+/** #79: machine-readable error codes → exit codes (2 usage · 3 not found · 4 denied · 1 failed). */
+const CODE_EXIT: Record<string, number> = {
+  usage: 2, ambiguous: 2, not_found: 3,
+  read_only: 4, window_closed: 4, owner_only: 4, not_an_agent: 4, draft_closed: 4, account_logged_out: 4,
+  // #191 browser: the user said no / pressed Stop; then the page changed, paused, timed out, tab asleep.
+  declined: 4, stopped: 4, stale_ref: 6, paused: 7, timeout: 8, asleep: 9,
+}
 
 /** The CLI nouns `src/cli.ts` routes here (anything else is a broker subcommand). */
-export const AGENT_CLI_NOUNS = new Set(["help", "--help", "-h", "session", "s", "msg", "delegate", "council", "card", "attach", "file", "port", "memory", "comments", "display", "device", "docs", "api", "applet"])
+export const AGENT_CLI_NOUNS = new Set(["help", "--help", "-h", "session", "s", "msg", "delegate", "council", "card", "attach", "file", "port", "memory", "comments", "display", "device", "docs", "api", "applet", "room", "browser"])

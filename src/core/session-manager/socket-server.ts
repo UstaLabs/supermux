@@ -29,7 +29,8 @@ export function answers(endpoint: string, timeoutMs = 1000): Promise<boolean> {
 }
 
 export type RegisterReply = { name: string; session_id: string; council_member?: boolean; tools?: ShimTool[] }
-export type OpResult = { ok: boolean; value?: unknown; error?: string }
+/** `code` (#79 Channels) is a machine-readable error the CLI maps to an exit code; older ops leave it out. */
+export type OpResult = { ok: boolean; value?: unknown; error?: string; code?: string; hint?: string }
 type SessionFrame<T> = T & { session_id: string }
 
 export type ServerHandler = {

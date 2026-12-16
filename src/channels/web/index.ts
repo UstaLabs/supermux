@@ -1,3 +1,4 @@
+import { cleanKeys } from "../../core/push/clear"
 import type { Channel, ChannelCapabilities, InboundAttachment, InboundMessage, OutboundAction, OutboundContext, OutboundResult } from "../channel"
 import { checkAvatar, readAvatar, writeAvatar } from "../../core/agents/avatar"
 import { DeviceStore, DEVICE_NAME_MAX } from "./device-store"
@@ -22,6 +23,7 @@ import { handleAppletApi } from "./applet-api"
 import { isOwnerOnly } from "../../core/applets/manifest"
 import { AUTH_COOKIE, PREVIEW_COOKIE, authToken, authedViaBearer, bearerToken, buildAuthCookie, buildClearCookie, crossSiteRefusal, previewCookieSpec, previewCookieToken, sameOriginOk } from "./cookies"
 import { browserStateError } from "../../core/workspace/browser-state"
+import { BrowserRelay } from "./browser-relay"
 
 const isEmptyObject = (v: unknown): boolean => typeof v === "object" && v !== null && !Array.isArray(v) && Object.keys(v).length === 0
 import { FileSystemService } from "../../core/fs/file-system-service"
@@ -53,7 +55,7 @@ import { normalizeExistingWorkdir, uniqueKnownWorkdirs } from "../../core/sessio
 import { isImportableAgent, type ImportableAgent, type ImportableDto, type ImportResult } from "../../core/import/service"
 import { parseSessionSource, SourceRefused } from "../../core/session-manager/born-asleep"
 import { parsePatch } from "../../core/push/notification-prefs"
-import { branchPrefixSetting, launcherPrefs, OWNER, setBranchPrefixSetting, setLauncherPrefs, type UserPrefs, type WorkIn } from "../../core/settings/user-prefs"
+import { branchPrefixSetting, launcherPrefs, OWNER, searchEngineSetting, setBranchPrefixSetting, setLauncherPrefs, setSearchEngineSetting, type UserPrefs, type WorkIn } from "../../core/settings/user-prefs"
 import { worktreesRoot } from "../../core/worktree/manager"
 
 import { getRepoInfo } from "../../core/git/repo-info"
@@ -83,6 +85,7 @@ import { PROJECT_IMAGE_MAX_BYTES } from "../../core/project/images"
 import { auditPushTargets } from "../../core/push/audit"
 import { PushRegistrationWatch } from "../../core/push/registration-watch"
 import { paths } from "@supermux/platform"
+import { CHANNELS_HOOK_PREFIX, matchChannelsHook } from "./channels-hook"
 
 const VALID_KINDS: AttachmentKind[] = ["photo", "document", "voice", "audio", "video", "video_note"]
 
@@ -203,7 +206,7 @@ async function projectFolderName(workdir: string): Promise<string> {
 
 /** How long a read PR/MR is reused (#72): the pane polls while open; gh / glab calls take a second or two. */
 const PR_CACHE_MS = 15_000
-const API_PREFIXES = ["/api", "/ports", "/sessions", "/archived-sessions", "/archived-workspaces", "/projects", "/project-catalog", "/paths", "/commands", "/devices", "/pair.json", "/pair", "/me", "/logout", "/ws", "/files", "/upload", "/push", "/usage", "/proxies", "/fs", "/displays", "/settings", "/config", "/agents", "/accounts", "/opencode", "/client-logs", "/debug", "/models", "/reasoning-levels", "/system", "/repos", "/forge", "/host", "/transcribe", "/speak", "/workspaces", "/views", "/worktrees", "/search", "/html", "/applets", "/notifications"]
+const API_PREFIXES = ["/api", "/ports", "/sessions", "/archived-sessions", "/archived-workspaces", "/projects", "/project-catalog", "/paths", "/commands", "/devices", "/pair.json", "/pair", "/me", "/logout", "/ws", "/files", "/upload", "/push", "/usage", "/proxies", "/fs", "/displays", "/settings", "/config", "/agents", "/accounts", "/opencode", "/client-logs", "/debug", "/models", "/reasoning-levels", "/system", "/repos", "/forge", "/host", "/transcribe", "/speak", "/workspaces", "/views", "/worktrees", "/search", "/html", "/applets", "/notifications", "/channels"]
 const MAX_CLIENT_LOG_RING = 800
 // randomUUID() shape: version 4, RFC 4122 variant. A client-minted view id must
 // match what the store would have generated itself — it ends up in layout trees
@@ -420,6 +423,10 @@ export interface WebChannelOpts {
   getDrafts?: () => Record<string, string>         // sessionId -> draft text (snapshot)
   setDraft?: (sessionId: string, text: string | null) => void
   markRead?: (sessionId: string) => void           // advance read + broadcast session_read
+  /** #190: notifications [device] saw (tapped, swiped away): they come off every other device. */
+  notificationsSeen?: (device: string, keys: string[]) => void
+  /** #190: the clears [device] missed while away, sent right after its snapshot (and forgotten). */
+  takeNotificationClears?: (device: string) => string[]
   getModels?: (agent: AgentKind) => { id: string; displayName: string }[]
   refreshModels?: (agent: AgentKind) => Promise<void>
   switchModel?: (sessionName: string, model: string, applyNow?: boolean) => Promise<{ ok: true; status: "applied" | "queued" } | { ok: false; error: string }>
@@ -435,6 +442,8 @@ export interface WebChannelOpts {
   getSessionRequests?: (id: string) => unknown[]
   /** [who].by: the answering device's name (#143: request_closed says who answered; a user, once there are users). */
   respondRequest?: (sessionId: string, requestId: string, answer: unknown, who?: { by: string }) => Promise<{ ok: true } | { ok: false; error: string }>
+  /** #79 Channels: everything under /channels (src/core/channels/routes.ts); the caller is an authenticated device. */
+  channelsRoute?: (req: Request, path: string, method: string, device: string) => Promise<Response | null>
   /** #167: whether a session already has this inbound (channel, client message id), so a retried share is accepted once. */
   hasInboundMessage?: (sessionId: string, chatId: string, messageId: string) => boolean
   getSessionAgent?: (name: string) => { agent: AgentKind; model?: string; reasoningLevel?: string } | undefined
@@ -518,6 +527,8 @@ export interface WebChannelOpts {
   reopenClosedSession?: (workspaceId: string, sessionId: string, groupId?: string)
     => Promise<import("../../core/workspace/dto").ViewDto>
   /** Look up a view by id, so the route can reject a client-minted duplicate with 409 before insert. */
+  /** #191: a session's display name, for the "<name> is using this tab" strip. */
+  sessionName?: (sessionId: string) => string | undefined
   getWorkspaceView?: (viewId: string) => import("../../core/workspace/dto").ViewDto | undefined
   patchWorkspaceView?: (viewId: string, patch: { title?: string; state?: unknown })
     => import("../../core/workspace/dto").ViewDto
@@ -597,6 +608,8 @@ export interface WebChannelOpts {
   proxyAuth?: (token: string) => boolean
   /** #117: the host's applets, served at /a/<name>/. */
   applets?: import("../../core/applets/service").AppletService
+  /** #79 Channels: a connector's public webhook. No device auth: the connector verifies the service's signature. */
+  channelsWebhook?: (service: string, account: string, req: Request) => Promise<Response>
   /** The base URL named proxies' links are built on (main.ts: the relay's, else MUX_WEB_PUBLIC_URL); GET /proxies/by-port builds on it too. Defaults to [publicUrl]. */
   proxyLinksBaseUrl?: () => string | undefined
   internalSecret?: string
@@ -739,7 +752,8 @@ export type ArchivedWorkspaceRow = Omit<import("../../core/workspace/dto").Works
 
 /** What the web channel can do. main.ts also formats a delegated child's row with it, web channel or not. */
 /** Card #62: client frames an older broker doesn't know, which this one takes; listed in every snapshot (`accepts`). */
-const ACCEPTED_OPTIONAL_FRAMES = ["live"]
+/** #191 adds browser_live: an app announces the tabs it runs for sessions only to a broker that routes them. */
+const ACCEPTED_OPTIONAL_FRAMES = ["live", "browser_live"]
 
 export const WEB_CAPABILITIES: ChannelCapabilities = {
   multiplexesSessions: false,
@@ -794,7 +808,42 @@ export class WebChannel implements Channel {
   // from sharing one bucket and spuriously rate-limiting each other's requests.
   private readonly authFailures = new Map<string, { count: number; firstAt: number }>()
 
+  /** #191: sessions driving the user's Browser tabs; `supermux browser …` lands in `browser.op`. */
+  readonly browser: BrowserRelay
+
   constructor(private readonly opts: WebChannelOpts) {
+    this.browser = new BrowserRelay({
+      listWorkspaces: () => opts.listWorkspaces?.() ?? [],
+      getView: (id) => opts.getWorkspaceView?.(id),
+      addView: (workspaceId, url, title) => {
+        if (!opts.addWorkspaceView) throw new Error("workspaces are not available on this broker")
+        const view = opts.addWorkspaceView(workspaceId, { kind: "browser", state: { url }, title })
+        this.broadcastToAll({ type: "view_added", workspaceId, view })
+        const w = opts.getWorkspace?.(workspaceId)
+        if (w) this.broadcastToAll({ type: "workspace_changed", workspace: w })
+        return view
+      },
+      closeView: async (viewId) => {
+        const workspaceId = opts.getWorkspaceView?.(viewId)?.workspace_id
+        await opts.closeWorkspaceView?.(viewId)
+        if (!workspaceId) return
+        this.broadcastToAll({ type: "view_removed", workspaceId, viewId })
+        const w = opts.getWorkspace?.(workspaceId)
+        if (w) this.broadcastToAll({ type: "workspace_changed", workspace: w })
+      },
+      sendToDevice: (device, frame) => this.sendToDevice(device, frame),
+      sessionName: (id) => opts.sessionName?.(id),
+      // #191 upload: a session's files, stored for the device that runs its tab (collected unused after 24 h).
+      stageFile: async (session, path) => {
+        if (!this.fileStore) throw new Error("file store not mounted")
+        const file = Bun.file(path)
+        const name = path.split(/[\\/]/).pop() || "file"
+        const mime = (file.type || "application/octet-stream").split(";")[0]!
+        const bytes = new Uint8Array(await file.arrayBuffer())
+        const r = await this.fileStore.put({ kind: kindFromMime(mime), mime, name, session, origin: "session-outbound", bytes })
+        return { id: r.file_id, name, mime, size: r.size }
+      },
+    })
     this.store = new DeviceStore(opts.devicesFile)
     this.fileStore = opts.fileStore
     this.cardSends = new CardSendGuard((session, id) => opts.findCard?.(session, id))
@@ -1228,12 +1277,23 @@ export class WebChannel implements Channel {
       return new Response("bad origin", { status: 403 })
     }
     if (am) return this.handleAppletRoute(req, server)
+    // #79 Channels: Meta / Telegram call a connector back here, on the main host only.
+    if (this.opts.channelsWebhook && !sub && url.pathname.startsWith(CHANNELS_HOOK_PREFIX)) {
+      const hook = matchChannelsHook(url.pathname)
+      if (!hook) return new Response("not found", { status: 404 })
+      try {
+        return await this.opts.channelsWebhook(hook.service, hook.account, req)
+      } catch (err) {
+        log.error("channels_hook_threw", { service: hook.service, err: (err as Error)?.message ?? String(err) })
+        return new Response("error", { status: 500 })
+      }
+    }
     // #117: an applet's server or job calling supermux.* with its own token (never a device credential).
     if (this.opts.applets && url.pathname === "/applet-api/notify" && req.method === "POST") {
       const v = this.opts.applets.appletForToken(req.headers.get("x-supermux-applet-token") ?? "")
       if (!v) return this.json({ error: "not an applet token" }, 401)
       const b = await req.json().catch(() => ({})) as Record<string, unknown>
-      const r = await this.opts.applets.notify(v.row.name, b.title, b.body, b.needsYou)
+      const r = await this.opts.applets.notify(v.row.name, b.title, b.body, b.needsYou, { path: b.path, actions: b.actions })
       return r.ok ? this.json({ ok: true }) : this.json({ error: r.error }, 400)
     }
     // ...and telling supermux its widget summary changed, so phone widgets follow now rather than within 15 minutes.
@@ -1559,6 +1619,22 @@ export class WebChannel implements Channel {
       if (c.ws === ws) { this.wsConnections.delete(c); break }
     }
     this.opts.viewingTracker?.clear(ws.data.deviceName)
+    if (!ws.data.terminal && !ws.data.display && !ws.data.scrcpy && ![...this.wsConnections].some((c) => c.deviceName === ws.data.deviceName && !c.ws.data.terminal && !c.ws.data.display && !c.ws.data.scrcpy)) {
+      this.browser.onDeviceGone(ws.data.deviceName)
+    }
+  }
+
+  /** #191: one frame to every app socket of one device (not its terminal or display sockets). False: none open. */
+  private sendToDevice(deviceName: string, frame: object): boolean {
+    const data = JSON.stringify(frame)
+    let sent = false
+    for (const c of this.wsConnections) {
+      if (c.deviceName !== deviceName) continue
+      const d = c.ws.data
+      if (d.terminal || d.display || d.scrcpy) continue
+      try { c.ws.send(data); sent = true } catch { /* closing */ }
+    }
+    return sent
   }
 
   /** Bytes out, plus the drain promise that turns a congested socket into
@@ -2070,6 +2146,9 @@ export class WebChannel implements Channel {
       if (requirements) ws.send(JSON.stringify({ type: "host_requirements", requirements }))
       const keepAwake = this.opts.getKeepAwake?.()
       if (keepAwake) ws.send(JSON.stringify({ type: "keep_awake", keepAwake }))
+      // #190: notifications seen on another device while this one was away: it takes them off now.
+      const cleared = this.opts.takeNotificationClears?.(ws.data.deviceName)
+      if (cleared?.length) ws.send(JSON.stringify({ type: "notifications_cleared", keys: cleared }))
       if (perf) {
         // After the send, so measuring what the bytes are made of never delays the app.
         const keyBytes = Object.fromEntries(Object.entries(snapshot).map(([k, v]) => [k, JSON.stringify(v)?.length ?? 0]))
@@ -2106,8 +2185,13 @@ export class WebChannel implements Channel {
       this.pinLive(ws, sessions)
       return
     }
+    // #191: a device's drivable tabs, a command's result, the user pressing Stop on a tab a session used.
+    if (frame.type === "browser_live") { this.browser.onLive(ws.data.deviceName, frame); return }
+    if (frame.type === "browser_result") { this.browser.onResult(ws.data.deviceName, frame); return }
+    if (frame.type === "browser_stop") { this.browser.onStop(ws.data.deviceName, frame); return }
     if (frame.type === "viewing") {
       const visible = typeof frame.visible === "boolean" ? frame.visible : undefined
+      if (visible) this.browser.touch(ws.data.deviceName)
       if (visible === undefined) {
         log.warn("ws.viewing.bad_frame", { device: ws.data.deviceName })
         return
@@ -2283,6 +2367,7 @@ export class WebChannel implements Channel {
       ...(attachments && attachments.length > 0 ? { attachments } : {}),
       ...(args.fromCard ? { from_card: args.fromCard } : {}),
     }
+    this.browser.noteSend(deviceName, session)
     this.opts.onSendFromWeb(msg)
     for (const h of this.inboundHandlers) h(msg)
     return { ok: true }
@@ -3390,6 +3475,12 @@ export class WebChannel implements Channel {
     const auth = this.requireAuth(req)
     if (!auth.ok) return this.authFailureResponse(auth)
 
+    // #79 Channels: accounts, rooms, drafts and requests (owner-only: every paired device is the owner).
+    if (path === "/channels" || path.startsWith("/channels/")) {
+      const r = this.opts.channelsRoute ? await this.opts.channelsRoute(req, path, method, auth.device.name) : null
+      return r ?? this.json({ error: "Channels isn't running on this broker" }, 503)
+    }
+
     // Mint a one-time pairing claim so an already-paired client (or the local
     // desktop wizard) can add ANOTHER device (spec §3.4). Authed-only.
     if (method === "POST" && path === "/pair/mint-claim") {
@@ -4242,6 +4333,17 @@ export class WebChannel implements Channel {
       this.broadcastToAll({ type: "session_state", session: id, mute: !!body.muted })
       return this.json({ ok: true })
     }
+    if (method === "POST" && path === "/notifications/seen") {
+      // #190: a notification tapped or swiped away here (often from a closed app or the service worker): the same one
+      // comes off the device's other screens. Body {keys: string[]}, each a notification's `key` as its push carried it.
+      const auth = this.authenticate(req)
+      if (!auth.ok) return this.json({ ok: false, error: "unauthorized" }, 401)
+      const body = await req.json().catch(() => ({})) as Record<string, unknown>
+      const keys = cleanKeys(body.keys)
+      if (!keys.length) return this.json({ ok: false, error: "keys must be a non-empty list of notification keys" }, 400)
+      this.opts.notificationsSeen?.(auth.device.name, keys)
+      return this.json({ ok: true })
+    }
     if (method === "POST" && path.match(/^\/sessions\/[^/]+\/read$/)) {
       // The watch (no WS, so no `viewing` frame) clears unread on open via this route.
       const id = decodeURIComponent(path.split("/")[2]!)
@@ -4497,6 +4599,17 @@ export class WebChannel implements Channel {
         try { await setBranchPrefixSetting(prefs, OWNER, home(), body.branchPrefix as string | null) } catch (err: any) { return this.json({ error: err?.message ?? String(err) }, 400) }
       }
       return this.json(await branchPrefixSetting(prefs, OWNER, home()))
+    }
+    // #196: the Browser address bar's search engine, the user's own (every device searches the same way).
+    if (path === "/settings/search-engine" && (method === "GET" || method === "PUT")) {
+      const prefs = this.opts.userPrefs
+      if (!prefs) return this.json({ error: "not configured" }, 503)
+      if (method === "PUT") {
+        const body = await req.json().catch(() => ({})) as Record<string, unknown>
+        if (body.engine !== null && typeof body.engine !== "string") return this.json({ error: "engine must be a string or null" }, 400)
+        try { setSearchEngineSetting(prefs, OWNER, body.engine as string | null) } catch (err: any) { return this.json({ error: err?.message ?? String(err) }, 400) }
+      }
+      return this.json(searchEngineSetting(prefs, OWNER))
     }
     // #152: the launcher reads and switches the project folder itself, every session an owner. Local mode switches
     // a folder only when it is clean (VS Code's rule): changes git could carry over are refused too. prefs: the

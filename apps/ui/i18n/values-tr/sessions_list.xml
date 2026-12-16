@@ -175,6 +175,7 @@
     <string name="applets_widget_ios_step2">Düzenle'ye, ardından Widget Ekle'ye dokunun</string>
     <string name="applets_widget_ios_step3">supermux'ı bulun ve “Appletler”i ya da tek biri için “Applet”i seçin</string>
     <string name="applets_widget_ios_note">iOS widget'ları yalnızca sizin eklemenize izin veriyor; supermux sizin yerinize ekleyemez.</string>
+    <string name="applets_notify_action_failed">“%1$s” yapılamadı: %2$s</string>
     <string name="applets_window_no_engine">Bu cihaz applet sayfalarını gösteremiyor: web motoru eksik ya da çok eski. Güncelleyin, sonra appleti yeniden açın.</string>
     <string name="applets_window_no_engine_android">Bu telefon applet sayfalarını gösteremiyor: Android System WebView çok eski. Play Store'dan güncelleyin, sonra appleti yeniden açın.</string>
     <string name="applets_stub_not_running_title">supermux çalışmıyor</string>

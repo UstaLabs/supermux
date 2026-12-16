@@ -242,6 +242,8 @@ fun MainViewController(bridge: IosBridge = NoopIosBridge): UIViewController {
             }
 
             val fleet = remember { buildFleet(deps, appScope) }
+            // #191: sessions use this device's Browser tabs while the app runs.
+            LaunchedEffect(fleet) { dev.supermux.ui.browser.agent.BrowserAgents.start(fleet, "ios", apple = true) }
             val ui = remember {
                 ShellUiState().apply {
                     sidebarCollapsed = shellSeed.sidebarCollapsed
@@ -301,6 +303,8 @@ fun MainViewController(bridge: IosBridge = NoopIosBridge): UIViewController {
             // user is looking at it, so a banner about it is noise. Same rule, same shared
             // helpers, as `MainActivity`. Gated on [foreground] because iOS keeps the last
             // composition alive behind the app switcher.
+            // #190: notifications seen on another device come off this one (and on launch / return, the stale).
+            dev.supermux.ui.push.NotificationSyncEffect(platform.push, fleet.notificationsCleared, fleet.lastRead, foreground)
             LaunchedEffect(ui.selectedId, workspaces, compact, foreground) {
                 val sid = ui.selectedId ?: return@LaunchedEffect
                 if (!foreground) return@LaunchedEffect
@@ -351,6 +355,14 @@ fun MainViewController(bridge: IosBridge = NoopIosBridge): UIViewController {
                     handledPushSessionId = sid
                     IosAppState.consumePendingPushSessionId()
                 }
+            }
+
+            // #79: a notification about a place (a stranger's request no Agent has yet) opens that place, once.
+            val pendingOpen by IosAppState.pendingPushOpen.collectAsState()
+            LaunchedEffect(pendingOpen) {
+                val open = pendingOpen ?: return@LaunchedEffect
+                IosAppState.consumePendingPushOpen()
+                dev.supermux.ui.push.pushOpenPlace(open)?.let { ui.openSettings(it.section, it.sub) }
             }
 
             // #117 (Ahmet's model): from INSIDE supermux an applet is a full screen of the app, left with the edge

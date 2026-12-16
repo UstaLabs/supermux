@@ -43,17 +43,27 @@ internal data class OsCommand(
     val workDir: java.nio.file.Path? = null,
 ) {
     /**
-     * Start it, stdout to [output] and stderr to [errors], or into [output] as well when null. Stdin is closed at once:
-     * nothing is ever written to these children, so none may wait for input that will not come.
+     * Start it, stdout to [output] and stderr to [errors], or into [output] as well when null. Stdin is closed at once
+     * ([closeStdin]): nothing is ever written to these children, so none may wait for input that will not come.
+     *
+     * ⚠️ Except under `conhost.exe --headless` (#172): a headless conhost reads EOF on its stdin as "the console is
+     * gone" and ends its client before it has run a line (seen on the VM: PowerShell never even started its engine).
+     * That killed every in-app Windows update since #113: the helper died at once, the app quit for nothing, and the
+     * next launch was the old version again. Such a caller passes `closeStdin = false` and closes [Process.getOutputStream]
+     * itself once the child is done.
      */
-    fun start(output: ProcessBuilder.Redirect = ProcessBuilder.Redirect.DISCARD, errors: ProcessBuilder.Redirect? = null): Process {
+    fun start(
+        output: ProcessBuilder.Redirect = ProcessBuilder.Redirect.DISCARD,
+        errors: ProcessBuilder.Redirect? = null,
+        closeStdin: Boolean = true,
+    ): Process {
         val builder = ProcessBuilder(argv).redirectOutput(output)
         if (errors == null) builder.redirectErrorStream(true) else builder.redirectError(errors)
         workDir?.let { builder.directory(it.toFile()) }
         if (replaceEnv) builder.environment().clear()
         builder.environment().putAll(env)
         val process = builder.start()
-        process.outputStream.close()
+        if (closeStdin) process.outputStream.close()
         return process
     }
 }

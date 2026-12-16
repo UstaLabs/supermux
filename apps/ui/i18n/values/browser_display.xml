@@ -12,6 +12,10 @@
     <string name="browser_comment_on_page">Comment on the page</string>
     <string name="browser_device_mode">Device mode</string>
     <string name="browser_more">More</string>
+    <string name="browser_full_screen">Full screen</string>
+    <string name="browser_full_screen_swipe">Swipe down to exit full screen</string>
+    <string name="browser_full_screen_release">Release to exit full screen</string>
+    <string name="browser_full_screen_exit">Exit full screen</string>
     <string name="browser_find_in_page">Find in page</string>
     <string name="browser_send_screenshot">Send screenshot to chat</string>
     <string name="browser_screenshot_to_chat">Screenshot to chat</string>
@@ -174,6 +178,16 @@
     <string name="update_finishing_upload">Finishing upload…</string>
     <string name="update_finishing_recording">Finishing recording…</string>
     <string name="update_restart_caption">Restart to update: supermux closes, installs it and opens again. Your sessions carry on.</string>
+    <string name="update_restart_caption_windows">Restart to update: supermux closes and Windows asks for permission to install it. Choose Yes, and it opens again, updated. Your sessions carry on.</string>
+    <string name="update_failed_declined">v%1$s wasn't installed: Windows asked for permission and didn't get it (the prompt was cancelled or timed out). Try again and choose Yes, or download the installer and run it yourself.</string>
+    <string name="update_failed_policy">v%1$s wasn't installed: Windows doesn't let this account install apps. Ask an administrator to run the installer.</string>
+    <string name="update_failed_reboot">v%1$s is installed but needs Windows to restart to finish.</string>
+    <string name="update_failed_code">v%1$s wasn't installed (Windows Installer error %2$s). Try again, or download the installer and run it yourself.</string>
+    <string name="update_failed_swap">v%1$s couldn't replace the app in its folder. Try again, or download it and drag it into Applications yourself.</string>
+    <string name="update_failed">v%1$s wasn't installed, so this is still the old version. Try again, or download the installer and run it yourself.</string>
+    <string name="update_download_installer">Download the installer</string>
+    <string name="update_permission_declined">Windows didn't give permission to install the update (the prompt was cancelled, or this account needs an administrator). supermux stays as it is. Try again and choose Yes, or download the installer and run it yourself.</string>
+    <string name="update_launch_failed">The update couldn't start, so supermux stays as it is. Try again, or download the installer and run it yourself.</string>
     <string name="update_card_caption_apk">Downloads the new APK and installs it over this build.</string>
     <string name="update_card_caption">Downloads the new version and opens the installer.</string>
     <string name="update_card_caption_kind">Downloads the new .%1$s and opens it.</string>
@@ -186,4 +200,29 @@
     <string name="update_whats_new">What's new</string>
     <string name="update_whats_new_in">What's new in %1$s</string>
     <string name="update_full_notes">Full release notes</string>
+    <!-- #191: a session using the tab (strip, cursor, ask) -->
+    <string name="browser_agent_using">%1$s is using this tab</string>
+    <string name="browser_agent_asking">%1$s is asking you</string>
+    <string name="browser_agent_paused">You have the tab · %1$s is paused</string>
+    <string name="browser_agent_paused_short">You have the tab</string>
+    <string name="browser_agent_handed_back">%1$s handed this tab back</string>
+    <string name="browser_agent_take_over">Take over</string>
+    <string name="browser_agent_hand_back">Hand back</string>
+    <string name="browser_agent_stop">Stop</string>
+    <string name="browser_agent_now_click">Clicking %1$s</string>
+    <string name="browser_agent_now_type">Typing into %1$s</string>
+    <string name="browser_agent_now_select">Choosing in %1$s</string>
+    <string name="browser_agent_now_hover">Pointing at %1$s</string>
+    <string name="browser_agent_now_read">Reading the page</string>
+    <string name="browser_agent_now_open">Opening %1$s</string>
+    <string name="browser_agent_now_press">Pressing %1$s</string>
+    <string name="browser_agent_now_scroll">Scrolling</string>
+    <string name="browser_agent_now_wait">Waiting for %1$s</string>
+    <string name="browser_agent_now_screenshot">Taking a picture of the page</string>
+    <string name="browser_agent_asks">%1$s asks you</string>
+    <string name="browser_agent_tab_waits">The tab waits for your answer</string>
+    <string name="browser_agent_yes">Yes</string>
+    <string name="browser_agent_no">No</string>
+    <string name="browser_agent_open_tab">Open tab</string>
+    <string name="browser_agent_now_upload">Uploading %1$s</string>
 </resources>

@@ -44,7 +44,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -905,6 +904,9 @@ fun ChatPanel(
         findQueryShown = find.query
     }
     val revealGoneNotice = localized(Str.composer_reveal_gone)
+    // #183: the room view's "<Agent>'s chat ›" lines find their turn through the room cards here.
+    val channelsIndex = dev.supermux.ui.channels.LocalChannelsUi.current
+    if (channelsIndex != null) LaunchedEffect(timelineItems) { channelsIndex.indexChat(session.id, timelineItems) }
     LaunchedEffect(revealTarget, timelineItems, state.historyLoaded) {
         val target = revealTarget ?: return@LaunchedEffect
         if (timelineItems.none { (it as? TimelineItem.Msg)?.entry?.id == target }) {
@@ -1013,7 +1015,6 @@ fun ChatPanel(
     // The list's bottom inset follows the chrome: with the composer tucked away the last row would sit on the window's
     // edge, so it gets the breathing room the composer's own padding gave it. Read as the list MEASURES (it asks for its
     // padding then), so the slide relayouts the list each frame without recomposing the transcript.
-    val transcriptPadding = remember { ChromeFollowingPadding(top = Space.md) { Space.xl * (1f - chromeFraction) } }
     // The composer growing back shrinks the viewport; FOLLOWING keeps the end on screen through it (TranscriptScroll).
 
     // The WHOLE panel accepts dropped files, not just the composer card: a drop on the transcript
@@ -1105,6 +1106,10 @@ fun ChatPanel(
                             modifier = Modifier.padding(horizontal = 7.dp),
                         )
                     }
+                    // #183 approach D: an Agent's name opens its details (rooms, requests, next summaries), like a
+                    // contact's info in a messenger; a tag beside it says when a draft or a request waits.
+                    val channelsChat = dev.supermux.ui.channels.LocalChannelsChatSession.current?.takeIf { it.id == session.id }
+                    val channelsUi = dev.supermux.ui.channels.LocalChannelsUi.current
                     Text(
                         text = session.name,
                         fontSize = 13.sp,
@@ -1112,8 +1117,22 @@ fun ChatPanel(
                         color = cs.onSurface,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false),
+                        modifier = Modifier
+                            .weight(1f, fill = false)
+                            .then(
+                                if (channelsChat != null && channelsUi != null) {
+                                    Modifier
+                                        .clip(RoundedCornerShape(5.dp))
+                                        .clickable(onClickLabel = localized(Str.chagent_menu_details, session.name)) { channelsUi.openDetails(session.id) }
+                                        .pointerHoverIcon(androidx.compose.ui.input.pointer.PointerIcon.Hand)
+                                        .padding(horizontal = 3.dp)
+                                        .testTag("chat_header_agent_name")
+                                } else {
+                                    Modifier
+                                },
+                            ),
                     )
+                    if (channelsChat != null && channelsUi != null) dev.supermux.ui.channels.AgentWaitingTag(session.id) { channelsUi.openDetails(session.id) }
                     if (statusText != null) {
                         Spacer(Modifier.width(Space.sm))
                         Box(Modifier.size(5.dp).clip(CircleShape).background(statusColor))
@@ -1310,20 +1329,21 @@ fun ChatPanel(
                 LocalHtmlCards provides actions.htmlCards,
             ) {
             LocalChatCompositionProbe.current?.let { probe -> androidx.compose.runtime.SideEffect { probe("transcript") } }
+            // #198: the list fills the chat and the reading width is its side padding, so a wheel or a drag in the
+            // margins beside the column scrolls it too.
+            androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) {
+            val side = timelineSidePadding(maxWidth, compact = LocalWindowWidthClass.current == WindowWidthClass.Compact, gutter = if (pointer) Space.lg else Space.md)
+            val contentPadding = remember(side) { ChromeFollowingPadding(top = Space.md, side = side) { Space.xl * (1f - chromeFraction) } }
             LazyColumn(
                 state = listState,
-                // widthIn BEFORE fillMaxHeight: cap the reading width first, then fill the height.
                 modifier = Modifier
                     // Card #121: the keyboard, the composer or the chrome changing the transcript's height keep a
                     // FOLLOWING end on screen in the same layout pass (before the list measures), not a frame later.
                     .then(scroll.holdEndThroughResize { if (holding) lastRow else -1 })
-                    .timelineReadingWidth()
-                    .fillMaxHeight()
-                    .padding(horizontal = if (pointer) Space.lg else Space.md),
-                // Vertical inset as CONTENT padding, not a Modifier pad: a Modifier pad clips the
-                // scroll viewport so rows pop into view at a hard edge instead of scrolling under
-                // the scrim.
-                contentPadding = transcriptPadding,
+                    .fillMaxSize(),
+                // Insets as CONTENT padding, not a Modifier pad: a Modifier pad clips the scroll viewport so rows pop
+                // into view at a hard edge instead of scrolling under the scrim, and leaves the sides out of the list.
+                contentPadding = contentPadding,
                 verticalArrangement = Arrangement.spacedBy(0.dp),
             ) {
                 itemsIndexed(timelineItems, key = { i, _ -> timelineKeys[i] }) { i, item ->
@@ -1399,6 +1419,7 @@ fun ChatPanel(
                         item(key = "__waiting__") { WaitingIndicator(agent.bgOpen) }
                     }
                 }
+            }
             }
             }
         }
@@ -1921,13 +1942,17 @@ private const val REVEAL_HOLD_MS = 900L
 private const val REVEAL_FADE_MS = 1_200
 
 /**
- * A lazy list's content padding: [top], and a [bottom] that follows the chrome's slide. A lazy list asks for its padding
+ * A lazy list's content padding: [top], [side] left and right, and a [bottom] that follows the chrome's slide. A lazy list asks for its padding
  * as it measures, so [bottom] is read in the layout phase and an animation drives it without recomposing the list.
  */
-private class ChromeFollowingPadding(private val top: androidx.compose.ui.unit.Dp, private val bottom: () -> androidx.compose.ui.unit.Dp) : PaddingValues {
-    override fun calculateLeftPadding(layoutDirection: androidx.compose.ui.unit.LayoutDirection) = 0.dp
+private class ChromeFollowingPadding(
+    private val top: androidx.compose.ui.unit.Dp,
+    private val side: androidx.compose.ui.unit.Dp,
+    private val bottom: () -> androidx.compose.ui.unit.Dp,
+) : PaddingValues {
+    override fun calculateLeftPadding(layoutDirection: androidx.compose.ui.unit.LayoutDirection) = side
     override fun calculateTopPadding() = top
-    override fun calculateRightPadding(layoutDirection: androidx.compose.ui.unit.LayoutDirection) = 0.dp
+    override fun calculateRightPadding(layoutDirection: androidx.compose.ui.unit.LayoutDirection) = side
     override fun calculateBottomPadding() = bottom()
 }
 

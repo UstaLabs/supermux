@@ -59,6 +59,10 @@
     <string name="search_memory_memory_next_kw">şimdi çalıştır</string>
     <string name="search_memory_memory_agent">Yapan</string>
     <string name="search_memory_memory_agent_kw">ajan model efor</string>
+    <string name="search_channels_sign">Yapay zekâ olduğunu söyle</string>
+    <string name="search_channels_sign_kw">imza bot etiket belirt</string>
+    <string name="search_channels_strangers">Tanımadıklarınız</string>
+    <string name="search_channels_strangers_kw">istek eşleştirme kodu onayla içeri al</string>
     <string name="search_notifications_notify_agents">Ajanlar</string>
     <string name="search_notifications_notify_agents_kw">bildirim uyarı zil sessiz</string>
     <string name="search_notifications_notify_sessions">Oturumlar</string>
@@ -71,6 +75,8 @@
     <string name="search_notifications_notify_notices_kw">worktree birleştirme hafıza</string>
     <string name="search_privacylabs_telemetry">Anonim kullanım istatistikleri gönder</string>
     <string name="search_privacylabs_telemetry_kw">analitik gizlilik istatistik</string>
+    <string name="search_privacylabs_search_engine">Varsayılan arama motoru</string>
+    <string name="search_privacylabs_search_engine_kw">tarayıcı adres çubuğu google duckduckgo bing</string>
     <string name="search_privacylabs_assistant_overlay">Asistan katmanı</string>
     <string name="search_privacylabs_assistant_overlay_kw">deneysel baloncuk yüzen konuş</string>
     <string name="search_machine_restart">Yeniden başlat</string>

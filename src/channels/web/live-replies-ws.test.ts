@@ -179,6 +179,6 @@ test("an app that never asked for live text gets none for a pinned chat", async 
 test("the snapshot says this broker takes the live frame", async () => {
   const token = await boot()
   const app = await connect(token, { streams: 1 })
-  expect((await app.snapshot).accepts).toEqual(["live"])
+  expect((await app.snapshot).accepts).toEqual(["live", "browser_live"])
   app.ws.close()
 })

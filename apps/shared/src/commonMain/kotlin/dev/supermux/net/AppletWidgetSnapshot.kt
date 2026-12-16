@@ -21,6 +21,8 @@ data class WidgetApplet(
     val iconFile: String = "",
     /** #165: the widget document (GET /applets widgetDoc); null: the widget draws [summary] as before. */
     val widget: JsonObject? = null,
+    /** Widgets v3 (docs/applets/widgets-v3.md): drawn instead of [widget] when present. */
+    val widget3: JsonObject? = null,
     val widgetHtml: String? = null,
     val accent: String? = null,
     /** The actions that need a confirmation in the applet rather than a tap on the Home screen. */
@@ -44,6 +46,7 @@ fun List<AppletDto>.toWidgetApplets(hostId: String): List<WidgetApplet> = filter
         iconAt = a.updatedAt + "|" + (a.iconUrl ?: "") + "|" + title,
         iconFile = "icon-${widgetFileKey("$hostId/${a.name}")}.png",
         widget = a.widgetDoc,
+        widget3 = a.widgetDoc3,
         widgetHtml = a.widgetHtml,
         accent = a.widgetAccent,
         confirm = a.widgetActions.filterValues { it.confirm }.keys.sorted(),

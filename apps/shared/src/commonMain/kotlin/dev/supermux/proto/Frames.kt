@@ -162,6 +162,8 @@ data class LogEntry(
     @SerialName("from_card") val fromCard: FromCardDto? = null,
     /** #144: the "Compacted" line (op "compaction"): how it went, the context before → after, Claude's summary. */
     val compaction: CompactionDto? = null,
+    /** #183 Channels: a room turn in an Agent's chat (woke · sent · draft · draft_result · edited · summary · request). */
+    val room_card: RoomCard? = null,
 )
 
 /**
@@ -788,6 +790,36 @@ sealed interface ServerFrame {
     @Serializable @SerialName("applets_changed")
     data object AppletsChanged : ServerFrame
 
+    /**
+     * #190: these notifications were seen on some device (a chat read, a prompt answered, a tap or a swipe): take them
+     * off this one. Each key is a push's `key` (`chat:<sessionId>`, `request:<id>`, `applet:…`, `channels:…`); see
+     * [dev.supermux.push.NotificationKeys].
+     */
+    @Serializable @SerialName("notifications_cleared")
+    data class NotificationsCleared(val keys: List<String>) : ServerFrame
+
+    /**
+     * #189: an applet's supermux.notify, for the desktop app (which has no push): it shows it as an OS notification
+     * whose click opens the applet ([open] = `/a/<applet>/<place>`) and whose buttons run [actions]. Sent only when the
+     * person's notification settings let it through. Phones and the web get it as a push instead and ignore this.
+     */
+    @Serializable @SerialName("applet_notice")
+    data class AppletNotice(
+        val applet: String,
+        val title: String,
+        val text: String,
+        val open: String? = null,
+        val actions: List<AppletNoticeAction> = emptyList(),
+    ) : ServerFrame
+
+    /** #183 Channels: a new or changed room message (edited, deleted, a reaction, a state moved). */
+    @Serializable @SerialName("channels_message")
+    data class ChannelsMessage(val room_id: String, val message: RoomMessage) : ServerFrame
+
+    /** #183 Channels: a draft made or decided. */
+    @Serializable @SerialName("channels_draft")
+    data class ChannelsDraft(val draft: ChannelDraft) : ServerFrame
+
     /** An Agent's avatar changed (set_avatar or an edit on disk); [avatar] is the new hash, null = none. */
     @Serializable @SerialName("agent_avatar_changed")
     data class AgentAvatarChanged(val id: String = "", val avatar: String? = null) : ServerFrame
@@ -842,6 +874,38 @@ sealed interface ServerFrame {
     /** #163: the person's notification settings changed (on any device, or by an older mute path). */
     @Serializable @SerialName("notification_prefs")
     data class NotificationPrefsChanged(val prefs: NotificationPrefs) : ServerFrame
+
+    // ── #79 Channels: accounts, rooms, requests and logins (Settings ▸ Channels, #182). Messages and drafts are the
+    // Agent side's (#183) frames.
+
+    /** An account was added or changed (status, label, a re-link); [capabilities] is its connector's, if open. */
+    @Serializable @SerialName("channels_account")
+    data class ChannelsAccountChanged(val account: ChannelAccount, val capabilities: ChannelCaps? = null) : ServerFrame
+
+    @Serializable @SerialName("channels_account_removed")
+    data class ChannelsAccountRemoved(val id: String) : ServerFrame
+
+    @Serializable @SerialName("channels_room")
+    data class ChannelsRoomChanged(val room: ChannelRoom) : ServerFrame
+
+    @Serializable @SerialName("channels_room_removed")
+    data class ChannelsRoomRemoved(val id: String) : ServerFrame
+
+    /** A stranger's request, new or decided. */
+    @Serializable @SerialName("channels_request")
+    data class ChannelsRequestChanged(val request: ChannelRequest) : ServerFrame
+
+    /** An account's login moved on: a fresh QR, a phone pairing code, done, or failed. */
+    @Serializable @SerialName("channels_login")
+    data class ChannelsLogin(
+        val account: String,
+        val step: String,
+        val qr: String? = null,
+        val code: String? = null,
+        val expires_at: String? = null,
+        val address_masked: String? = null,
+        val error: String? = null,
+    ) : ServerFrame
 
     /**
      * Card #76: more of a reply (or, `kind` "thinking", of the agent's thinking) while it is written. [at] is the
@@ -1061,7 +1125,25 @@ sealed interface ServerFrame {
         /** #104: the app's id of the send this refuses, when the broker names one (a send from an html card). */
         @SerialName("client_message_id") val clientMessageId: String? = null,
     ) : ServerFrame
+
+    /**
+     * #191: a session's `supermux browser …` command for one Browser tab ([view]) this device runs. [verb] is open,
+     * navigate, read, click, type…; [args] its arguments as the CLI sent them. Answer with [ClientFrame.BrowserResult]
+     * under the same [id].
+     */
+    @Serializable @SerialName("browser_cmd")
+    data class BrowserCmd(
+        val id: String,
+        val view: String,
+        val verb: String,
+        val args: kotlinx.serialization.json.JsonObject = kotlinx.serialization.json.JsonObject(emptyMap()),
+        val session: BrowserCmdSession,
+    ) : ServerFrame
 }
+
+/** #191: who sent a [ServerFrame.BrowserCmd]: the strip says "<name> is using this tab". */
+@Serializable
+data class BrowserCmdSession(val id: String, val name: String = "")
 
 @Serializable
 data class PromptRequestOption(
@@ -1203,6 +1285,33 @@ sealed interface ClientFrame {
 
     @Serializable @SerialName("lsp_close")
     data class LspClose(val session: String, val serverId: String) : ClientFrame
+
+    /** #191: the answer to [ServerFrame.BrowserCmd] [id]: a [value], or an [error] with a [code] the CLI turns into its exit. */
+    @Serializable @SerialName("browser_result")
+    data class BrowserResult(
+        val id: String,
+        val ok: Boolean,
+        val value: kotlinx.serialization.json.JsonElement? = null,
+        val error: String? = null,
+        val code: String? = null,
+        val hint: String? = null,
+    ) : ClientFrame
+
+    /**
+     * #191: the Browser tabs this device can run for sessions now ([views], their ids), whether it can at all ([drive]:
+     * false on the web app), and what each is doing (`acting`, `paused`, `waiting`). Sent when that changes.
+     */
+    @Serializable @SerialName("browser_live")
+    data class BrowserLive(
+        val views: List<String>,
+        val drive: Boolean,
+        val platform: String? = null,
+        val states: Map<String, String> = emptyMap(),
+    ) : ClientFrame
+
+    /** #191: the user pressed Stop on [view] while [session] used it: refuse it there until their next message to it. */
+    @Serializable @SerialName("browser_stop")
+    data class BrowserStop(val view: String, val session: String) : ClientFrame
 }
 
 /** One `client_logs` entry: [ts] is the app's own clock (ms since launch for "perf"). */
@@ -1241,3 +1350,12 @@ data class CompactionActorDto(val kind: String, val name: String? = null)
 /** #146: the 5-hour window is [usedPct] full and resets at [resetsAt] (epoch ms); [auto]: at 95%+, where the opt-in mode acts. */
 @Serializable
 data class CompactAdviceDto(val usedPct: Int, val resetsAt: Long, val auto: Boolean = false)
+
+/** #189: one button of an [ServerFrame.AppletNotice]: one of the applet's declared actions, with its arguments. */
+@Serializable
+data class AppletNoticeAction(
+    val action: String,
+    val title: String,
+    val args: kotlinx.serialization.json.JsonObject? = null,
+    val confirm: Boolean = false,
+)

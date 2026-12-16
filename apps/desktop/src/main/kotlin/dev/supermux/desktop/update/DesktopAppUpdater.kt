@@ -4,6 +4,8 @@
 // (cluster G5) drives.
 package dev.supermux.desktop.update
 
+import dev.supermux.ui.i18n.Str
+import dev.supermux.ui.i18n.localized
 import dev.supermux.ui.platform.AppUpdater
 import dev.supermux.ui.platform.DownloadedInstaller
 import dev.supermux.ui.platform.UpdatePhase
@@ -44,8 +46,23 @@ class DesktopAppUpdater(
     private val saveInstalling: (String?) -> Unit = { DesktopUpdateSource.setInstalling(it) },
     /** Hands the installer to the OS; true when the app must quit for it (Windows). */
     private val openInstaller: (File) -> Boolean = { DesktopUpdateSource.openInstaller(it) },
+    /** What the last install's helper answered (#172): msiexec's exit code, or the macOS swap's outcome; read once. */
+    private val loadInstallResult: () -> String? = { DesktopUpdateSource.takeInstallResult() },
+    /** Windows asks permission (UAC) for the update (#172): the restart caption says so. */
+    private val windows: Boolean = DesktopUpdateSource.installerExtension() == "msi",
+    private val openUrl: (String) -> Unit = { DesktopUpdateSource.openUrl(it) },
 ) : AppUpdater {
-    private val state = MutableStateFlow(UpdateStatus(background = loadBackground()))
+    /**
+     * #172: an install was handed off for a version this launch isn't: it did not take. Said once (the page, the card
+     * and a notice), never a silent reopen on the old version that offers the same update again.
+     */
+    private val installFailure: String? = run {
+        val result = loadInstallResult()
+        val pending = loadInstalling()
+        failedInstallMessage(pending, currentVersion, result)?.also { saveInstalling(null) }
+    }
+
+    private val state = MutableStateFlow(UpdateStatus(background = loadBackground(), installFailure = installFailure))
 
     /** The release [UpdateStatus.ready] was downloaded for: a newer one makes it stale. */
     private var readyVersion: String? = null
@@ -75,9 +92,16 @@ class DesktopAppUpdater(
                     background = background,
                     // A download waits only for the release it was made for.
                     ready = state.value.ready?.takeIf { s.updateAvailable && readyVersion == s.latestVersion },
+                    // Said until the next install is started, or until the feed says there is nothing newer to install.
+                    installFailure = state.value.installFailure?.takeIf { s.updateAvailable || s.latestVersion == null },
                 )
             },
-            onFailure = { e -> UpdateStatus(phase = UpdatePhase.Failed, error = e.message, background = background, ready = state.value.ready) },
+            onFailure = { e ->
+                UpdateStatus(
+                    phase = UpdatePhase.Failed, error = e.message, background = background, ready = state.value.ready,
+                    installFailure = state.value.installFailure,
+                )
+            },
         )
         state.value = next
         return next
@@ -132,7 +156,7 @@ class DesktopAppUpdater(
     }
 
     override suspend fun install(installer: DownloadedInstaller): String? = withContext(Dispatchers.IO) {
-        state.value = state.value.copy(phase = UpdatePhase.Installing, error = null)
+        state.value = state.value.copy(phase = UpdatePhase.Installing, error = null, installFailure = null)
         // Remembered across the restart, so the updated app can say it was updated (#113).
         val version = state.value.release?.latestVersion
         try {
@@ -148,12 +172,20 @@ class DesktopAppUpdater(
         } catch (e: Throwable) {
             saveInstalling(null)
             val msg = e.message ?: "Could not open installer"
-            state.value = state.value.copy(phase = UpdatePhase.Failed, error = msg)
+            // #172: said with the way out (the installer from the browser), the app still open.
+            state.value = state.value.copy(phase = UpdatePhase.Failed, error = null, installFailure = msg)
             msg
         }
     }
 
     override val offersBackgroundUpdates: Boolean = true
+
+    override val restartCaption: String?
+        get() = if (windows) localized(Str.update_restart_caption_windows) else null
+
+    override fun openInstallerDownload() {
+        openUrl(state.value.release?.downloadUrl ?: LATEST_RELEASE_URL)
+    }
 
     override val justUpdatedTo: String?
         get() = loadInstalling()?.takeIf { it == currentVersion }
@@ -190,6 +222,29 @@ class DesktopAppUpdater(
     }
 
     companion object {
+        /** Where every installer is, when the feed hasn't answered this launch. */
+        const val LATEST_RELEASE_URL = "https://github.com/UstaLabs/supermux/releases/latest"
+
+        /**
+         * #172: why this launch is still [current] after an install was handed off for [pending]; null when it wasn't,
+         * or it took. [result] is what the helper wrote: msiexec's exit code on Windows (1602 and 1223: the permission
+         * prompt was cancelled or timed out, from an older helper; 1625: policy forbids it; 3010/1641: done, Windows must
+         * restart; `changed`: the MSI was swapped before the elevated helper ran), `swap` when
+         * macOS couldn't put the new app in place, null when nothing was written (an older helper, or none ran).
+         */
+        internal fun failedInstallMessage(pending: String?, current: String, result: String?): String? {
+            if (pending == null || pending == current || current == "dev") return null
+            return when (result) {
+                "1602", "1223" -> localized(Str.update_failed_declined, pending)
+                "1625" -> localized(Str.update_failed_policy, pending)
+                "3010", "1641" -> localized(Str.update_failed_reboot, pending)
+                "swap" -> localized(Str.update_failed_swap, pending)
+                // `changed`: the MSI was not the one handed over, so nothing was installed.
+                null, "0", "not-started", "changed" -> localized(Str.update_failed, pending)
+                else -> localized(Str.update_failed_code, pending, result)
+            }
+        }
+
         /**
          * The one updater for the process. `DesktopPlatform` is built per theme mount, and a new
          * updater per mount would drop an in-flight download's progress (and leak an `HttpClient`).

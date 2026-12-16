@@ -47,6 +47,9 @@ internal interface PageGlue {
     /** Runs [script] in the page's own world, or WebKit's default client world; a `RESULT` with its JSON. */
     fun evaluate(request: Long, script: String, pageWorld: Boolean)
 
+    /** #191: a real click (or a move, [clicks] 0) at ([fx], [fy]), fractions of the view; false where it can't. */
+    fun agentPointer(fx: Double, fy: Double, button: Int, clicks: Int): Boolean = false
+
     /** Runs [body] in the isolated world with the arguments `json`, `target` and `name` (`WebKitScripts.deliveryBody`). */
     fun deliver(body: String, json: String, target: String, eventName: String)
 
@@ -174,6 +177,7 @@ internal class NativePageGlue(override val token: Long, handle: Long) : PageGlue
     }
     override fun clearSiteData(request: Long, hosts: Array<String>) = live(Unit) { MacGlue.clearSiteData(it, request, hosts) }
     override fun evaluate(request: Long, script: String, pageWorld: Boolean) = live(Unit) { MacGlue.evaluate(it, request, script, pageWorld) }
+    override fun agentPointer(fx: Double, fy: Double, button: Int, clicks: Int): Boolean = live(false) { MacGlue.agentPointer(it, fx, fy, button, clicks) }
     override fun deliver(body: String, json: String, target: String, eventName: String) =
         live(Unit) { MacGlue.deliver(it, body, json, target, eventName) }
     override fun repaint(request: Long, body: String) = live(Unit) { MacGlue.repaint(it, request, body) }

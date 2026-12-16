@@ -33,4 +33,8 @@ class AndroidPushRegistrar(private val context: Context) : PushRegistrar {
     override fun cancelForSession(sessionId: String) {
         SupermuxMessagingService.cancelForSession(appContext, sessionId)
     }
+
+    override fun clearKeys(keys: List<String>) = NotificationSync.cancelKeys(appContext, keys)
+
+    override fun reconcile(lastRead: Map<String, String>) = NotificationSync.reconcile(appContext, lastRead)
 }

@@ -426,6 +426,47 @@ public class WebNavigator internal constructor(private val state: WebViewState) 
         if (selectors.isEmpty()) emptyList()
         else PickScripts.parseBoxes(state.owner?.withEngine { it.evaluate(PickScripts.boxesOf(selectors)) }, selectors.size)
 
+    /**
+     * #197: runs [block] with [selector]'s element in the viewport and painted there, given its box then: an element
+     * the page has scrolled away (or never showed) is brought into view, [settleMillis] are left for the engine to
+     * paint it, and the page's scroll is put back after [block], so a picture taken in [block] has the element and the
+     * person keeps their place. Null where the element doesn't resolve. One at a time per page: callers serialize.
+     */
+    public suspend fun <T> withElementInView(selector: String, settleMillis: Long = 150, block: suspend (PageBox) -> T): T? {
+        val revealed = PickScripts.parseReveal(state.owner?.withEngine { it.evaluate(PickScripts.reveal(selector)) })
+        val restore = revealed?.second?.takeIf { revealed.first }
+        if (revealed?.first == true) kotlinx.coroutines.delay(settleMillis)
+        try {
+            val box = boxesOf(listOf(selector)).firstOrNull() ?: return null
+            return block(box)
+        } finally {
+            if (restore != null) {
+                kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
+                    state.owner?.withEngine { it.evaluate(PickScripts.restore(restore)) }
+                }
+            }
+        }
+    }
+
+    /**
+     * #191: runs [script] in a script world the page can't see, and returns its result JSON-encoded; null without a
+     * live engine, or when the engine has no such world (see [WebEngine.evaluateIsolated]).
+     */
+    public suspend fun evaluateIsolated(script: String): String? = state.owner?.withEngine { it.evaluateIsolated(script) }
+
+    /** #191: runs [script] in the page's own world; its result JSON-encoded, or null. The page could see and lie to it. */
+    public suspend fun evaluatePage(script: String): String? = state.owner?.withEngine { it.evaluate(script) }
+
+    /** #191: real pointer input (see [WebEngine.inputPointer]); false without a live engine, or on one that can't. */
+    public suspend fun inputPointer(fx: Float, fy: Float, button: Int, clicks: Int): Boolean =
+        state.owner?.withEngine { it.inputPointer(fx, fy, button, clicks) } ?: false
+
+    /** #191: real typing into what has focus; false without a live engine, or on one that can't. */
+    public suspend fun inputText(text: String): Boolean = state.owner?.withEngine { it.inputText(text) } ?: false
+
+    /** #191: a real key press (see [WebEngine.inputKey]); false without a live engine, or on one that can't. */
+    public suspend fun inputKey(key: String, modifiers: Int): Boolean = state.owner?.withEngine { it.inputKey(key, modifiers) } ?: false
+
     /** Puts [cookie] in the view's profile; true once it's there. Set it before loading the page that needs it. */
     public suspend fun setCookie(cookie: WebCookie): Boolean = state.owner?.withEngine { it.setCookie(cookie) } ?: false
 

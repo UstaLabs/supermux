@@ -249,6 +249,35 @@ class ScrollChainTest {
         h.close()
     }
 
+    // #198: a chat card's page says overscroll-behavior none on its root (so iOS doesn't bounce it) and is as tall as
+    // its view. Its root has nothing to scroll, so it keeps nothing: the wheel scrolls the chat.
+    @Test fun aWheelOverADemoWhoseRootKeepsItsOverscrollButCantScrollScrollsTheList() = runTest(timeout = 1.minutes) {
+        val h = ListHarness(trustSyntheticInput = true)
+        h.live("<style>html,body{overscroll-behavior:none}</style><p id='x'>a card that fits</p>")
+        repeat(5) { h.tell("""{"wheel": 40, "at": "x"}""") }
+        waitUntil("the list to take the wheel") { h.scrolled == 200 }
+        pause(300)
+        assertEquals(200, h.scrolled)
+        h.close()
+    }
+
+    // ...while a scroller that does scroll and keeps its overscroll still keeps the wheel at its edge.
+    @Test fun aWheelOverAScrollerThatKeepsItsOverscrollStaysInTheDemoAtItsEdge() = runTest(timeout = 1.minutes) {
+        val h = ListHarness(trustSyntheticInput = true)
+        listenForReports()
+        h.live(
+            "<div id='scroller' style='height:300px;overflow:auto;overscroll-behavior:contain'>" +
+                "<div id='x' style='height:400px'>tall</div></div>$EMULATED_SCROLLING",
+        )
+        repeat(5) { h.tell("""{"wheel": 40, "at": "x"}""") }
+        h.tell("""{"report": true}""")
+        waitUntil("the demo's report") { reportedScrollerTop() >= 0 }
+        pause(500)
+        assertEquals(100, reportedScrollerTop(), "the demo scrolled to its edge")
+        assertEquals(0, h.scrolled, "and kept the rest")
+        h.close()
+    }
+
     @Test fun aPageCannotScrollTheListWithoutUserInput() = runTest(timeout = 1.minutes) {
         // The engine as it ships: only input the browser made counts. The page makes its own wheels and drags, and tries
         // the shim's message by hand; none of it moves the list.

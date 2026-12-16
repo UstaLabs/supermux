@@ -4,6 +4,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
+import dev.supermux.browser.SearchEngine
 import dev.supermux.net.PatchViewBody
 import dev.supermux.net.PreviewCookieDto
 import dev.supermux.net.ProxyDto
@@ -30,6 +31,8 @@ class BrowserActions(
     val onHost: Boolean = false,
     /** #122 phase 4: the name of the session whose process listens on [port] on the host, or null. */
     val portOwner: suspend (port: Int) -> String? = { null },
+    /** #196: the user's search engine for words typed in the bar; throws from a broker without one (the pane keeps Google). */
+    val searchEngine: suspend () -> SearchEngine = { SearchEngine.Default },
 )
 
 /** [BrowserActions] against one paired host. */
@@ -50,5 +53,6 @@ fun rememberBrowserActions(app: HostStore): BrowserActions {
         // A broker reached over loopback runs on this machine: a desktop that is the host reaches its own that way.
         onHost = TransportPolicy.isLoopback(app.baseUrl),
         portOwner = { port -> runCatching { app.api.portOwner(port)?.sessionName }.getOrNull() },
+        searchEngine = { SearchEngine.of(app.api.searchEngineSetting().engine) },
     ) }
 }

@@ -1,0 +1,19 @@
+{
+ "v": 3,
+ "title": "Calendar",
+ "href": "/",
+ "theme": { "accent": "#e0702a", "surface": "plain" },
+ "body": { "type": "col", "gap": 6, "children": [
+  { "type": "row", "gap": 6, "children": [
+   { "type": "icon", "name": "calendar", "color": "accent", "tint": "accent" },
+   { "type": "text", "text": "Today", "role": "headline", "color": "accent", "tint": "accent" }
+  ] },
+  { "type": "spacer" },
+  { "type": "text", "text": "Now", "role": "label", "when": { "until": "2026-12-03T10:30:00+03:00" } },
+  { "type": "text", "text": "Standup", "role": "title", "when": { "until": "2026-12-03T10:30:00+03:00" } },
+  { "type": "text", "text": "Next", "role": "label", "when": { "from": "2026-12-03T10:30:00+03:00", "until": "2026-12-03T11:00:00+03:00" } },
+  { "type": "text", "text": "Design review", "role": "title", "when": { "from": "2026-12-03T10:30:00+03:00", "until": "2026-12-03T11:00:00+03:00" } },
+  { "type": "text", "text": "Nothing else today", "role": "title", "when": { "from": "2026-12-03T11:00:00+03:00" } },
+  { "type": "text", "time": { "to": "2026-12-03T10:30:00+03:00", "style": "relative" }, "role": "sub", "when": { "until": "2026-12-03T10:30:00+03:00" } }
+ ] }
+}

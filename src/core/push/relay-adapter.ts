@@ -1,4 +1,5 @@
 import type { PushPayload, WidgetRefreshPayload } from "./sender"
+import type { ClearPayload } from "./clear"
 import type { DevicePushTokenStore } from "./device-tokens"
 import type { NativePushSender } from "./native-sender"
 import { sealForDevice } from "./encrypt"
@@ -21,16 +22,16 @@ export function createRelayClient(opts: {
   const now = opts.now ?? Date.now
 
   return {
-    async sendSilentToDevice(device: string, payload: WidgetRefreshPayload): Promise<{ ok: true } | { ok: false; gone: boolean }> {
+    async sendSilentToDevice(device: string, payload: WidgetRefreshPayload | ClearPayload): Promise<{ ok: true } | { ok: false; gone: boolean }> {
       if (now() < silentMissingUntil) return { ok: false, gone: false }
       return send(device, payload, "/push/silent")
     },
-    sendToDevice: (device: string, payload: PushPayload | WidgetRefreshPayload) => send(device, payload, "/push"),
+    sendToDevice: (device: string, payload: PushPayload | WidgetRefreshPayload | ClearPayload) => send(device, payload, "/push"),
   }
 
   // Every outcome is logged (card #86): a relay host answering 404 once made
   // res.json() throw into a bare catch, and pushes vanished for days unseen.
-  async function send(device: string, payload: PushPayload | WidgetRefreshPayload, path: "/push" | "/push/silent"): Promise<{ ok: true } | { ok: false; gone: boolean }> {
+  async function send(device: string, payload: PushPayload | WidgetRefreshPayload | ClearPayload, path: "/push" | "/push/silent"): Promise<{ ok: true } | { ok: false; gone: boolean }> {
     {
       const row = opts.store.get(device)
       if (!row?.routing_token || !row.device_pubkey) {

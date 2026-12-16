@@ -250,3 +250,27 @@ posix("notify: an applet's token reaches only its own notify; the server gets th
   expect(await svc.notify("mail", "", "x")).toMatchObject({ ok: false })
   expect(sent).toEqual(["Mail|Interview!|Acme replied"])
 })
+
+posix("#189 notify: a path and buttons of the applet's declared actions reach the push; a wrong one is refused", async () => {
+  const sent: unknown[] = []
+  const root = mkdtempSync(join(tmpdir(), "applets-notify189-"))
+  const db = openDb(":memory:"); runMigrations(db, MIGRATIONS)
+  const svc = new AppletService({ db, appletsDir: join(root, "applets"), stateDir: join(root, "state"), backupsDir: join(root, "backups"),
+    notify: async (_a, t, _b, o) => { sent.push({ t, ...o }) } })
+  cleanups.push(() => { svc.shutdown(); rmSync(root, { recursive: true, force: true }) })
+  mkdirSync(join(root, "applets", "issues"), { recursive: true })
+  writeFileSync(join(root, "applets", "issues", "applet.json"), JSON.stringify({ title: "Issues", run: "sleep 600",
+    widget: { data: "/widget.json", actions: { tested: { title: "Tested", path: "/api/issues/{id}/tested" }, drop: { title: "Drop", path: "/api/issues/{id}", method: "DELETE", confirm: true } } } }))
+  mkdirSync(join(root, "applets", "static"), { recursive: true })
+  writeFileSync(join(root, "applets", "static", "applet.json"), JSON.stringify({ title: "Static" }))
+  await svc.scan()
+  expect(await svc.notify("issues", "#164 waits", "", true, { path: "#card/164", actions: [{ action: "tested", args: { id: 164 } }, "drop"] })).toEqual({ ok: true })
+  expect(sent).toEqual([{ t: "#164 waits", needsYou: true, path: "#card/164", actions: [
+    { action: "tested", title: "Tested", args: { id: 164 } }, { action: "drop", title: "Drop", confirm: true }] }])
+  expect(await svc.notify("issues", "x", "", false, { path: "/../mail/" })).toMatchObject({ ok: false })
+  expect(await svc.notify("issues", "x", "", false, { path: "https://evil.example/" })).toMatchObject({ ok: false })
+  expect(await svc.notify("issues", "x", "", false, { actions: [{ action: "nope" }] })).toMatchObject({ ok: false, error: expect.stringContaining("widget.actions") })
+  expect(await svc.notify("issues", "x", "", false, { actions: ["tested", "tested", "tested", "tested"] })).toMatchObject({ ok: false })
+  expect(await svc.notify("static", "x", "", false, { actions: ["tested"] })).toMatchObject({ ok: false, error: expect.stringContaining("no server") })
+  expect(sent.length).toBe(1)
+})

@@ -28,8 +28,11 @@ class ContractTest {
             "fs_dir", "fs_gone", "fs_err",
             "accounts_changed", "account_login_state", "agents_changed", "accounts_settings", "session_state_account", "limit_wait",
             "reply_stream", "reply_stream_thinking", "reply_stream_end", "message_append_live", "activity_append_live", "snapshot_live",
-            "proxy_created", "proxy_updated", "proxy_removed", "applets_changed",
+            "proxy_created", "proxy_updated", "proxy_removed", "applets_changed", "notifications_cleared", "applet_notice",
             "notification_prefs", "message_append_alert",
+            "channels_account", "channels_account_removed", "channels_room", "channels_room_removed", "channels_request", "channels_login",
+            "channels_message", "channels_draft", "message_append_room_card",
+            "browser_cmd",
         )
         for (n in names) {
             val frame = json.decodeFromString<ServerFrame>(load(n))
@@ -37,6 +40,16 @@ class ContractTest {
             // fail to compile here until it's handled, forcing a matching fixture.
             when (frame) {
                 is ServerFrame.Snapshot -> {}
+                is ServerFrame.ChannelsAccountChanged -> assertEquals(900L, frame.capabilities?.edit?.window_sec)
+                is ServerFrame.ChannelsAccountRemoved -> {}
+                is ServerFrame.AppletNotice -> {
+                    assertEquals("/a/issues/#card/164", frame.open)
+                    assertEquals(listOf(false, true), frame.actions.map { it.confirm })
+                }
+                is ServerFrame.ChannelsRoomChanged -> assertEquals("Miso", frame.room.agent_name)
+                is ServerFrame.ChannelsRoomRemoved -> {}
+                is ServerFrame.ChannelsRequestChanged -> assertEquals(true, frame.request.lands?.new_direct)
+                is ServerFrame.ChannelsLogin -> assertEquals("qr", frame.step)
                 is ServerFrame.SessionAdded -> {}
                 is ServerFrame.SessionRemoved -> {}
                 is ServerFrame.SessionRenamed -> {}
@@ -93,6 +106,9 @@ class ContractTest {
                 is ServerFrame.ProxyUpdated -> {}
                 is ServerFrame.ProxyRemoved -> assertEquals("p-5173", frame.domain)
                 ServerFrame.AppletsChanged -> {}
+                is ServerFrame.NotificationsCleared -> assertEquals(listOf("chat:s1", "request:r1"), frame.keys)
+                is ServerFrame.ChannelsMessage -> assertEquals("woke", frame.message.state)
+                is ServerFrame.ChannelsDraft -> assertEquals("d_7f2", frame.draft.id)
                 is ServerFrame.AgentAvatarChanged -> {}
                 is ServerFrame.AccountLoginState -> {}
                 is ServerFrame.AccountsSettings -> assertEquals(true, frame.autoResume)
@@ -106,6 +122,11 @@ class ContractTest {
                 // The chosen answer has to survive the wire — the transcript line quotes it.
                 is ServerFrame.RequestClosed -> assertEquals("Allow always", frame.answerLabel)
                 is ServerFrame.Error -> {}
+                is ServerFrame.BrowserCmd -> {
+                    assertEquals("click", frame.verb)
+                    assertEquals("Miso", frame.session.name)
+                    assertEquals("e12", frame.args["ref"]?.toString()?.trim('"'))
+                }
                 is ServerFrame.WorktreeSizes -> {}
                 is ServerFrame.WorktreesRemoved -> {}
                 is ServerFrame.FsDir -> {}

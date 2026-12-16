@@ -23,3 +23,5 @@
 /* #167: ShareCore.swift (also in the share extension). */
 "Open supermux once, then share again." = "Open supermux once, then share again.";
 "%@ is no longer there" = "%@ is no longer there";
+/* #189: PushManager.swift, an applet notification's button that failed. */
+"Couldn't do “%@”: %@" = "Couldn't do “%@”: %@";

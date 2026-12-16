@@ -231,3 +231,61 @@ test("outside any session (no MUX_SESSION_ID) it talks to the operator socket in
     expect(calls).toHaveLength(0)   // the session socket was not used
   } finally { op.close() }
 })
+
+// #79 Channels: `supermux room …`
+test("room: ls/read/send pass their flags, print the broker's text, and map error codes to exits", async () => {
+  reply = (name) => name === "room_ls" ? { ok: true, value: { json: [{ id: "r_1", handle: "ev" }], human: "ROOM  NAME\nev    Ev" } } : { ok: true, value: { json: { status: "draft", draft: "d_1" }, human: "Draft d_1 is waiting for the owner." } }
+  expect((await run(["room", "ls"])).out).toBe("ROOM  NAME\nev    Ev")
+  expect(JSON.parse((await run(["room", "ls", "--json"])).out)).toEqual([{ id: "r_1", handle: "ev" }])
+  await run(["room", "read", "ev", "--new", "--peek", "--limit", "5"])
+  expect(calls.at(-1)).toMatchObject({ name: "room_read", args: { room: "ev", new: true, peek: true, limit: 5 } })
+  const p = join(dir, "a.txt"); writeFileSync(p, "x")
+  const s = await run(["room", "send", "ev", "-", "--reply", "m_7", "--file", p], { stdin: "Added milk" })
+  expect(s.out).toBe("Draft d_1 is waiting for the owner.")
+  expect(calls.at(-1)).toMatchObject({ name: "room_send", args: { room: "ev", text: "Added milk", reply: "m_7", paths: [p] } })
+  for (const [code, exit] of [["read_only", 4], ["not_found", 3], ["ambiguous", 2], ["rate_limited", 1], ["not_an_agent", 4]] as const) {
+    reply = () => ({ ok: false, error: "nope", code, hint: "a hint" } as any)
+    const r = await run(["room", "send", "ev", "hi"])
+    expect(r.code).toBe(exit)
+    expect(r.err).toBe("supermux: nope (a hint)")
+    expect(JSON.parse((await run(["room", "send", "ev", "hi", "--json"])).err)).toEqual({ error: { code, message: "nope", hint: "a hint" } })
+  }
+  expect((await run(["room", "read"])).code).toBe(2)
+  expect((await run(["help"])).out).toContain("supermux room send ROOM")
+})
+
+// #191: `supermux browser …`
+test("browser: verbs pass their args, print the device's summary, and map the new codes to exits 6-9", async () => {
+  reply = (name) => name === "browser_tabs"
+    ? { ok: true, value: [{ tab: "a1b2c3d4", id: "a1b2c3d4-x", device: "Mac", state: "idle", title: "Bazaar", url: "https://bazaar.example/", workspace: "w", mine: false }] }
+    : name === "browser_read" ? { ok: true, value: { text: "- link \"Cart\" [e3]" } }
+    : { ok: true, value: { summary: "clicked button “Add to cart” (e12) · page changed" } }
+  const t = await run(["browser", "tabs"])
+  expect(t.out).toContain("a1b2c3d4  Mac     idle   Bazaar")
+  expect((await run(["browser", "read", "--text", "--scope", "e20"])).out).toBe("- link \"Cart\" [e3]")
+  expect(calls.at(-1)).toMatchObject({ name: "browser_read", args: { text: true, scope: "e20" } })
+  expect((await run(["browser", "click", "e12", "--tab", "a1b2"])).out).toBe("clicked button “Add to cart” (e12) · page changed")
+  expect(calls.at(-1)).toMatchObject({ name: "browser_click", args: { tab: "a1b2", ref: "e12" } })
+  await run(["browser", "type", "e2", "-", "--submit"], { stdin: "1000 piece puzzle" })
+  expect(calls.at(-1)).toMatchObject({ name: "browser_type", args: { ref: "e2", text: "1000 piece puzzle", submit: true } })
+  await run(["browser", "wait", "--text", "results", "--timeout", "5"])
+  expect(calls.at(-1)).toMatchObject({ name: "browser_wait", args: { text: "results", timeout: 5 } })
+  await run(["browser", "ask", "Pay ₺389?", "--choice", "Pay", "--choice", "Don't pay"])
+  expect(calls.at(-1)).toMatchObject({ name: "browser_ask", args: { question: "Pay ₺389?", choices: ["Pay", "Don't pay"] } })
+  expect((await run(["browser", "wait"])).code).toBe(2)
+  expect((await run(["browser", "click"])).code).toBe(2)
+  for (const [code, exit] of [["stale_ref", 6], ["paused", 7], ["timeout", 8], ["asleep", 9], ["stopped", 4], ["declined", 4], ["not_found", 3]] as const) {
+    reply = () => ({ ok: false, error: "x", code } as any)
+    expect((await run(["browser", "click", "e1"])).code).toBe(exit)
+  }
+})
+
+test("browser screenshot writes the PNG and prints its path; the full reference shows browser as one line", async () => {
+  reply = () => ({ ok: true, value: { png: Buffer.from("PNGDATA").toString("base64"), width: 10, height: 5 } })
+  const r = await run(["browser", "screenshot", "-o", "shot.png"])
+  expect(r.out).toBe(join(dir, "shot.png"))
+  expect((await Bun.file(join(dir, "shot.png")).text())).toBe("PNGDATA")
+  const full = (await run(["help"])).out
+  expect(full.split("\n").filter((l) => l.includes("supermux browser")).length).toBe(1)
+  expect((await run(["browser", "--help"])).out).toContain("7 paused, the user has the tab")
+})

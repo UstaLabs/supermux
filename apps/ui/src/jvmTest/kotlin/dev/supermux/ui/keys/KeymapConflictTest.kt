@@ -94,6 +94,8 @@ class KeymapConflictTest {
         // (and, later, a chat's find) registers these; the deeper editor wins anyway.
         AppCommands.BrowserInspect.id to "F12",
         AppCommands.BrowserStop.id to "Escape",
+        // #192: registered at the window's root only while a pane is expanded; a focused editor keeps its Esc.
+        AppCommands.CollapsePane.id to "Escape",
         AppCommands.FindNext.id to "Mod-g",
         AppCommands.FindNext.id to "F3",
         AppCommands.FindPrevious.id to "Mod-Shift-g",
@@ -118,6 +120,8 @@ class KeymapConflictTest {
             val byScope = setOfNotNull(
                 KeyChord.parse("Mod-t", apple = os == KeyOs.Apple),
                 KeyChord.parse("Ctrl-Shift-t", apple = false).takeIf { os == KeyOs.Other },
+                // Esc stops a loading page in a Browser tab, and collapses an expanded pane at the root (#192).
+                KeyChord.parse("Escape", apple = os == KeyOs.Apple),
             )
             val twice = DefaultKeymap.bindings.mapNotNull { it.chord(os) }.groupingBy { it }.eachCount().filterValues { it > 1 } - byScope
             assertTrue(twice.isEmpty(), "$os: ${twice.keys}")

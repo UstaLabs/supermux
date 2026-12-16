@@ -233,6 +233,9 @@ class FleetStore(
     /** Live [HostStore]s, republished whenever [conns] changes — the driver for the folds below. */
     private val hostApps = MutableStateFlow<List<HostStore>>(emptyList())
 
+    /** #191: every live [HostStore], for what runs once per connected broker (sessions using this device's tabs). */
+    val hostStores: StateFlow<List<HostStore>> = hostApps.asStateFlow()
+
     /**
      * The same connection set as [hostApps], with each app's record id captured IN THE SAME
      * snapshot of [conns]. A per-record fold keyed off this cannot lose a host across a
@@ -699,6 +702,20 @@ class FleetStore(
     )
     val agentReplies: SharedFlow<AgentReplyEvent> = _agentReplies.asSharedFlow()
 
+    /** #190: every connected host's `notifications_cleared` keys, for the platform's notifications to drop. */
+    private val _notificationsCleared = MutableSharedFlow<List<String>>(
+        extraBufferCapacity = 32,
+        onBufferOverflow = BufferOverflow.DROP_OLDEST,
+    )
+    val notificationsCleared: SharedFlow<List<String>> = _notificationsCleared.asSharedFlow()
+
+    /** #189: every host's applet notices, with the record of the host that sent each. */
+    private val _appletNotices = MutableSharedFlow<Pair<String, dev.supermux.proto.ServerFrame.AppletNotice>>(
+        extraBufferCapacity = 16,
+        onBufferOverflow = BufferOverflow.DROP_OLDEST,
+    )
+    val appletNotices: SharedFlow<Pair<String, dev.supermux.proto.ServerFrame.AppletNotice>> = _appletNotices.asSharedFlow()
+
     init {
         _activeHost.value = store.list().firstOrNull()?.recordId
         publishing { pub ->
@@ -776,6 +793,8 @@ class FleetStore(
         conn.jobs += fleetScope.launch { app.agentState.collect { onHostAgent(recordId, it) } }
         conn.jobs += fleetScope.launch { app.lastRead.collect { onHostLastRead(recordId, it) } }
         conn.jobs += fleetScope.launch { app.agentReplies.collect { _agentReplies.tryEmit(it) } }
+        conn.jobs += fleetScope.launch { app.notificationsCleared.collect { _notificationsCleared.tryEmit(it) } }
+        conn.jobs += fleetScope.launch { app.appletNotices.collect { _appletNotices.tryEmit(recordId to it) } }
         conn.jobs += fleetScope.launch { app.archivedSessions.collect { onHostArchived(recordId, it) } }
         conn.jobs += fleetScope.launch { app.projects.collect { onHostProjects(recordId, it) } }
         conn.jobs += fleetScope.launch { app.workspaces.collect { onHostWorkspaces(recordId, it) } }
@@ -1898,6 +1917,8 @@ class FleetStore(
     suspend fun getTelemetry(): dev.supermux.net.TelemetryState? = activeApp()?.getTelemetry()
     suspend fun setTelemetry(enabled: Boolean): dev.supermux.net.TelemetryState? = activeApp()?.setTelemetry(enabled)
     suspend fun getTelemetryRecent(): dev.supermux.net.TelemetryRecent? = activeApp()?.getTelemetryRecent()
+    suspend fun getSearchEngine(): dev.supermux.net.SearchEngineSetting? = activeApp()?.getSearchEngine()
+    suspend fun setSearchEngine(engine: String): dev.supermux.net.SearchEngineSetting? = activeApp()?.setSearchEngine(engine)
     suspend fun checkUpdate(): UpdateStatus? = activeApp()?.checkUpdate()
     suspend fun runUpdate(): RunUpdateResult? = activeApp()?.runUpdate()
     /** How [sessionId]'s chat reads its attachments — through the OWNING host's media cache. */

@@ -23,10 +23,12 @@ class LinkRightClickSelectionTest {
 
     private val url = "https://github.com/foo/bar"
 
-    private fun SemanticsNodeInteraction.pointAt(offset: Int): Offset {
+    private fun SemanticsNodeInteraction.pointAt(offset: Int): Offset = boxOf(offset).center
+
+    private fun SemanticsNodeInteraction.boxOf(offset: Int): androidx.compose.ui.geometry.Rect {
         val results = mutableListOf<TextLayoutResult>()
         fetchSemanticsNode().config.getOrNull(SemanticsActions.GetTextLayoutResult)?.action?.invoke(results)
-        return results.single().getBoundingBox(offset).center
+        return results.single().getBoundingBox(offset)
     }
 
     @Test fun rightClick_midLink_selectsTheWholeLink_evenAfterAnEarlierBlock() = runComposeUiTest {
@@ -54,6 +56,23 @@ class LinkRightClickSelectionTest {
         }
         val node = onNodeWithText("$url is", substring = true)
         node.performMouseInput { rightClick(node.pointAt("https://github.com/f".length)) }
+        waitForIdle()
+
+        assertEquals(url, state.selectedTexts.joinToString("") { it.text })
+    }
+
+    // #199: getOffsetForPosition answers the nearest cursor GAP, so a click on the right half of a character used to be
+    // checked against the NEXT character's box and miss — here the space after the link, so the stock word select ran.
+    @Test fun rightClick_onTheRightHalfOfTheLinksLastCharacter_stillSelectsTheWholeLink() = runComposeUiTest {
+        val state = SelectionState()
+        setPlatformContent {
+            LinkSelectionContainer(state = state) {
+                MarkdownBody(text = "see $url now", linkify = true)
+            }
+        }
+        val node = onNodeWithText("see https", substring = true)
+        val last = node.boxOf("see $url".length - 1)
+        node.performMouseInput { rightClick(Offset(last.right - last.width * 0.2f, last.center.y)) }
         waitForIdle()
 
         assertEquals(url, state.selectedTexts.joinToString("") { it.text })

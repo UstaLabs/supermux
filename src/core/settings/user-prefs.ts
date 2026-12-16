@@ -100,3 +100,30 @@ export function rememberEffort(prefs: UserPrefs, user: string, agent: string, le
   prefs.set(user, "", `effort.${agent}`, value)
   return true
 }
+
+/** #196: the address bar's search engines a user picks from; anything else is a custom URL template with %s. */
+export const SEARCH_ENGINES = ["google", "duckduckgo", "bing", "brave", "ecosia", "startpage", "kagi"] as const
+export const DEFAULT_SEARCH_ENGINE = "google"
+const SEARCH_TEMPLATE_MAX = 2048
+
+/** Whether [template] can be a custom engine: an http(s) URL with a host, no spaces and %s for the search terms. */
+export function isSearchTemplate(template: string): boolean {
+  if (!template || template.length > SEARCH_TEMPLATE_MAX || !template.includes("%s") || /\s/.test(template)) return false
+  if (!/^https?:\/\//i.test(template) || /^https?:\/\/%s/i.test(template)) return false
+  try { return new URL(template.replaceAll("%s", "x")).hostname !== "" } catch { return false }
+}
+
+/** Settings › Browser: the user's search engine, a preset's id or a custom template ("google" until picked). */
+export function searchEngineSetting(prefs: UserPrefs, user: string): { engine: string } {
+  return { engine: prefs.get(user, "", "browser.searchEngine") ?? DEFAULT_SEARCH_ENGINE }
+}
+
+/** Keeps the engine (null: back to the default). Throws on one that is neither a preset nor a custom template. */
+export function setSearchEngineSetting(prefs: UserPrefs, user: string, engine: string | null): void {
+  if (engine === null) return prefs.delete(user, "", "browser.searchEngine")
+  const value = engine.trim()
+  if (!(SEARCH_ENGINES as readonly string[]).includes(value) && !isSearchTemplate(value)) {
+    throw new Error("engine must be one of " + SEARCH_ENGINES.join(", ") + ", or an http(s) URL with %s where the search goes")
+  }
+  prefs.set(user, "", "browser.searchEngine", value)
+}

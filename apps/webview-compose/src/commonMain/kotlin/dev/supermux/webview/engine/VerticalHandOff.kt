@@ -15,7 +15,11 @@ internal enum class PanAxis { Horizontal, Vertical }
  * `touch-action: none`, an inner scroller that can still go that way) keeps it, for the whole gesture. Nothing is offered
  * until the page answers; an unclaimed drag that turns the other way asks again.
  */
-internal class VerticalHandOff {
+internal class VerticalHandOff(
+    /** How far the finger must go, in px, before this gesture is a drag at all: a tap's wobble is never offered (#194). */
+    private val slop: Float = 0f,
+) {
+    private var beyondSlop = false
     private var totalX = 0f
     private var totalY = 0f
     private var pinch = false
@@ -39,6 +43,7 @@ internal class VerticalHandOff {
     fun down() {
         totalX = 0f
         totalY = 0f
+        beyondSlop = false
         pinch = false
         fraction = 0f
         taken = false
@@ -53,6 +58,7 @@ internal class VerticalHandOff {
         if (pointers > 1) pinch = true
         totalX += dx
         totalY += dy
+        if (!beyondSlop && totalX * totalX + totalY * totalY > slop * slop) beyondSlop = true
     }
 
     /** Whether the page was asked about the way the finger goes now and hasn't answered yet. */
@@ -79,7 +85,7 @@ internal class VerticalHandOff {
         if (claims) claimed = true
     }
 
-    private fun vertical() = !taken && !claimed && !pinch && abs(totalY) > abs(totalX)
+    private fun vertical() = beyondSlop && !taken && !claimed && !pinch && abs(totalY) > abs(totalX)
 
     private fun way() = if (totalY < 0f) -1 else if (totalY > 0f) 1 else 0
 

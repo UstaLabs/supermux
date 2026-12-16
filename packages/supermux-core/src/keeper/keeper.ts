@@ -270,7 +270,7 @@ async function main() {
     if (statusTimer) { clearTimeout(statusTimer); statusTimer = undefined }
     const status: KeeperStatus & { journalRewrites: number } = {
       keeperPid: process.pid,
-      agentPid: agent.pid ?? 0,
+      agentPid: agentPidForReaper,
       subreaper,
       startedAt,
       lastSeq,
@@ -306,7 +306,7 @@ async function main() {
 
   function writeStatus(immediate = false) {
     const keysChanged =
-      (agent.pid ?? 0) !== lastFlushedKeys.agentPid ||
+      agentPidForReaper !== lastFlushedKeys.agentPid ||
       agentExited !== lastFlushedKeys.agentExited ||
       JSON.stringify(meta) !== lastFlushedKeys.metaKey ||
       statusError !== lastFlushedKeys.error ||
@@ -327,6 +327,11 @@ async function main() {
   // Through @supermux/platform's spawnCommand: never a shell, and on Windows an npm shim (codex.cmd) through cmd.exe with
   // every argument escaped, which node's spawn alone cannot start. Its defaults include windowsHide: the keeper has no
   // console, so a console agent (claude.exe) would otherwise get a visible one of its own.
+  // supermux #156: the status (this keeper's pid) is on disk BEFORE the agent starts, so the broker already sees every
+  // process the agent starts, its very first included, as this session's. Written once the socket listened, there were
+  // a few milliseconds in which a process inside the session looked like nobody's (on the operator socket: the owner).
+  // Atomic (a staging file renamed over the old one); agentPid is 0 until the agent runs, and the socket follows.
+  flushStatus()
   const agent: ChildProcess = proc.spawnCommand(command, args, {
     cwd,
     env: agentEnv,

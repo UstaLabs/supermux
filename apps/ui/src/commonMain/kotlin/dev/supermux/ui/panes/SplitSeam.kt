@@ -45,7 +45,6 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.zIndex
 import dev.supermux.ui.shell.excludeFromWindowDrag
 
 /**
@@ -90,8 +89,8 @@ fun SplitSeamOverlay(
             .then(
                 if (horizontal) Modifier.width(SplitSeamHitWidth).fillMaxHeight()
                 else Modifier.height(SplitSeamHitWidth).fillMaxWidth(),
-            )
-            .zIndex(20f),
+            ),
+        // No Modifier.zIndex here: the parent places the seam at its own z, and Compose ADDS the two (#192).
     ) {
         Box(
             Modifier

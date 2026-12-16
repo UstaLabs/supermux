@@ -4,7 +4,7 @@ import { spawn } from "node:child_process"
 import { mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { checkOperator, checkPeer, descendsFrom, parentOf, peerOf } from "./peer-identity"
+import { checkOperator, checkPeer, descendsFrom, operatorCheck, parentOf, peerOf } from "./peer-identity"
 
 const posix = process.platform === "linux" || process.platform === "darwin"
 const dir = mkdtempSync(join(tmpdir(), "sm-peer-"))
@@ -78,4 +78,37 @@ test.if(posix)("operator socket: a process outside every session acts as the own
   expect(inside.why).toContain('part of session "Trend Scout"')
   const foreign = await withChildPeer((s) => checkOperator(s, () => undefined, { uid: 12345 }))
   expect(foreign.ok).toBe(false)
+})
+
+/** A "keeper": a child `bun` that starts its own child, which connects to `path` at once. Returns the keeper. */
+function startKeeperWhoseChildConnects(path: string) {
+  const inner = `require("net").connect(${JSON.stringify(path)}).on("end",()=>process.exit(0))`
+  return spawn(process.execPath, ["-e", `const c=require("child_process").spawn(process.execPath,["-e",${JSON.stringify(inner)}],{stdio:"ignore"});c.on("exit",()=>process.exit(0))`], { stdio: "ignore" })
+}
+
+test.if(posix)("operator socket: a process inside a keeper that JUST started is refused, even right after another check (#156, v0.18.5 gate race)", async () => {
+  const roots = new Map<number, string>()                       // the live sessions' root pids, as the broker sees them now
+  const check = operatorCheck(() => new Map(roots))
+  // a check a moment earlier (a timer's `supermux session ls`), before the new keeper existed
+  expect((await withChildPeer((s) => check(s))).ok).toBe(true)
+  // a session starts: its keeper is registered, and a process inside it calls the operator socket immediately
+  const path = join(dir, `${Math.random().toString(36).slice(2)}.sock`)
+  let keeper!: ReturnType<typeof spawn>
+  const verdict = new Promise<Awaited<ReturnType<typeof check>>>((resolve, reject) => {
+    const srv = createServer((s) => { check(s).then(resolve, reject).finally(() => { s.end(); srv.close() }) })
+    srv.listen(path, () => { keeper = startKeeperWhoseChildConnects(path); roots.set(keeper.pid!, "Fresh Session") })
+  })
+  try {
+    const v = await verdict
+    expect(v.ok).toBe(false)
+    expect(v.why).toContain('part of session "Fresh Session"')
+  } finally { keeper?.kill() }
+})
+
+test.if(posix)("operator socket: a session that ended no longer refuses a process that now has its pid's place (#156)", async () => {
+  const roots = new Map<number, string>([[process.pid, "Gone Session"]])
+  const check = operatorCheck(() => new Map(roots))
+  expect((await withChildPeer((s) => check(s))).ok).toBe(false)   // inside it while it is live
+  roots.clear()                                                    // the session ends (its root pid is no session's any more)
+  expect((await withChildPeer((s) => check(s))).ok).toBe(true)
 })

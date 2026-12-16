@@ -22,4 +22,6 @@ object DesktopNotifications : NotificationManager {
 
     override fun notify(sessionId: String, title: String, message: String) =
         delegate.notify(sessionId, title, message)
+
+    override fun clear(keys: List<String>) = delegate.clear(keys)
 }

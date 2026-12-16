@@ -1,0 +1,813 @@
+{
+ "v": 3,
+ "title": "Issues",
+ "href": "/",
+ "theme": {
+  "accent": "#5b6ee1",
+  "surface": "plain"
+ },
+ "layouts": {
+  "small": {
+   "type": "col",
+   "gap": 4,
+   "children": [
+    {
+     "type": "row",
+     "gap": 6,
+     "children": [
+      {
+       "type": "icon",
+       "name": "tray",
+       "color": "accent",
+       "size": 14,
+       "tint": "accent"
+      },
+      {
+       "type": "text",
+       "text": "Issues",
+       "role": "headline",
+       "color": "accent",
+       "tint": "accent"
+      },
+      {
+       "type": "spacer"
+      },
+      {
+       "type": "text",
+       "text": "2 min ago",
+       "role": "caption",
+       "color": "text3",
+       "priority": 1
+      }
+     ]
+    },
+    {
+     "type": "spacer"
+    },
+    {
+     "type": "text",
+     "text": "15",
+     "role": "display"
+    },
+    {
+     "type": "text",
+     "text": "need you",
+     "role": "sub"
+    },
+    {
+     "type": "spacer",
+     "size": 6
+    },
+    {
+     "type": "bar",
+     "thick": 6,
+     "legend": true,
+     "segments": [
+      {
+       "value": 13,
+       "label": "to test",
+       "color": "warn"
+      },
+      {
+       "value": 1,
+       "label": "question",
+       "color": "accent"
+      },
+      {
+       "value": 1,
+       "label": "testing",
+       "color": "good"
+      }
+     ]
+    }
+   ]
+  },
+  "slim": {
+   "type": "row",
+   "gap": 10,
+   "children": [
+    {
+     "type": "gauge",
+     "value": 0.8666666666666667,
+     "text": "15",
+     "size": 46,
+     "stroke": 5
+    },
+    {
+     "type": "col",
+     "grow": true,
+     "children": [
+      {
+       "type": "text",
+       "text": "need you",
+       "role": "headline"
+      },
+      {
+       "type": "text",
+       "text": "13 to test · 1 question",
+       "role": "caption"
+      }
+     ]
+    }
+   ]
+  },
+  "medium": {
+   "type": "row",
+   "gap": 16,
+   "align": "stretch",
+   "children": [
+    {
+     "type": "col",
+     "w": 118,
+     "gap": 4,
+     "children": [
+      {
+       "type": "row",
+       "gap": 6,
+       "children": [
+        {
+         "type": "icon",
+         "name": "tray",
+         "color": "accent",
+         "size": 14,
+         "tint": "accent"
+        },
+        {
+         "type": "text",
+         "text": "Issues",
+         "role": "headline",
+         "color": "accent",
+         "tint": "accent"
+        },
+        {
+         "type": "spacer"
+        },
+        {
+         "type": "text",
+         "text": "2 min ago",
+         "role": "caption",
+         "color": "text3",
+         "priority": 1
+        }
+       ]
+      },
+      {
+       "type": "spacer"
+      },
+      {
+       "type": "text",
+       "text": "15",
+       "role": "display"
+      },
+      {
+       "type": "text",
+       "text": "need you",
+       "role": "sub"
+      },
+      {
+       "type": "spacer",
+       "size": 6
+      },
+      {
+       "type": "bar",
+       "thick": 6,
+       "legend": false,
+       "segments": [
+        {
+         "value": 13,
+         "label": "to test",
+         "color": "warn"
+        },
+        {
+         "value": 1,
+         "label": "question",
+         "color": "accent"
+        },
+        {
+         "value": 1,
+         "label": "testing",
+         "color": "good"
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "type": "list",
+     "grow": true,
+     "rows": [
+      {
+       "lead": {
+        "icon": "question",
+        "color": "accent"
+       },
+       "tag": "#7",
+       "title": "Session work tracking: background tasks and schedules",
+       "sub": "Question for you",
+       "href": "/#7"
+      },
+      {
+       "lead": {
+        "icon": "flask",
+        "color": "warn"
+       },
+       "tag": "#183",
+       "title": "Channels app: Agent side (chat cards, drafts, requests)",
+       "sub": "Ready to test",
+       "href": "/#183",
+       "button": {
+        "title": "Test",
+        "icon": "play",
+        "action": "start-testing",
+        "args": {
+         "id": 183
+        }
+       }
+      },
+      {
+       "lead": {
+        "icon": "flask",
+        "color": "warn"
+       },
+       "tag": "#181",
+       "title": "Channels: drafts, stranger requests and notifications",
+       "sub": "Ready to test",
+       "href": "/#181",
+       "button": {
+        "title": "Test",
+        "icon": "play",
+        "action": "start-testing",
+        "args": {
+         "id": 181
+        }
+       }
+      },
+      {
+       "lead": {
+        "icon": "flask",
+        "color": "warn"
+       },
+       "tag": "#180",
+       "title": "Channels: Agent CLI (supermux room ls / read / send)",
+       "sub": "Ready to test",
+       "href": "/#180",
+       "button": {
+        "title": "Test",
+        "icon": "play",
+        "action": "start-testing",
+        "args": {
+         "id": 180
+        }
+       }
+      },
+      {
+       "lead": {
+        "icon": "flask",
+        "color": "warn"
+       },
+       "tag": "#179",
+       "title": "Channels: wake chain and broker-owned schedules",
+       "sub": "Ready to test",
+       "href": "/#179",
+       "button": {
+        "title": "Test",
+        "icon": "play",
+        "action": "start-testing",
+        "args": {
+         "id": 179
+        }
+       }
+      },
+      {
+       "lead": {
+        "icon": "flask",
+        "color": "warn"
+       },
+       "tag": "#176",
+       "title": "Settings: one Agent picker for every account",
+       "sub": "Ready to test",
+       "href": "/#176",
+       "button": {
+        "title": "Test",
+        "icon": "play",
+        "action": "start-testing",
+        "args": {
+         "id": 176
+        }
+       }
+      },
+      {
+       "lead": {
+        "icon": "flask",
+        "color": "warn"
+       },
+       "tag": "#174",
+       "title": "Xcode 27 SDK before the April 2027 deadline",
+       "sub": "Ready to test",
+       "href": "/#174",
+       "button": {
+        "title": "Test",
+        "icon": "play",
+        "action": "start-testing",
+        "args": {
+         "id": 174
+        }
+       }
+      }
+     ],
+     "subs": false,
+     "dense": true
+    }
+   ]
+  },
+  "large": {
+   "type": "col",
+   "gap": 10,
+   "children": [
+    {
+     "type": "row",
+     "gap": 6,
+     "children": [
+      {
+       "type": "icon",
+       "name": "tray",
+       "color": "accent",
+       "size": 14,
+       "tint": "accent"
+      },
+      {
+       "type": "text",
+       "text": "Issues",
+       "role": "headline",
+       "color": "accent",
+       "tint": "accent"
+      },
+      {
+       "type": "spacer"
+      },
+      {
+       "type": "text",
+       "text": "2 min ago",
+       "role": "caption",
+       "color": "text3",
+       "priority": 1
+      }
+     ]
+    },
+    {
+     "type": "row",
+     "gap": 14,
+     "align": "end",
+     "children": [
+      {
+       "type": "col",
+       "children": [
+        {
+         "type": "text",
+         "text": "15",
+         "role": "display"
+        },
+        {
+         "type": "text",
+         "text": "need you",
+         "role": "sub"
+        }
+       ]
+      },
+      {
+       "type": "col",
+       "grow": true,
+       "gap": 0,
+       "children": [
+        {
+         "type": "bar",
+         "thick": 6,
+         "legend": true,
+         "segments": [
+          {
+           "value": 13,
+           "label": "to test",
+           "color": "warn"
+          },
+          {
+           "value": 1,
+           "label": "question",
+           "color": "accent"
+          },
+          {
+           "value": 1,
+           "label": "testing",
+           "color": "good"
+          }
+         ]
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "type": "list",
+     "rows": [
+      {
+       "lead": {
+        "icon": "question",
+        "color": "accent"
+       },
+       "tag": "#7",
+       "title": "Session work tracking: background tasks and schedules",
+       "sub": "Question for you",
+       "href": "/#7"
+      },
+      {
+       "lead": {
+        "icon": "flask",
+        "color": "warn"
+       },
+       "tag": "#183",
+       "title": "Channels app: Agent side (chat cards, drafts, requests)",
+       "sub": "Ready to test",
+       "href": "/#183",
+       "button": {
+        "title": "Test",
+        "icon": "play",
+        "action": "start-testing",
+        "args": {
+         "id": 183
+        }
+       }
+      },
+      {
+       "lead": {
+        "icon": "flask",
+        "color": "warn"
+       },
+       "tag": "#181",
+       "title": "Channels: drafts, stranger requests and notifications",
+       "sub": "Ready to test",
+       "href": "/#181",
+       "button": {
+        "title": "Test",
+        "icon": "play",
+        "action": "start-testing",
+        "args": {
+         "id": 181
+        }
+       }
+      },
+      {
+       "lead": {
+        "icon": "flask",
+        "color": "warn"
+       },
+       "tag": "#180",
+       "title": "Channels: Agent CLI (supermux room ls / read / send)",
+       "sub": "Ready to test",
+       "href": "/#180",
+       "button": {
+        "title": "Test",
+        "icon": "play",
+        "action": "start-testing",
+        "args": {
+         "id": 180
+        }
+       }
+      },
+      {
+       "lead": {
+        "icon": "flask",
+        "color": "warn"
+       },
+       "tag": "#179",
+       "title": "Channels: wake chain and broker-owned schedules",
+       "sub": "Ready to test",
+       "href": "/#179",
+       "button": {
+        "title": "Test",
+        "icon": "play",
+        "action": "start-testing",
+        "args": {
+         "id": 179
+        }
+       }
+      },
+      {
+       "lead": {
+        "icon": "flask",
+        "color": "warn"
+       },
+       "tag": "#176",
+       "title": "Settings: one Agent picker for every account",
+       "sub": "Ready to test",
+       "href": "/#176",
+       "button": {
+        "title": "Test",
+        "icon": "play",
+        "action": "start-testing",
+        "args": {
+         "id": 176
+        }
+       }
+      },
+      {
+       "lead": {
+        "icon": "flask",
+        "color": "warn"
+       },
+       "tag": "#174",
+       "title": "Xcode 27 SDK before the April 2027 deadline",
+       "sub": "Ready to test",
+       "href": "/#174",
+       "button": {
+        "title": "Test",
+        "icon": "play",
+        "action": "start-testing",
+        "args": {
+         "id": 174
+        }
+       }
+      }
+     ],
+     "lines": 1,
+     "more": "+{n} more waiting",
+     "total": 15
+    }
+   ]
+  },
+  "xlarge": {
+   "type": "row",
+   "gap": 22,
+   "align": "stretch",
+   "children": [
+    {
+     "type": "col",
+     "w": 250,
+     "gap": 10,
+     "children": [
+      {
+       "type": "row",
+       "gap": 6,
+       "children": [
+        {
+         "type": "icon",
+         "name": "tray",
+         "color": "accent",
+         "size": 14,
+         "tint": "accent"
+        },
+        {
+         "type": "text",
+         "text": "Issues",
+         "role": "headline",
+         "color": "accent",
+         "tint": "accent"
+        },
+        {
+         "type": "spacer"
+        },
+        {
+         "type": "text",
+         "text": "2 min ago",
+         "role": "caption",
+         "color": "text3",
+         "priority": 1
+        }
+       ]
+      },
+      {
+       "type": "text",
+       "text": "15",
+       "role": "display"
+      },
+      {
+       "type": "text",
+       "text": "need you",
+       "role": "sub"
+      },
+      {
+       "type": "bar",
+       "thick": 6,
+       "legend": "stack",
+       "segments": [
+        {
+         "value": 13,
+         "label": "to test",
+         "color": "warn"
+        },
+        {
+         "value": 1,
+         "label": "question",
+         "color": "accent"
+        },
+        {
+         "value": 1,
+         "label": "testing",
+         "color": "good"
+        }
+       ]
+      },
+      {
+       "type": "spacer"
+      },
+      {
+       "type": "text",
+       "text": "Closed, last 14 days",
+       "role": "label"
+      },
+      {
+       "type": "chart",
+       "kind": "bars",
+       "values": [
+        2,
+        4,
+        1,
+        0,
+        3,
+        6,
+        2,
+        5,
+        4,
+        7,
+        3,
+        2,
+        6,
+        5
+       ],
+       "highlight": "last",
+       "h": 46
+      }
+     ]
+    },
+    {
+     "type": "list",
+     "grow": true,
+     "rows": [
+      {
+       "lead": {
+        "icon": "question",
+        "color": "accent"
+       },
+       "tag": "#7",
+       "title": "Session work tracking: background tasks and schedules",
+       "sub": "Question for you",
+       "href": "/#7"
+      },
+      {
+       "lead": {
+        "icon": "flask",
+        "color": "warn"
+       },
+       "tag": "#183",
+       "title": "Channels app: Agent side (chat cards, drafts, requests)",
+       "sub": "Ready to test",
+       "href": "/#183",
+       "button": {
+        "title": "Test",
+        "icon": "play",
+        "action": "start-testing",
+        "args": {
+         "id": 183
+        }
+       }
+      },
+      {
+       "lead": {
+        "icon": "flask",
+        "color": "warn"
+       },
+       "tag": "#181",
+       "title": "Channels: drafts, stranger requests and notifications",
+       "sub": "Ready to test",
+       "href": "/#181",
+       "button": {
+        "title": "Test",
+        "icon": "play",
+        "action": "start-testing",
+        "args": {
+         "id": 181
+        }
+       }
+      },
+      {
+       "lead": {
+        "icon": "flask",
+        "color": "warn"
+       },
+       "tag": "#180",
+       "title": "Channels: Agent CLI (supermux room ls / read / send)",
+       "sub": "Ready to test",
+       "href": "/#180",
+       "button": {
+        "title": "Test",
+        "icon": "play",
+        "action": "start-testing",
+        "args": {
+         "id": 180
+        }
+       }
+      },
+      {
+       "lead": {
+        "icon": "flask",
+        "color": "warn"
+       },
+       "tag": "#179",
+       "title": "Channels: wake chain and broker-owned schedules",
+       "sub": "Ready to test",
+       "href": "/#179",
+       "button": {
+        "title": "Test",
+        "icon": "play",
+        "action": "start-testing",
+        "args": {
+         "id": 179
+        }
+       }
+      },
+      {
+       "lead": {
+        "icon": "flask",
+        "color": "warn"
+       },
+       "tag": "#176",
+       "title": "Settings: one Agent picker for every account",
+       "sub": "Ready to test",
+       "href": "/#176",
+       "button": {
+        "title": "Test",
+        "icon": "play",
+        "action": "start-testing",
+        "args": {
+         "id": 176
+        }
+       }
+      },
+      {
+       "lead": {
+        "icon": "flask",
+        "color": "warn"
+       },
+       "tag": "#174",
+       "title": "Xcode 27 SDK before the April 2027 deadline",
+       "sub": "Ready to test",
+       "href": "/#174",
+       "button": {
+        "title": "Test",
+        "icon": "play",
+        "action": "start-testing",
+        "args": {
+         "id": 174
+        }
+       }
+      }
+     ],
+     "lines": 2,
+     "more": "+{n} more waiting",
+     "total": 15
+    }
+   ]
+  }
+ },
+ "lock": {
+  "circular": {
+   "type": "gauge",
+   "value": 0.8666666666666667,
+   "text": "15",
+   "sub": "issues",
+   "size": 68,
+   "stroke": 5
+  },
+  "rectangular": {
+   "type": "col",
+   "gap": 1,
+   "children": [
+    {
+     "type": "row",
+     "gap": 4,
+     "children": [
+      {
+       "type": "icon",
+       "name": "tray",
+       "size": 12,
+       "color": "text"
+      },
+      {
+       "type": "text",
+       "text": "15 need you",
+       "role": "headline"
+      }
+     ]
+    },
+    {
+     "type": "text",
+     "text": "13 to test · 1 question",
+     "role": "caption"
+    },
+    {
+     "type": "text",
+     "text": "#183 Channels app: Agent side",
+     "role": "caption"
+    }
+   ]
+  }
+ }
+}

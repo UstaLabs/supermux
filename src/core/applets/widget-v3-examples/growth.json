@@ -1,0 +1,494 @@
+{
+ "v": 3,
+ "title": "Growth",
+ "href": "/#calendar",
+ "theme": {
+  "accent": "#e8505b",
+  "surface": "tint"
+ },
+ "layouts": {
+  "small": {
+   "type": "col",
+   "gap": 2,
+   "children": [
+    {
+     "type": "row",
+     "gap": 5,
+     "children": [
+      {
+       "type": "icon",
+       "name": "film",
+       "size": 12,
+       "color": "accent",
+       "tint": "accent"
+      },
+      {
+       "type": "text",
+       "text": "Next short",
+       "role": "label",
+       "color": "accent",
+       "tint": "accent"
+      }
+     ]
+    },
+    {
+     "type": "spacer"
+    },
+    {
+     "type": "text",
+     "text": "13:00",
+     "role": "display"
+    },
+    {
+     "type": "text",
+     "time": {
+      "to": "2026-12-03T11:00:00.000Z",
+      "style": "relative"
+     },
+     "role": "sub",
+     "color": "accent",
+     "tint": "accent"
+    },
+    {
+     "type": "spacer",
+     "size": 4
+    },
+    {
+     "type": "text",
+     "text": "Code",
+     "role": "title",
+     "lines": 2
+    }
+   ]
+  },
+  "slim": {
+   "type": "row",
+   "gap": 10,
+   "children": [
+    {
+     "type": "col",
+     "grow": true,
+     "children": [
+      {
+       "type": "text",
+       "text": "Next · 13:00",
+       "role": "label",
+       "color": "accent"
+      },
+      {
+       "type": "text",
+       "text": "Code",
+       "role": "title"
+      }
+     ]
+    },
+    {
+     "type": "text",
+     "time": {
+      "to": "2026-12-03T11:00:00.000Z",
+      "style": "relative"
+     },
+     "role": "caption",
+     "priority": 1
+    }
+   ]
+  },
+  "medium": {
+   "type": "row",
+   "gap": 16,
+   "align": "stretch",
+   "children": [
+    {
+     "type": "col",
+     "gap": 2,
+     "children": [
+      {
+       "type": "row",
+       "gap": 5,
+       "children": [
+        {
+         "type": "icon",
+         "name": "film",
+         "size": 12,
+         "color": "accent",
+         "tint": "accent"
+        },
+        {
+         "type": "text",
+         "text": "Next short",
+         "role": "label",
+         "color": "accent",
+         "tint": "accent"
+        }
+       ]
+      },
+      {
+       "type": "spacer"
+      },
+      {
+       "type": "text",
+       "text": "13:00",
+       "role": "display"
+      },
+      {
+       "type": "text",
+       "time": {
+        "to": "2026-12-03T11:00:00.000Z",
+        "style": "relative"
+       },
+       "role": "sub",
+       "color": "accent",
+       "tint": "accent"
+      },
+      {
+       "type": "spacer",
+       "size": 4
+      },
+      {
+       "type": "text",
+       "text": "Code",
+       "role": "title",
+       "lines": 2
+      }
+     ],
+     "w": 128
+    },
+    {
+     "type": "col",
+     "grow": true,
+     "gap": 6,
+     "children": [
+      {
+       "type": "row",
+       "children": [
+        {
+         "type": "text",
+         "text": "Views, last 7",
+         "role": "label"
+        },
+        {
+         "type": "spacer"
+        },
+        {
+         "type": "chip",
+         "text": "+38%",
+         "icon": "up",
+         "color": "good"
+        }
+       ]
+      },
+      {
+       "type": "chart",
+       "kind": "bars",
+       "values": [
+        212,
+        126,
+        327,
+        244,
+        814,
+        98,
+        176
+       ],
+       "highlight": "last",
+       "grow": true,
+       "labels": [
+        "Th",
+        "F",
+        "Sa",
+        "Su",
+        "M",
+        "Tu",
+        "W"
+       ]
+      },
+      {
+       "type": "text",
+       "runs": [
+        {
+         "text": "Yesterday  ",
+         "role": "caption"
+        },
+        {
+         "text": "176 views",
+         "role": "caption",
+         "color": "text",
+         "weight": 650
+        }
+       ],
+       "priority": 2
+      }
+     ]
+    }
+   ]
+  },
+  "tall": {
+   "type": "col",
+   "gap": 10,
+   "children": [
+    {
+     "type": "col",
+     "gap": 2,
+     "children": [
+      {
+       "type": "row",
+       "gap": 5,
+       "children": [
+        {
+         "type": "icon",
+         "name": "film",
+         "size": 12,
+         "color": "accent",
+         "tint": "accent"
+        },
+        {
+         "type": "text",
+         "text": "Next short",
+         "role": "label",
+         "color": "accent",
+         "tint": "accent"
+        }
+       ]
+      },
+      {
+       "type": "spacer"
+      },
+      {
+       "type": "text",
+       "text": "13:00",
+       "role": "display"
+      },
+      {
+       "type": "text",
+       "time": {
+        "to": "2026-12-03T11:00:00.000Z",
+        "style": "relative"
+       },
+       "role": "sub",
+       "color": "accent",
+       "tint": "accent"
+      },
+      {
+       "type": "spacer",
+       "size": 4
+      },
+      {
+       "type": "text",
+       "text": "Code",
+       "role": "title",
+       "lines": 2
+      }
+     ],
+     "grow": true
+    },
+    {
+     "type": "divider"
+    },
+    {
+     "type": "text",
+     "text": "Views, last 7",
+     "role": "label"
+    },
+    {
+     "type": "chart",
+     "kind": "bars",
+     "values": [
+      212,
+      126,
+      327,
+      244,
+      814,
+      98,
+      176
+     ],
+     "highlight": "last",
+     "h": 70,
+     "labels": [
+      "Th",
+      "F",
+      "Sa",
+      "Su",
+      "M",
+      "Tu",
+      "W"
+     ],
+     "priority": 3
+    }
+   ]
+  },
+  "large": {
+   "type": "col",
+   "gap": 10,
+   "children": [
+    {
+     "type": "row",
+     "gap": 6,
+     "children": [
+      {
+       "type": "icon",
+       "name": "film",
+       "size": 14,
+       "color": "accent",
+       "tint": "accent"
+      },
+      {
+       "type": "text",
+       "text": "Growth",
+       "role": "headline",
+       "color": "accent",
+       "tint": "accent"
+      },
+      {
+       "type": "spacer"
+      },
+      {
+       "type": "chip",
+       "text": "2 today",
+       "icon": "calendar"
+      }
+     ]
+    },
+    {
+     "type": "list",
+     "dividers": false,
+     "rows": [
+      {
+       "lead": {
+        "time": "13:00",
+        "color": "accent"
+       },
+       "title": "Code",
+       "sub": "In 2 hr 14 min · YouTube + Instagram",
+       "chip": {
+        "text": "Ready",
+        "icon": "check",
+        "color": "good"
+       },
+       "href": "/#calendar"
+      },
+      {
+       "lead": {
+        "time": "18:00",
+        "color": "text2"
+       },
+       "title": "Why is Amazon Ergo free?",
+       "sub": "YouTube + Instagram",
+       "chip": {
+        "text": "Ready",
+        "icon": "check",
+        "color": "good"
+       },
+       "href": "/#calendar"
+      }
+     ]
+    },
+    {
+     "type": "divider"
+    },
+    {
+     "type": "row",
+     "children": [
+      {
+       "type": "text",
+       "text": "Views, last 7 shorts",
+       "role": "label"
+      },
+      {
+       "type": "spacer"
+      },
+      {
+       "type": "text",
+       "text": "1,997 total",
+       "role": "caption"
+      }
+     ]
+    },
+    {
+     "type": "chart",
+     "kind": "area",
+     "values": [
+      212,
+      126,
+      327,
+      244,
+      814,
+      98,
+      176
+     ],
+     "h": 64,
+     "priority": 3
+    },
+    {
+     "type": "list",
+     "priority": 4,
+     "rows": [
+      {
+       "title": "Cursor is now Grok Build (split-flap)",
+       "sub": "Yesterday · ♥ 2",
+       "value": "176",
+       "valueIcon": "eye",
+       "href": "/#p1"
+      },
+      {
+       "title": "Laravel rebuilt in Rust in 2 months",
+       "sub": "30 Nov · ♥ 16",
+       "value": "814",
+       "valueIcon": "eye",
+       "href": "/#p2"
+      },
+      {
+       "title": "Waiting for your OK? Answer from your phone",
+       "sub": "1 Dec · ♥ 4",
+       "value": "327",
+       "valueIcon": "eye",
+       "href": "/#p3"
+      }
+     ]
+    }
+   ]
+  }
+ },
+ "lock": {
+  "circular": {
+   "type": "col",
+   "align": "center",
+   "children": [
+    {
+     "type": "icon",
+     "name": "film",
+     "size": 14,
+     "color": "text"
+    },
+    {
+     "type": "text",
+     "text": "13:00",
+     "role": "headline",
+     "size": 15
+    }
+   ]
+  },
+  "rectangular": {
+   "type": "col",
+   "gap": 1,
+   "children": [
+    {
+     "type": "text",
+     "text": "Next short · 13:00",
+     "role": "headline"
+    },
+    {
+     "type": "text",
+     "text": "Code",
+     "role": "body"
+    },
+    {
+     "type": "text",
+     "time": {
+      "to": "2026-12-03T11:00:00.000Z",
+      "style": "relative"
+     },
+     "role": "caption"
+    }
+   ]
+  }
+ }
+}

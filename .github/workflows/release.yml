@@ -51,6 +51,17 @@ jobs:
             echo "::error::${GITHUB_REF_NAME} is on the $CHANNEL channel but its commit is not on origin/$BRANCH"
             exit 1
           fi
+      - uses: oven-sh/setup-bun@v2
+        if: github.ref_type == 'tag'
+      - name: What's new edition (#175)
+        # A stable release ships its in-app edition, or its release PR says "No What's new: <reason>". ci.yml checks
+        # the release PR already; this is the backstop for a tag cut by hand. It runs before anything is built.
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "repos/${GITHUB_REPOSITORY}/commits/${GITHUB_SHA}/pulls" --jq '.[0].body // ""' > /tmp/pr-body.txt 2>/dev/null || : > /tmp/pr-body.txt
+          bun scripts/whatsnew-gate.ts "$GITHUB_REF_NAME" --pr-body /tmp/pr-body.txt
 
   build-binaries:
     strategy:
@@ -866,6 +877,11 @@ jobs:
           foreach ($helper in @($broker, $sessiond)) {
             if ($helper.Length -le 0) { throw "empty host helper: $($helper.FullName)" }
           }
+      - name: Build the update helper (#172)
+        # supermux-update.exe: the signed, elevated half of the in-app update, so Windows' permission prompt names
+        # "supermux updater" and our publisher. The .NET Framework's own csc; the script checks it refuses a swapped MSI.
+        shell: pwsh
+        run: ./desktop/windows-update-helper/build.ps1 -Out desktop/resources/windows-x64/supermux-update.exe -Version "${{ steps.ver.outputs.version }}"
       - name: Find signtool
         shell: pwsh
         run: |
@@ -897,7 +913,7 @@ jobs:
           SIMPLYSIGN_OTP_URI: ${{ secrets.SIMPLYSIGN_OTP_URI }}
         run: |
           $image = "desktop/build/compose/binaries/main/app"
-          $files = foreach ($name in @("supermux-broker.exe", "mux-sessiond.exe", "supermux.exe")) {
+          $files = foreach ($name in @("supermux-broker.exe", "mux-sessiond.exe", "supermux-update.exe", "supermux.exe")) {
             $found = @(Get-ChildItem $image -Recurse -File -Filter $name)
             if ($found.Count -ne 1) { throw "expected one $name in the app image, found $($found.Count)" }
             $found[0].FullName
@@ -926,7 +942,7 @@ jobs:
         run: |
           $image = "desktop/build/compose/binaries/main/app"
           $files = @(Get-ChildItem desktop/build/compose/binaries/main/msi -File -Filter *.msi) +
-            @(foreach ($name in @("supermux-broker.exe", "mux-sessiond.exe", "supermux.exe")) { Get-ChildItem $image -Recurse -File -Filter $name })
+            @(foreach ($name in @("supermux-broker.exe", "mux-sessiond.exe", "supermux-update.exe", "supermux.exe")) { Get-ChildItem $image -Recurse -File -Filter $name })
           foreach ($f in $files) {
             & $env:SIGNTOOL verify /pa /tw $f.FullName
             if ($LASTEXITCODE -ne 0) { throw "signtool verify /pa failed for $($f.Name)" }
@@ -940,7 +956,7 @@ jobs:
         shell: pwsh
         run: |
           $imageRoot = "desktop/build/compose/binaries/main/app"
-          foreach ($name in @("supermux-broker.exe", "mux-sessiond.exe")) {
+          foreach ($name in @("supermux-broker.exe", "mux-sessiond.exe", "supermux-update.exe")) {
             $matches = @(Get-ChildItem $imageRoot -Recurse -File -Filter $name)
             if ($matches.Count -ne 1) {
               throw "expected one $name in application image, found $($matches.Count)"

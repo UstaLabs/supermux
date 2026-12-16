@@ -446,6 +446,11 @@ class HostStore(
     @Volatile private var livePinned: List<String> = emptyList()
     /** The optional frames the broker said it takes (its last snapshot's `accepts`): nothing until it says. */
     @Volatile private var brokerAccepts: Set<String> = emptySet()
+    private val _brokerSnapshots = MutableStateFlow(0)
+    /** #191: how many snapshots arrived (one per (re)connect): per-socket state is said again after each. */
+    val brokerSnapshots: StateFlow<Int> = _brokerSnapshots.asStateFlow()
+    /** Whether the broker takes the optional client frame [type] (its last snapshot's `accepts`). */
+    fun brokerTakes(type: String): Boolean = type in brokerAccepts
     /** A broker answered "unknown frame type" on this store already: said once in the log, never to the user. */
     @Volatile private var unknownFrameLogged = false
     private var viewingHeartbeat: Job? = null
@@ -555,6 +560,20 @@ class HostStore(
         onBufferOverflow = BufferOverflow.DROP_OLDEST,
     )
     val agentReplies: SharedFlow<AgentReplyEvent> = _agentReplies.asSharedFlow()
+
+    /** #190: notifications seen on another device (`notifications_cleared`): the app takes them off this one at once. */
+    private val _notificationsCleared = MutableSharedFlow<List<String>>(
+        extraBufferCapacity = 32,
+        onBufferOverflow = BufferOverflow.DROP_OLDEST,
+    )
+    val notificationsCleared: SharedFlow<List<String>> = _notificationsCleared.asSharedFlow()
+
+    /** #189: this host's applets' notices (supermux.notify), for an app without push (the desktop) to show itself. */
+    private val _appletNotices = MutableSharedFlow<ServerFrame.AppletNotice>(
+        extraBufferCapacity = 16,
+        onBufferOverflow = BufferOverflow.DROP_OLDEST,
+    )
+    val appletNotices: SharedFlow<ServerFrame.AppletNotice> = _appletNotices.asSharedFlow()
 
     // ── LSP (M4g-3/M4g-4) ───────────────────────────────────────────────────────────
     // lsp_status keyed "session|path" (mirrors AppViewModel:163-166); lsp_ready/lsp_error/lsp_exit
@@ -907,6 +926,7 @@ class HostStore(
                 lastSentViewing = null
                 sendViewingIfChanged()
                 brokerAccepts = frame.accepts.toSet()
+                _brokerSnapshots.value += 1
                 // The broker keeps live pins per socket: a new socket is told again (if it takes them at all).
                 if (livePinned.isNotEmpty()) sendLivePins()
                 refreshAgentModels()
@@ -953,6 +973,10 @@ class HostStore(
             ServerFrame.AgentsChanged -> _agentsChanged.tryEmit(Unit)
             is ServerFrame.ProxyCreated, is ServerFrame.ProxyUpdated, is ServerFrame.ProxyRemoved -> refreshPreviewRoutes()
             ServerFrame.AppletsChanged -> refreshApplets()
+            is ServerFrame.NotificationsCleared -> _notificationsCleared.tryEmit(frame.keys)
+            is ServerFrame.AppletNotice -> _appletNotices.tryEmit(frame)
+            // #183: the Agent side's Channels repository collects these from client.frames itself.
+            is ServerFrame.ChannelsMessage, is ServerFrame.ChannelsDraft -> Unit
             is ServerFrame.AccountLoginState -> _accountLogins.tryEmit(frame.toDto())
             is ServerFrame.AccountsSettings -> {
                 _accountsAutoSwitch.value = frame.autoSwitch
@@ -998,6 +1022,14 @@ class HostStore(
     /** `PUT /settings/telemetry`; updates [telemetry]. Null on failure. */
     suspend fun setTelemetry(enabled: Boolean): TelemetryState? =
         runApi("setTelemetry") { api.setTelemetry(enabled) }?.also { _telemetry.value = it }
+
+    /** `GET /settings/search-engine` (#196): the Browser bar's search engine. Null on failure or an older broker. */
+    suspend fun getSearchEngine(): dev.supermux.net.SearchEngineSetting? =
+        runApi("getSearchEngine") { api.searchEngineSetting() }
+
+    /** `PUT /settings/search-engine` (#196). Null on failure; [dev.supermux.net.SearchEngineSetting.refused] on a 400. */
+    suspend fun setSearchEngine(engine: String): dev.supermux.net.SearchEngineSetting? =
+        runApi("setSearchEngine") { api.setSearchEngineSetting(engine) }
 
     /** `GET /settings/telemetry/recent`. Null on failure. */
     suspend fun getTelemetryRecent(): TelemetryRecent? =

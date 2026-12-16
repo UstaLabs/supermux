@@ -1,0 +1,531 @@
+{
+ "v": 3,
+ "title": "Calendar",
+ "href": "/",
+ "theme": {
+  "accent": "#e0702a",
+  "surface": "plain"
+ },
+ "layouts": {
+  "slim": {
+   "type": "col",
+   "children": [
+    {
+     "type": "row",
+     "children": [
+      {
+       "type": "icon",
+       "tint": "accent",
+       "name": "calendar",
+       "color": "accent"
+      },
+      {
+       "type": "text",
+       "tint": "accent",
+       "role": "headline",
+       "color": "accent",
+       "text": "Today"
+      }
+     ],
+     "gap": 6
+    },
+    {
+     "type": "spacer"
+    },
+    {
+     "type": "text",
+     "when": {
+      "until": "2026-12-03T07:30:00.000Z"
+     },
+     "role": "label",
+     "text": "Now"
+    },
+    {
+     "type": "text",
+     "when": {
+      "until": "2026-12-03T07:30:00.000Z"
+     },
+     "role": "title",
+     "text": "Standup"
+    },
+    {
+     "type": "text",
+     "when": {
+      "from": "2026-12-03T07:30:00.000Z",
+      "until": "2026-12-03T08:00:00.000Z"
+     },
+     "role": "label",
+     "text": "Next"
+    },
+    {
+     "type": "text",
+     "when": {
+      "from": "2026-12-03T07:30:00.000Z",
+      "until": "2026-12-03T08:00:00.000Z"
+     },
+     "role": "title",
+     "text": "Design review"
+    },
+    {
+     "type": "text",
+     "when": {
+      "from": "2026-12-03T08:00:00.000Z"
+     },
+     "role": "title",
+     "text": "Nothing else today"
+    },
+    {
+     "type": "text",
+     "when": {
+      "until": "2026-12-03T07:30:00.000Z"
+     },
+     "role": "sub",
+     "time": {
+      "to": "2026-12-03T07:30:00.000Z",
+      "style": "relative"
+     }
+    }
+   ],
+   "gap": 6
+  },
+  "small": {
+   "type": "col",
+   "children": [
+    {
+     "type": "row",
+     "children": [
+      {
+       "type": "icon",
+       "tint": "accent",
+       "name": "calendar",
+       "color": "accent"
+      },
+      {
+       "type": "text",
+       "tint": "accent",
+       "role": "headline",
+       "color": "accent",
+       "text": "Today"
+      }
+     ],
+     "gap": 6
+    },
+    {
+     "type": "spacer"
+    },
+    {
+     "type": "text",
+     "when": {
+      "until": "2026-12-03T07:30:00.000Z"
+     },
+     "role": "label",
+     "text": "Now"
+    },
+    {
+     "type": "text",
+     "when": {
+      "until": "2026-12-03T07:30:00.000Z"
+     },
+     "role": "title",
+     "text": "Standup"
+    },
+    {
+     "type": "text",
+     "when": {
+      "from": "2026-12-03T07:30:00.000Z",
+      "until": "2026-12-03T08:00:00.000Z"
+     },
+     "role": "label",
+     "text": "Next"
+    },
+    {
+     "type": "text",
+     "when": {
+      "from": "2026-12-03T07:30:00.000Z",
+      "until": "2026-12-03T08:00:00.000Z"
+     },
+     "role": "title",
+     "text": "Design review"
+    },
+    {
+     "type": "text",
+     "when": {
+      "from": "2026-12-03T08:00:00.000Z"
+     },
+     "role": "title",
+     "text": "Nothing else today"
+    },
+    {
+     "type": "text",
+     "when": {
+      "until": "2026-12-03T07:30:00.000Z"
+     },
+     "role": "sub",
+     "time": {
+      "to": "2026-12-03T07:30:00.000Z",
+      "style": "relative"
+     }
+    }
+   ],
+   "gap": 6
+  },
+  "medium": {
+   "type": "col",
+   "children": [
+    {
+     "type": "row",
+     "children": [
+      {
+       "type": "icon",
+       "tint": "accent",
+       "name": "calendar",
+       "color": "accent"
+      },
+      {
+       "type": "text",
+       "tint": "accent",
+       "role": "headline",
+       "color": "accent",
+       "text": "Today"
+      }
+     ],
+     "gap": 6
+    },
+    {
+     "type": "spacer"
+    },
+    {
+     "type": "text",
+     "when": {
+      "until": "2026-12-03T07:30:00.000Z"
+     },
+     "role": "label",
+     "text": "Now"
+    },
+    {
+     "type": "text",
+     "when": {
+      "until": "2026-12-03T07:30:00.000Z"
+     },
+     "role": "title",
+     "text": "Standup"
+    },
+    {
+     "type": "text",
+     "when": {
+      "from": "2026-12-03T07:30:00.000Z",
+      "until": "2026-12-03T08:00:00.000Z"
+     },
+     "role": "label",
+     "text": "Next"
+    },
+    {
+     "type": "text",
+     "when": {
+      "from": "2026-12-03T07:30:00.000Z",
+      "until": "2026-12-03T08:00:00.000Z"
+     },
+     "role": "title",
+     "text": "Design review"
+    },
+    {
+     "type": "text",
+     "when": {
+      "from": "2026-12-03T08:00:00.000Z"
+     },
+     "role": "title",
+     "text": "Nothing else today"
+    },
+    {
+     "type": "text",
+     "when": {
+      "until": "2026-12-03T07:30:00.000Z"
+     },
+     "role": "sub",
+     "time": {
+      "to": "2026-12-03T07:30:00.000Z",
+      "style": "relative"
+     }
+    }
+   ],
+   "gap": 6
+  },
+  "tall": {
+   "type": "col",
+   "children": [
+    {
+     "type": "row",
+     "children": [
+      {
+       "type": "icon",
+       "tint": "accent",
+       "name": "calendar",
+       "color": "accent"
+      },
+      {
+       "type": "text",
+       "tint": "accent",
+       "role": "headline",
+       "color": "accent",
+       "text": "Today"
+      }
+     ],
+     "gap": 6
+    },
+    {
+     "type": "spacer"
+    },
+    {
+     "type": "text",
+     "when": {
+      "until": "2026-12-03T07:30:00.000Z"
+     },
+     "role": "label",
+     "text": "Now"
+    },
+    {
+     "type": "text",
+     "when": {
+      "until": "2026-12-03T07:30:00.000Z"
+     },
+     "role": "title",
+     "text": "Standup"
+    },
+    {
+     "type": "text",
+     "when": {
+      "from": "2026-12-03T07:30:00.000Z",
+      "until": "2026-12-03T08:00:00.000Z"
+     },
+     "role": "label",
+     "text": "Next"
+    },
+    {
+     "type": "text",
+     "when": {
+      "from": "2026-12-03T07:30:00.000Z",
+      "until": "2026-12-03T08:00:00.000Z"
+     },
+     "role": "title",
+     "text": "Design review"
+    },
+    {
+     "type": "text",
+     "when": {
+      "from": "2026-12-03T08:00:00.000Z"
+     },
+     "role": "title",
+     "text": "Nothing else today"
+    },
+    {
+     "type": "text",
+     "when": {
+      "until": "2026-12-03T07:30:00.000Z"
+     },
+     "role": "sub",
+     "time": {
+      "to": "2026-12-03T07:30:00.000Z",
+      "style": "relative"
+     }
+    }
+   ],
+   "gap": 6
+  },
+  "large": {
+   "type": "col",
+   "children": [
+    {
+     "type": "row",
+     "children": [
+      {
+       "type": "icon",
+       "tint": "accent",
+       "name": "calendar",
+       "color": "accent"
+      },
+      {
+       "type": "text",
+       "tint": "accent",
+       "role": "headline",
+       "color": "accent",
+       "text": "Today"
+      }
+     ],
+     "gap": 6
+    },
+    {
+     "type": "spacer"
+    },
+    {
+     "type": "text",
+     "when": {
+      "until": "2026-12-03T07:30:00.000Z"
+     },
+     "role": "label",
+     "text": "Now"
+    },
+    {
+     "type": "text",
+     "when": {
+      "until": "2026-12-03T07:30:00.000Z"
+     },
+     "role": "title",
+     "text": "Standup"
+    },
+    {
+     "type": "text",
+     "when": {
+      "from": "2026-12-03T07:30:00.000Z",
+      "until": "2026-12-03T08:00:00.000Z"
+     },
+     "role": "label",
+     "text": "Next"
+    },
+    {
+     "type": "text",
+     "when": {
+      "from": "2026-12-03T07:30:00.000Z",
+      "until": "2026-12-03T08:00:00.000Z"
+     },
+     "role": "title",
+     "text": "Design review"
+    },
+    {
+     "type": "text",
+     "when": {
+      "from": "2026-12-03T08:00:00.000Z"
+     },
+     "role": "title",
+     "text": "Nothing else today"
+    },
+    {
+     "type": "text",
+     "when": {
+      "until": "2026-12-03T07:30:00.000Z"
+     },
+     "role": "sub",
+     "time": {
+      "to": "2026-12-03T07:30:00.000Z",
+      "style": "relative"
+     }
+    }
+   ],
+   "gap": 6
+  },
+  "xlarge": {
+   "type": "col",
+   "children": [
+    {
+     "type": "row",
+     "children": [
+      {
+       "type": "icon",
+       "tint": "accent",
+       "name": "calendar",
+       "color": "accent"
+      },
+      {
+       "type": "text",
+       "tint": "accent",
+       "role": "headline",
+       "color": "accent",
+       "text": "Today"
+      }
+     ],
+     "gap": 6
+    },
+    {
+     "type": "spacer"
+    },
+    {
+     "type": "text",
+     "when": {
+      "until": "2026-12-03T07:30:00.000Z"
+     },
+     "role": "label",
+     "text": "Now"
+    },
+    {
+     "type": "text",
+     "when": {
+      "until": "2026-12-03T07:30:00.000Z"
+     },
+     "role": "title",
+     "text": "Standup"
+    },
+    {
+     "type": "text",
+     "when": {
+      "from": "2026-12-03T07:30:00.000Z",
+      "until": "2026-12-03T08:00:00.000Z"
+     },
+     "role": "label",
+     "text": "Next"
+    },
+    {
+     "type": "text",
+     "when": {
+      "from": "2026-12-03T07:30:00.000Z",
+      "until": "2026-12-03T08:00:00.000Z"
+     },
+     "role": "title",
+     "text": "Design review"
+    },
+    {
+     "type": "text",
+     "when": {
+      "from": "2026-12-03T08:00:00.000Z"
+     },
+     "role": "title",
+     "text": "Nothing else today"
+    },
+    {
+     "type": "text",
+     "when": {
+      "until": "2026-12-03T07:30:00.000Z"
+     },
+     "role": "sub",
+     "time": {
+      "to": "2026-12-03T07:30:00.000Z",
+      "style": "relative"
+     }
+    }
+   ],
+   "gap": 6
+  }
+ },
+ "lock": {
+  "circular": {
+   "type": "text",
+   "text": "Ca",
+   "role": "headline",
+   "align": "center"
+  },
+  "rectangular": {
+   "type": "col",
+   "gap": 1,
+   "children": [
+    {
+     "type": "text",
+     "text": "Calendar",
+     "role": "headline"
+    },
+    {
+     "type": "text",
+     "text": "Today",
+     "role": "caption"
+    },
+    {
+     "type": "text",
+     "text": "Now",
+     "role": "caption"
+    }
+   ]
+  },
+  "inline": "Calendar"
+ },
+ "changes": [
+  "2026-12-03T07:30:00.000Z",
+  "2026-12-03T08:00:00.000Z"
+ ]
+}

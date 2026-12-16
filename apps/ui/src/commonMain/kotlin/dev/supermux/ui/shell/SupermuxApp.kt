@@ -323,6 +323,11 @@ fun SupermuxApp(
     shortcuts: ShortcutDispatcher = remember { ShortcutDispatcher() },
 ) {
     val compact = LocalWindowWidthClass.current == WindowWidthClass.Compact
+    // #191: a tab a session uses stays live while no pane shows it; a phone says when it goes to the background.
+    val keepsTabsLive = LocalPlatform.current.keepsBrowserTabsLive
+    val agentUi = dev.supermux.ui.browser.BrowserAgentHooks.ui
+    if (agentUi != null && !keepsTabsLive) LaunchedEffect(agentUi, appForeground) { agentUi.foreground(appForeground) }
+    agentUi?.TabsHost(fleet, phone = !keepsTabsLive)
     // The anchored popover needs a pointer (UsagePopover draws nothing without one), so a wide
     // touch-only host — an unfolded foldable, a tablet — gets the full-pane Usage route instead.
     val usageIsPopover = !compact && dev.supermux.ui.adaptive.LocalPointerAvailable.current
@@ -925,7 +930,26 @@ fun SupermuxApp(
             version = allNotify,
         )
     }
+    // #183 Channels, the Agent side: rooms live on the machine that runs the Agent, so each chat finds its own.
+    val channelsSource = remember(fleet) {
+        dev.supermux.ui.channels.LiveChannelsAgentSource<dev.supermux.state.HostStore>(hostOf = { sid -> fleet.appFor(sid) }, apiOf = { it.api }, framesOf = { it.client.frames })
+    }
+    val channelsUi = remember(chatSearch) {
+        dev.supermux.ui.channels.ChannelsUi(
+            // Settings ▸ Channels (#182), where accounts and rooms are connected.
+            openSettings = {
+                ui.openSettings(dev.supermux.ui.nav.SettingsSection.entries.firstOrNull { it.name == "Channels" })
+            },
+            // A request with no Agent yet: Settings ▸ Channels with its Agent picker up.
+            openRequest = { id ->
+                ui.openSettings(dev.supermux.ui.nav.SettingsSection.entries.firstOrNull { it.name == "Channels" }, sub = "request:$id")
+            },
+            revealInChat = { sid, entry -> chatSearch.reveal(sid, entry) },
+        )
+    }
     CompositionLocalProvider(
+        dev.supermux.ui.channels.LocalChannelsAgentSource provides channelsSource,
+        dev.supermux.ui.channels.LocalChannelsUi provides channelsUi,
         dev.supermux.ui.notify.LocalNotifyControls provides notifyControls,
         dev.supermux.ui.platform.LocalFolderOpener provides folderOpener,
         dev.supermux.ui.chat.LocalChatSearch provides chatSearch,
@@ -1328,6 +1352,7 @@ fun SupermuxApp(
                                                 WhatsNewAction.ResumeSetting -> ui.openSettings(SettingsSection.Providers, anchor = "limit-resume")
                                                 WhatsNewAction.Browser -> ui.requestBrowserTab()
                                                 WhatsNewAction.CardPrompt -> ui.askAgentForCard(cardPrompt)
+                                                WhatsNewAction.ChannelSettings -> ui.openSettings(SettingsSection.Channels)
                                             }
                                         },
                                         onBack = { ui.goBack() },

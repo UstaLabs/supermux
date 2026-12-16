@@ -134,7 +134,13 @@ struct AppletProvider: AppIntentTimelineProvider {
         let now = Date.now
         let first = entry(configuration, now)
         // A document's timeline changes the widget at its own times with no reload (#165).
-        let later = (first.applet?.doc?.changes(after: now) ?? []).prefix(10).map { entry(configuration, $0) }
+        let later: [AppletEntry]
+        if let doc3 = first.applet?.doc3 {
+            // v3 (section 9): one entry per `changes` moment in the next 24 hours, each drawn with its own date.
+            later = doc3.entryDates(now: now).dropFirst().map { entry(configuration, $0) }
+        } else {
+            later = (first.applet?.doc?.changes(after: now) ?? []).prefix(10).map { entry(configuration, $0) }
+        }
         return Timeline(entries: [first] + later, policy: .after(now.addingTimeInterval(1800)))
     }
 
@@ -154,8 +160,10 @@ struct AppletWidget: Widget {
     var body: some WidgetConfiguration {
         AppIntentConfiguration(kind: "applet", intent: SelectAppletIntent.self, provider: AppletProvider()) { entry in
             AppletWidgetView(entry: entry)
-                .containerBackground(.fill.tertiary, for: .widget)
+                .containerBackground(for: .widget) { AppletWidgetBackground(entry: entry) }
         }
+        // v3 lays out its own content box (15/16, or 0 for a `bleed` layout); v2 pads itself with the system's margins.
+        .contentMarginsDisabled()
         .configurationDisplayName("Applet")
         .description("See an applet at a glance and act on it, like marking an issue tested.")
         .supportedFamilies([.systemSmall, .systemMedium, .systemLarge, .systemExtraLarge, .accessoryCircular, .accessoryRectangular, .accessoryInline])
@@ -166,8 +174,49 @@ struct AppletWidgetView: View {
     let entry: AppletEntry
     @Environment(\.widgetFamily) private var family
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.widgetContentMargins) private var margins
 
     var body: some View {
+        if let a = entry.applet, let host = entry.host, let doc3 = a.doc3 {
+            // Widgets v3: the layout tree, drawn natively for this family.
+            v3(host, a, doc3).widgetURL(AppletSnapshot.url(host: host, name: a.name, at: doc3.href))
+                // `when.from` / `when.until` are checked at this entry's date, not the wall clock (section 9).
+                .environment(\.w3Now, entry.date)
+        } else {
+            v2.padding(margins)
+        }
+    }
+
+    @ViewBuilder private func v3(_ host: String, _ a: WidgetApplet, _ doc: W3Doc) -> some View {
+        let target = W3Target(host: host, applet: a.name, confirm: a.confirm ?? [], docHref: doc.href, links: family != .systemSmall)
+        switch family {
+        case .accessoryCircular, .accessoryRectangular, .accessoryInline:
+            // The Lock Screen keeps the system's own margins (contentMarginsDisabled is for the Home Screen sizes,
+            // where v3 lays out its own content box): with none, a heading in the corner can lose its first letter.
+            W3AccessoryView(doc: doc, family: family, target: target).padding(margins)
+        default:
+            if let root = doc.layout(v3Class) {
+                VStack(spacing: 0) {
+                    W3WidgetLook(doc: doc, root: root, target: target)
+                    if let err = a.widgetError {
+                        Text(err).font(.system(size: 11)).foregroundStyle(.red).lineLimit(1).padding(.horizontal, 15).padding(.bottom, 6)
+                    }
+                }
+            }
+        }
+    }
+
+    /// Section 2: the family's size class.
+    private var v3Class: String {
+        switch family {
+        case .systemMedium: return "medium"
+        case .systemLarge: return "large"
+        case .systemExtraLarge: return "xlarge"
+        default: return "small"
+        }
+    }
+
+    @ViewBuilder private var v2: some View {
         if let a = entry.applet, let host = entry.host {
             switch family {
             case .accessoryCircular, .accessoryRectangular, .accessoryInline:
@@ -243,6 +292,33 @@ struct AppletWidgetView: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+/// A v3 widget in the look the system draws it in: full colour (light / dark), or accented / clear / vibrant.
+struct W3WidgetLook: View {
+    let doc: W3Doc
+    let root: W3Node
+    let target: W3Target
+    @Environment(\.widgetRenderingMode) private var mode
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        let look: W3Look = mode == .fullColor ? (scheme == .dark ? .dark : .light) : .tinted
+        W3LayoutView(root: root, theme: W3Theme.make(doc, look: look), target: target)
+    }
+}
+
+/// The container background: the v3 theme's surface, else the system's fill as before.
+struct AppletWidgetBackground: View {
+    let entry: AppletEntry
+
+    var body: some View {
+        if let doc = entry.applet?.doc3 {
+            W3BackgroundView(doc: doc)
+        } else {
+            Rectangle().fill(.fill.tertiary)
+        }
     }
 }
 

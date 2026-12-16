@@ -26,6 +26,14 @@ class WhatsNewPageTest {
         assertTrue(doc.startsWith("<!doctype html>"))
     }
 
+    @Test fun the_page_is_told_the_apps_language() {
+        val page = "<html lang=\"en\"><head></head><body></body></html>"
+        assertTrue("data-lang=\"tr\"" in whatsNewDocument(page, theme, ReleasePlatform.Mac, emptySet(), language = "tr"))
+        assertTrue("data-lang=\"en\"" in whatsNewDocument(page, theme, ReleasePlatform.Mac, emptySet()), "English by default")
+        val hostile = whatsNewDocument(page, theme, null, emptySet(), language = "x\"><script>")
+        assertTrue("data-lang=\"xscript\"" in hostile && "<script>" !in hostile, "a tag can't break out")
+    }
+
     @Test fun an_unknown_platform_says_none() {
         val doc = whatsNewDocument("<html><head></head><body></body></html>", theme, null, emptySet())
         assertTrue("data-platform=\"\"" in doc, doc)
@@ -36,6 +44,7 @@ class WhatsNewPageTest {
         assertEquals(WhatsNewAction.ResumeSetting, whatsNewAction(buildJsonObject { put("action", JsonPrimitive("resume-setting")) }))
         assertEquals(WhatsNewAction.Browser, whatsNewAction(buildJsonObject { put("action", JsonPrimitive("browser")) }))
         assertEquals(WhatsNewAction.CardPrompt, whatsNewAction(buildJsonObject { put("action", JsonPrimitive("card")) }))
+        assertEquals(WhatsNewAction.ChannelSettings, whatsNewAction(buildJsonObject { put("action", JsonPrimitive("channels")) }))
         assertNull(whatsNewAction(buildJsonObject { put("action", JsonPrimitive("format-disk")) }))
         assertNull(whatsNewAction(JsonPrimitive("done")))
     }
@@ -46,9 +55,21 @@ class WhatsNewPageTest {
     }
 
     @Test fun the_shipped_edition_carries_the_website_kit() = runTest {
-        val page = loadEdition("0.18.0")
-        assertTrue("window.SupermuxSceneKit" in page, "the runner the kit scenes use")
-        assertTrue("<!--whatsnew-kit-->" !in page)
+        for (version in listOf("0.18.0", "0.18.6")) {
+            val page = loadEdition(version)
+            assertTrue("window.SupermuxSceneKit" in page, "the runner the kit scenes use")
+            assertTrue("<!--whatsnew-kit-->" !in page)
+        }
+        // 0.18.6's scenes (#175), and the applet icons inlined: an edition loads from a data: URL and can fetch nothing
+        val page = loadEdition("0.18.6")
+        for (scene in listOf("wn-channels", "wn-channels-phone", "wn-agentbrowser", "wn-agentbrowser-phone", "wn-widgets3-android", "wn-widgets3-iphone", "wn-notify2", "wn-notify2-phone", "wn-expand", "wn-expand-phone")) assertTrue("'$scene'" in page, scene)
+        assertTrue("SUPERMUX_APPLET_ICONS" in page)
+    }
+
+    @Test fun every_action_an_edition_asks_for_exists() = runTest {
+        val asked = Regex("tryIt: \\['([a-z-]+)'").findAll(loadEdition("0.18.6")).map { it.groupValues[1] }.toSet()
+        assertTrue(asked.isNotEmpty())
+        for (id in asked) assertTrue(WhatsNewAction.entries.any { it.id == id }, "the page asks for '$id'")
     }
 
     @Test fun every_shipped_edition_is_bundled_and_names_its_own_version() = runTest {

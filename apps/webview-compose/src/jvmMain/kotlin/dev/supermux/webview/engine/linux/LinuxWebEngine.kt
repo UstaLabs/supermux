@@ -323,6 +323,51 @@ internal class LinuxWebEngine(
 
     override suspend fun evaluate(script: String): String? = if (released) null else evaluateIn(null, script)
 
+    /** #191: a session's script runs in a WebKit script world of its own (the page can't see it). */
+    override suspend fun evaluateIsolated(script: String): String? = if (released) null else evaluateIn(AGENT_WORLD, script)
+
+    /** #191: real input, fed to WPE as the surface feeds a person's. */
+    override suspend fun inputPointer(fx: Float, fy: Float, button: Int, clicks: Int): Boolean {
+        if (released || crashed) return false
+        val (width, height, _) = size ?: return false
+        val x = fx * width.toDouble()
+        val y = fy * height.toDouble()
+        view.pointer(WpeNative.POINTER_MOVE, x, y, 0, 0)
+        val b = if (button == 2) KeyMapping.BUTTON_SECONDARY else KeyMapping.BUTTON_PRIMARY
+        val held = if (button == 2) KeyMapping.BUTTON3 else KeyMapping.BUTTON1
+        repeat(clicks) {
+            view.pointer(WpeNative.POINTER_DOWN, x, y, b, held)
+            view.pointer(WpeNative.POINTER_UP, x, y, b, 0)
+        }
+        return true
+    }
+
+    override suspend fun inputText(text: String): Boolean {
+        if (released || crashed) return false
+        var i = 0
+        while (i < text.length) {
+            val cp = text.codePointAt(i)
+            i += Character.charCount(cp)
+            val key = if (cp == '\n'.code) KeyMapping.keyFor(java.awt.event.KeyEvent.VK_ENTER, null) else KeyMapping.keyFor(0, cp)
+            key ?: continue
+            view.key(true, key.keyval, key.keycode, 0)
+            view.key(false, key.keyval, key.keycode, 0)
+        }
+        return true
+    }
+
+    override suspend fun inputKey(key: String, modifiers: Int): Boolean {
+        if (released || crashed) return false
+        val shift = modifiers and 1 != 0
+        val k = (AGENT_KEYS[key]?.let { KeyMapping.keyFor(it, null, shift) })
+            ?: (if (key.length == 1 || key == "Space") KeyMapping.keyFor(0, if (key == "Space") ' '.code else key[0].code, shift) else null)
+            ?: return false
+        val mods = KeyMapping.modifiers(shift, modifiers and 2 != 0, modifiers and 4 != 0, modifiers and 8 != 0)
+        view.key(true, k.keyval, k.keycode, mods)
+        view.key(false, k.keyval, k.keycode, mods)
+        return true
+    }
+
     /**
      * Delivers [json] to the main frame's shim, if its document's origin is [targetOrigin] when it arrives: the delivery
      * body runs in the engine's script world, where `self.origin` is the document's and the page can't redefine it (B3).
@@ -1409,6 +1454,16 @@ internal class LinuxWebEngine(
         private const val START_PROGRESS = 0.1f
         private const val COMMIT_PROGRESS = 0.5f
         private const val WARM_UP_MILLIS = 10_000L
+        /** #191: the script world a session's commands run in. */
+        const val AGENT_WORLD = "supermux-agent"
+        /** #191: DOM key names → AWT keys, for [KeyMapping.keyFor]. */
+        private val AGENT_KEYS = mapOf(
+            "Enter" to java.awt.event.KeyEvent.VK_ENTER, "Escape" to java.awt.event.KeyEvent.VK_ESCAPE, "Tab" to java.awt.event.KeyEvent.VK_TAB,
+            "Backspace" to java.awt.event.KeyEvent.VK_BACK_SPACE, "Delete" to java.awt.event.KeyEvent.VK_DELETE, "Home" to java.awt.event.KeyEvent.VK_HOME,
+            "End" to java.awt.event.KeyEvent.VK_END, "PageUp" to java.awt.event.KeyEvent.VK_PAGE_UP, "PageDown" to java.awt.event.KeyEvent.VK_PAGE_DOWN,
+            "ArrowLeft" to java.awt.event.KeyEvent.VK_LEFT, "ArrowUp" to java.awt.event.KeyEvent.VK_UP, "ArrowRight" to java.awt.event.KeyEvent.VK_RIGHT,
+            "ArrowDown" to java.awt.event.KeyEvent.VK_DOWN,
+        )
         private const val EVAL_MILLIS = 10_000L
         private const val FLOOR_MILLIS = 10_000L
         private const val WIPE_MILLIS = 10_000L

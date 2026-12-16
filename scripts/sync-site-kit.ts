@@ -21,11 +21,13 @@ const FONTS: Array<[string, string, number]> = [
   ["assets/fonts/geist-mono-400.woff2", "Geist Mono", 400],
 ]
 // one scene per What's new chapter
-const SCENES = ["browser", "device", "cards", "offline", "resume", "restart", "settings"]
+// v0.18.0: browser … settings; v0.18.6 (#175): channels … expand
+const SCENES = ["browser", "device", "cards", "offline", "resume", "restart", "settings", "channels", "agentbrowser", "widgets3", "notify2", "expand"]
 const STYLES = ["app/app.css", "app/scene-kit.css", ...SCENES.map(n => `app/${n}-scene.css`)]
 // load order: the recording before app.js (it reads it as it loads), the runner before its scenes
 // the Agents block (auto-resume's waiting Agent row) needs the site's agents and their avatars before app.js
-const SCRIPTS = ["app/replay-data.js", "app/agents-data.js", "app/avatar.js", "app/app.js", "app/scene-kit.js", ...SCENES.map(n => `app/${n}-scene.js`)]
+// applet-icons.js before app.js: applet scenes read their icons from it (an edition can fetch nothing)
+const SCRIPTS = ["app/replay-data.js", "app/agents-data.js", "app/avatar.js", "app/applet-icons.js", "app/app.js", "app/scene-kit.js", ...SCENES.map(n => `app/${n}-scene.js`)]
 export const KIT_FILES = [...FONTS.map(f => f[0]), ...STYLES, ...SCRIPTS]
 
 type Read = (path: string) => Uint8Array

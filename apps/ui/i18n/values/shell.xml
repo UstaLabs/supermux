@@ -41,6 +41,8 @@
     <string name="keys_cmd_browser_pick">Comment on the page</string>
     <string name="keys_cmd_browser_inspect">Inspect the page</string>
     <string name="keys_cmd_browser_stop">Stop loading</string>
+    <string name="keys_cmd_expand_pane">Expand or collapse the pane</string>
+    <string name="keys_cmd_collapse_pane">Collapse the expanded pane</string>
     <string name="notify_photo">📷 Photo</string>
     <string name="notify_voice_message">🎙 Voice message</string>
     <string name="notify_audio">🎵 Audio</string>
@@ -151,6 +153,11 @@
     <string name="panes_move_here">Move here</string>
     <string name="panes_select_tab">Select tab</string>
     <string name="panes_close_view">Close view</string>
+    <string name="panes_expand">Expand</string>
+    <string name="panes_collapse">Collapse</string>
+    <string name="panes_behind">Behind</string>
+    <string name="panes_working">working</string>
+    <string name="panes_collapse_hint">%1$s or %2$s to collapse</string>
     <string name="shell_kind_chat">Chat</string>
     <string name="shell_kind_terminal">Terminal</string>
     <string name="shell_kind_files">Files</string>

@@ -1109,6 +1109,46 @@ JNIEXPORT void JNICALL Java_dev_supermux_webview_engine_mac_MacGlue_evaluate(
     });
 }
 
+/**
+ * #191: a session's click as real input: AppKit mouse events, made here and handed to the WKWebView, so the page sees
+ * trusted events. (fx, fy) are fractions of the view; clicks 0 is only a move. The window's first responder is put back
+ * afterwards: a session clicking in a tab must not take the keyboard from what the person is typing in.
+ */
+static BOOL WVAgentPointer(WKWebView *web, double fx, double fy, int button, int clicks) {
+    NSWindow *window = web.window;
+    if (!window || web.hidden) return NO;
+    NSRect b = web.bounds;
+    NSPoint inView = NSMakePoint(fx * b.size.width, (web.isFlipped ? fy : 1.0 - fy) * b.size.height);
+    NSPoint at = [web convertPoint:inView toView:nil];
+    NSResponder *before = window.firstResponder;
+    NSTimeInterval now = NSProcessInfo.processInfo.systemUptime;
+    NSEvent *move = [NSEvent mouseEventWithType:NSEventTypeMouseMoved location:at modifierFlags:0 timestamp:now
+                                   windowNumber:window.windowNumber context:nil eventNumber:0 clickCount:0 pressure:0];
+    [web mouseMoved:move];
+    BOOL right = button == 2;
+    for (int n = 1; n <= clicks; n++) {
+        NSEvent *down = [NSEvent mouseEventWithType:(right ? NSEventTypeRightMouseDown : NSEventTypeLeftMouseDown) location:at
+                                      modifierFlags:0 timestamp:now windowNumber:window.windowNumber context:nil eventNumber:0
+                                         clickCount:n pressure:1];
+        NSEvent *up = [NSEvent mouseEventWithType:(right ? NSEventTypeRightMouseUp : NSEventTypeLeftMouseUp) location:at
+                                    modifierFlags:0 timestamp:now windowNumber:window.windowNumber context:nil eventNumber:0
+                                       clickCount:n pressure:0];
+        if (right) { [web rightMouseDown:down]; [web rightMouseUp:up]; } else { [web mouseDown:down]; [web mouseUp:up]; }
+    }
+    if (window.firstResponder != before) [window makeFirstResponder:before];
+    return YES;
+}
+
+JNIEXPORT jboolean JNICALL Java_dev_supermux_webview_engine_mac_MacGlue_agentPointer(
+    JNIEnv *env, jclass type, jlong handle, jdouble fx, jdouble fy, jint button, jint clicks) {
+    WVPage *page = WVPageOf(handle);
+    __block BOOL ok = NO;
+    WVOnMain(YES, ^{
+        if (page.webView) ok = WVAgentPointer(page.webView, fx, fy, button, clicks);
+    });
+    return ok ? JNI_TRUE : JNI_FALSE;
+}
+
 JNIEXPORT void JNICALL Java_dev_supermux_webview_engine_mac_MacGlue_deliver(
     JNIEnv *env, jclass type, jlong handle, jstring body, jstring json, jstring target, jstring eventName) {
     WVPage *page = WVPageOf(handle);

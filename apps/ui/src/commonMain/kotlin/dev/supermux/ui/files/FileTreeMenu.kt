@@ -3,7 +3,11 @@
 // the host `/fs/ops` calls behind them. Paths here are ABSOLUTE host paths, like the tree's.
 package dev.supermux.ui.files
 
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.Alignment
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.KeyboardActions
@@ -126,6 +130,9 @@ fun newEntryParent(row: TreeRow): String =
  * `applyEntryMoved` in WorkspaceSession.kt / EditorState.kt) — otherwise their next Save would
  * write to a path that no longer exists.
  *
+ * Entries are moved by dragging them onto a folder (#195, see [FileTreeView]'s `onMove`): a taken name
+ * is asked about ([MoveConflictDialog]), and the bar under the tree (or ⌘Z / Ctrl+Z) undoes the move.
+ *
  * The open dialog / in-place edit is [TreeViewState.dialog] / [TreeViewState.inlineEdit], so the
  * pane header can open one too (New file… / New folder… at the tree's root, via
  * [TreeViewState.startAction]).
@@ -142,11 +149,16 @@ fun FileTreeWithActions(
     onEntryMoved: (oldAbsolutePath: String, newAbsolutePath: String?) -> Unit = { _, _ -> },
 ) {
     val inline = LocalHardwareKeyboard.current
+    // Moves run on the fleet's scope, like the dialogs' ops: a rotation must not cut one off half done.
+    val moveScope = rememberRetainedScope()
+    val moved by rememberUpdatedState(onEntryMoved)
+    val undo = { undoLastMove(moveScope, fileSystem, view) { o, n -> moved(o, n) } }
+    Box(modifier) {
     FileTreeView(
         fileSystem = fileSystem,
         view = view,
         onOpenFile = onOpenFile,
-        modifier = modifier,
+        modifier = Modifier.fillMaxSize(),
         activePath = activePath,
         revealActive = revealActive,
         compact = compact,
@@ -158,7 +170,12 @@ fun FileTreeWithActions(
         inlineField = { edit, fieldModifier, finish ->
             InlineEditField(edit, fileSystem, view, onOpenFile, onEntryMoved, finish, fieldModifier)
         },
+        onMove = { items, target -> startMove(moveScope, fileSystem, view, items, target) { o, n -> moved(o, n) } },
+        onUndo = undo,
     )
+    MoveNoticeBar(view.edits.moves, onUndo = { undo() }, modifier = Modifier.align(Alignment.BottomCenter))
+    }
+    MoveConflictDialog(view.edits.moves)
     view.dialog?.let { d ->
         // Keyed, so one dialog's typed name / error / busy flag never leaks into the next.
         key(d) {

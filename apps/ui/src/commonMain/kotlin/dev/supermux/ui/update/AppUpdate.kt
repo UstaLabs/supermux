@@ -158,6 +158,8 @@ suspend fun AppUpdater.keepUpdated(every: Duration = 6.hours) {
  * sessions are back, or plain "Updated to vX" if they aren't within [waitMs]. Nothing on a launch that wasn't an update.
  */
 suspend fun AppUpdater.announceUpdate(notices: NoticeChannel, reconnected: Flow<Boolean>, waitMs: Long = 60_000) {
+    // #172: an install that did not take is said at once, never a silent reopen on the old version.
+    status.value.installFailure?.let { notices.show(it) }
     val version = justUpdatedTo ?: return
     val back = withTimeoutOrNull(waitMs) { reconnected.first { it } } == true
     notices.show(localized(if (back) Str.update_updated_reconnected else Str.update_updated, version))
@@ -358,8 +360,9 @@ private fun UpdateCardBody(
             if (canInstall) {
                 Spacer(Modifier.height(Space.sm))
                 Text(
-                    if (restarts) RESTART_CAPTION else updateCardCaption(installerKindFrom(release.downloadUrl)),
-                    color = cs.onSurfaceVariant,
+                    update.installFailure
+                        ?: if (restarts) updater.restartCaption ?: RESTART_CAPTION else updateCardCaption(installerKindFrom(release.downloadUrl)),
+                    color = if (update.installFailure != null) cs.error else cs.onSurfaceVariant,
                     fontSize = 13.sp,
                     lineHeight = 18.sp,
                 )

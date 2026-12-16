@@ -136,6 +136,12 @@ interface FreedesktopNotifications : DBusInterface {
         hints: Map<String, Variant<*>>,
         expireTimeout: Int,
     ): UInt32
+
+    /** #190: withdraw a notification this app showed. */
+    fun CloseNotification(id: UInt32)
+
+    /** #189: a button (or, as "default", the notification itself) was clicked. */
+    class ActionInvoked(path: String, val id: UInt32, val actionKey: String) : DBusSignal(path, id, actionKey)
 }
 
 private fun propsVariants(props: Map<String, Any>, names: List<String>): Map<String, Variant<*>> =

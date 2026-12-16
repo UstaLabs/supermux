@@ -61,6 +61,37 @@ internal object PickScripts {
             "return s.map(function(q){var el=null;try{el=document.querySelector(q);}catch(e){}return el?box(el):null;});})()"
 
     /**
+     * #197: brings [selector]'s element into the viewport when it isn't wholly in it, so a picture of the page has it:
+     * `{"scrolled":false}` when it was already in view, `{"scrolled":true,"restore":[[selector,left,top],…]}` with each
+     * scrolled ancestor's and the window's (`""`) scroll before, for [restore]; null where it doesn't resolve. Instant,
+     * not smooth, where the engine knows the word (older WebKit throws on it: then the default).
+     */
+    fun reveal(selector: String): String =
+        "(function(){$COMMON var el=null;try{el=document.querySelector(${Json.encodeToString(kotlinx.serialization.json.JsonPrimitive.serializer(), kotlinx.serialization.json.JsonPrimitive(selector))});}catch(e){}if(!el)return null;" +
+            "var r=el.getBoundingClientRect();" +
+            "if(r.top>=0&&r.left>=0&&r.bottom<=innerHeight&&r.right<=innerWidth)return {scrolled:false};" +
+            "var saved=[],n=el.parentElement;" +
+            "while(n&&n!==document.body&&n!==document.documentElement){" +
+            "if(n.scrollHeight>n.clientHeight||n.scrollWidth>n.clientWidth)saved.push([path(n),n.scrollLeft,n.scrollTop]);n=n.parentElement;}" +
+            "saved.push(['',scrollX,scrollY]);" +
+            "var o={block:r.height>innerHeight?'start':'center',inline:'nearest'};" +
+            "try{o.behavior='instant';el.scrollIntoView(o);}catch(e){delete o.behavior;el.scrollIntoView(o);}" +
+            "return {scrolled:true,restore:saved};})()"
+
+    /** #197: puts back the scroll [reveal] saved ([saved] is its `restore` array, as JSON). */
+    fun restore(saved: String): String =
+        "(function(){var s=$saved;for(var i=0;i<s.length;i++){var at=s[i][0],x=s[i][1],y=s[i][2];" +
+            "if(at===''){try{scrollTo({left:x,top:y,behavior:'instant'});}catch(e){scrollTo(x,y);}continue;}" +
+            "var el=null;try{el=document.querySelector(at);}catch(e){}if(el){el.scrollLeft=x;el.scrollTop=y;}}return true;})()"
+
+    /** [reveal]'s answer: whether it scrolled, and what puts the scroll back (JSON), or null where nothing resolved. */
+    fun parseReveal(json: String?): Pair<Boolean, String?>? {
+        val o = runCatching { Json.parseToJsonElement(json ?: return null) as? JsonObject }.getOrNull() ?: return null
+        val scrolled = o["scrolled"]?.jsonPrimitive?.contentOrNull == "true"
+        return scrolled to (o["restore"] as? JsonArray)?.toString()
+    }
+
+    /**
      * The picker's functions (#122): what a person pointed at, named as Chrome's "Copy selector" would, but meant to be
      * acted on: never a bare tag. Unique (querySelectorAll matches exactly that element) and stable: an id, then
      * data-testid / aria-label / name / placeholder / title, then meaningful classes (not generated ones:

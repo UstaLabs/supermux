@@ -169,6 +169,15 @@ val SettingsSearchIndex: List<SettingsSearchEntry> = listOf(
         SettingsSection.Notifications, "notify-notices", "Finished work & updates", "worktree merged curator memory",
         text = SearchText(Str.search_notifications_notify_notices, Str.search_notifications_notify_notices_kw),
     ),
+    page(SettingsSection.Channels, "channels whatsapp telegram email gmail imap bot business rooms connect account"),
+    SettingsSearchEntry(
+        SettingsSection.Channels, "channels-sign", "Say it is an AI", "sign signature bot label disclose",
+        text = SearchText(Str.search_channels_sign, Str.search_channels_sign_kw),
+    ),
+    SettingsSearchEntry(
+        SettingsSection.Channels, "channels-strangers", "Strangers", "requests pairing code approve let in",
+        text = SearchText(Str.search_channels_strangers, Str.search_channels_strangers_kw),
+    ),
     page(SettingsSection.KeyboardShortcuts, "keys hotkeys keybindings keymap").copy(shownWhen = { it.hardwareKeyboard }),
     // Generated from the commands, so the list never goes stale (#96 §6); a command without keys here has no row.
     *AppCommands.all.map { cmd ->
@@ -277,6 +286,10 @@ val SettingsSearchIndex: List<SettingsSearchEntry> = listOf(
     SettingsSearchEntry(
         SettingsSection.PrivacyLabs, "telemetry", "Send anonymous usage statistics", "telemetry analytics privacy statistics",
         text = SearchText(Str.search_privacylabs_telemetry, Str.search_privacylabs_telemetry_kw),
+    ),
+    SettingsSearchEntry(
+        SettingsSection.PrivacyLabs, "search-engine", "Default search engine", "browser address bar google duckduckgo bing brave ecosia startpage kagi",
+        text = SearchText(Str.search_privacylabs_search_engine, Str.search_privacylabs_search_engine_kw),
     ),
     SettingsSearchEntry(
         SettingsSection.PrivacyLabs, "assistant-overlay", "Assistant overlay", "experimental bubble float head talk",

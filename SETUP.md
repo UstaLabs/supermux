@@ -120,6 +120,8 @@ opencode auth login
 ```
 **VERIFY:** `bun`, `tmux`, `git` are present, and at least one agent CLI is installed **and** logged in. The broker's startup preflight flags a missing `claude` / `codex` / `cursor-agent`; it does **not** check `opencode`, so if you'll use OpenCode confirm `opencode --version` yourself (a missing binary only surfaces when you spawn an OpenCode session).
 
+> **WhatsApp (Channels, linked number):** a broker run from source builds its WhatsApp engine (`supermux-wa`, a small Go program) by itself the first time it starts, and again after an update changes it. That needs `bash`, `curl` and network access; Go is fetched and checksum-verified by `scripts/build-wa-sidecar.sh` if the box has none. It takes a few minutes the first time and WhatsApp shows as "getting ready" meanwhile. To build it ahead of time: `bash scripts/build-wa-sidecar.sh`. To turn the automatic build off: `MUX_WA_SIDECAR_BUILD=0`.
+
 > **Remote (SSH path):** a headless box has no browser, so `claude login` / `codex login` / `cursor-agent login` / `opencode auth login` print a URL (device / link flow) — open it in *your* laptop browser to finish, then re-check the CLI (`claude --version`, etc.) on the box.
 
 ### B2. Choices

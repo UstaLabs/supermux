@@ -87,6 +87,8 @@ object AppFleet {
         // chats) so the next launch draws it at once, even offline, and the push service can name a
         // session for a host that is currently offline.
         scope.launch { fleet.keepSnapshots() }
+        // #191: sessions use this phone's Browser tabs while the app runs.
+        dev.supermux.ui.browser.agent.BrowserAgents.start(fleet, "android", apple = false)
         return Shared(deps, UiPrefs(deps.settings), fleet, scope)
     }
 }

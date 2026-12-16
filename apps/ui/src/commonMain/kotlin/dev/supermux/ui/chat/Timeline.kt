@@ -40,7 +40,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -115,6 +114,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.DialogProperties
@@ -131,8 +131,6 @@ import dev.supermux.proto.Attachment
 import dev.supermux.ui.FilePathRef
 import dev.supermux.ui.TestIds
 import dev.supermux.ui.adaptive.LocalPointerAvailable
-import dev.supermux.ui.adaptive.LocalWindowWidthClass
-import dev.supermux.ui.adaptive.WindowWidthClass
 import dev.supermux.ui.platform.LocalPlatform
 import dev.supermux.ui.platform.Platform
 import dev.supermux.ui.work.handOverAsTapped
@@ -189,16 +187,15 @@ val TIMELINE_MAX_WIDTH = 860.dp
  *  - anything wider → capped at [TIMELINE_MAX_WIDTH], which is what desktop always did, and which
  *    an Android tablet now gets too (prose should never run the width of a 13" screen).
  *
+ * The cap is the list's SIDE PADDING, not its width (#198): the list itself fills the chat, so a wheel or a drag in
+ * the empty margins beside the reading column scrolls it too. This is the padding on each side of a list [width] wide,
+ * [gutter] being the room between the column's text and its edge.
+ *
  * Window insets are deliberately NOT applied here: both hosts already keep the status bar and the
  * IME clear at the screen level, and re-applying them around the transcript would double-pad it.
  */
-@Composable
-fun Modifier.timelineReadingWidth(): Modifier =
-    if (LocalWindowWidthClass.current == WindowWidthClass.Compact) {
-        this.fillMaxWidth()
-    } else {
-        this.widthIn(max = TIMELINE_MAX_WIDTH)
-    }
+fun timelineSidePadding(width: Dp, compact: Boolean, gutter: Dp): Dp =
+    if (compact || width <= TIMELINE_MAX_WIDTH) gutter else (width - TIMELINE_MAX_WIDTH) / 2 + gutter
 
 // ---------------------------------------------------------------------------
 // Read-aloud seam
@@ -853,7 +850,12 @@ fun TimelineItemRow(
     endCouncil: ((councilId: String) -> Unit)? = null,
 ) {
     LocalChatCompositionProbe.current?.let { probe -> SideEffect { probe("row") } }
+    // #183: an Agent's room turn (what woke it in a room, what it sent or drafted there, a summary, a request).
+    val roomChat = dev.supermux.ui.channels.LocalChannelsChatSession.current
+    val rooms = dev.supermux.ui.channels.LocalChannelsAgent.current
     when (item) {
+        is TimelineItem.Msg if roomChat != null && rooms != null && dev.supermux.ui.channels.isRoomCard(item.entry) ->
+            dev.supermux.ui.channels.RoomCardRow(item.entry, roomChat.id, roomChat.name, Modifier.testTag(TestIds.chatMessage(item.entry.direction, item.entry.id)))
         // #144: a compaction ended: a quiet line, not a reply (its text is only for apps that predate it).
         is TimelineItem.Msg if item.entry.compaction != null -> CompactionLine(item.entry.compaction!!, agentName)
         is TimelineItem.Msg -> {
