@@ -1,13 +1,11 @@
 package dev.supermux.android.host
 
 import android.content.Context
-import android.content.SharedPreferences
 import android.util.Log
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
-import androidx.security.crypto.EncryptedSharedPreferences
-import androidx.security.crypto.MasterKey
+import dev.supermux.auth.DeviceSecrets
 import dev.supermux.host.HostMetaCodec
 import dev.supermux.host.HostPersistence
 import dev.supermux.host.PairedHost
@@ -20,8 +18,7 @@ import kotlinx.coroutines.runBlocking
  *  - **Metadata** (recordId, hostId, displayName, direct/relay URLs, platform, version,
  *    lastSeenAt) → a single JSON string in a Jetpack **DataStore** (`host_registry`), i.e.
  *    ordinary app storage, mirroring how the app already persists drafts/launcher prefs.
- *  - **Tokens** → the existing Keystore-backed **EncryptedSharedPreferences** (`supermux_secure`,
- *    the same file [dev.supermux.auth.SecureTokenStore] uses), **one entry per recordId** keyed
+ *  - **Tokens** → [DeviceSecrets] (Keystore AES-GCM, #200), **one entry per recordId** keyed
  *    `host_token:<recordId>`. Deliberately NOT one encrypted blob for the whole fleet: a single
  *    undecryptable/lost token must cost at most one host (re-pair), never wipe the list.
  *
@@ -84,23 +81,23 @@ class AndroidHostPersistence(context: Context) : HostPersistence {
 private val Context.hostRegistryDataStore by preferencesDataStore(name = "host_registry")
 
 /**
- * One-token-per-host secure store, backed by the SAME Keystore-encrypted `supermux_secure`
- * prefs file [dev.supermux.auth.SecureTokenStore] uses (the app's established secure-store
- * pattern), with keys namespaced `host_token:<recordId>`. Reuses that file's resilient
- * create-or-reset behavior: an undecryptable keyset (broken-Tink v1 build, or a backup restored
- * onto a device whose Keystore lacks the master key) resets the file instead of crashing at
- * launch — the fleet's metadata survives in DataStore and the affected hosts re-pair.
+ * One token per host in [DeviceSecrets] (#200), keyed `host_token:<recordId>`. A token that can't be decrypted reads as
+ * absent, so THAT host shows "pair again" while every other host keeps working; its ciphertext is kept in case the
+ * Keystore recovers. Nothing here ever deletes the whole store.
  */
 internal class HostTokenStore(context: Context) {
-    private val prefs: SharedPreferences = openResilient(context.applicationContext)
+    private val secrets = DeviceSecrets.get(context.applicationContext)
 
-    fun get(recordId: String): String? = prefs.getString(key(recordId), null)
-    fun put(recordId: String, token: String) { prefs.edit().putString(key(recordId), token).apply() }
-    fun remove(recordId: String) { prefs.edit().remove(key(recordId)).apply() }
+    fun get(recordId: String): String? = secrets.get(key(recordId))
+    fun put(recordId: String, token: String) {
+        if (token.isBlank()) return
+        if (secrets.get(key(recordId)) != token) secrets.put(key(recordId), token)
+    }
+    fun remove(recordId: String) = secrets.remove(key(recordId))
 
     /** recordIds that currently have a stored token (used to prune orphans on save). */
     fun recordIds(): Set<String> =
-        prefs.all.keys.asSequence()
+        secrets.names().asSequence()
             .filter { it.startsWith(PREFIX) }
             .map { it.removePrefix(PREFIX) }
             .toSet()
@@ -109,28 +106,5 @@ internal class HostTokenStore(context: Context) {
 
     private companion object {
         const val PREFIX = "host_token:"
-        const val FILE = "supermux_secure"
-
-        fun openResilient(ctx: Context): SharedPreferences = try {
-            create(ctx)
-        } catch (first: Exception) {
-            // #200: some phones' Keystore fails once right after boot or an update; a second try costs nothing, and
-            // the reset below costs every pairing on the phone.
-            Log.w("SupermuxHostStore", "encrypted host-token prefs failed to open; trying once more", first)
-            try {
-                create(ctx)
-            } catch (e: Exception) {
-                Log.w("SupermuxHostStore", "encrypted host-token prefs unreadable, resetting (re-pair required)", e)
-                ctx.deleteSharedPreferences(FILE)
-                create(ctx)
-            }
-        }
-
-        fun create(ctx: Context): SharedPreferences = EncryptedSharedPreferences.create(
-            ctx, FILE,
-            MasterKey.Builder(ctx).setKeyScheme(MasterKey.KeyScheme.AES256_GCM).build(),
-            EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
-            EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM,
-        )
     }
 }

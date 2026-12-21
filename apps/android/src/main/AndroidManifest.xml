@@ -34,9 +34,9 @@
             <action android:name="android.speech.RecognitionService" />
         </intent>
     </queries>
-    <!-- allowBackup=false: pairing lives in EncryptedSharedPreferences; a cloud restore
-         copies the prefs but NOT the Keystore master key, so the restored blob is
-         undecryptable (crashed at launch before SecureTokenStore learned to reset). -->
+    <!-- allowBackup=false: pairing lives in files/device_secrets.json sealed under an Android
+         Keystore key (#200); a cloud restore copies the file but NOT the key, so it could
+         never be opened on the new phone. -->
     <application
         android:name=".SupermuxApplication"
         android:allowBackup="false"

@@ -52,6 +52,7 @@ import dev.supermux.android.theme.AndroidTheme
 import dev.supermux.android.update.AppUpdateNotifier
 import dev.supermux.android.windows.AndroidWindows
 import dev.supermux.auth.SecureTokenStore
+import dev.supermux.host.needsPairing
 import dev.supermux.auth.SecureTokenStoreContext
 import dev.supermux.host.workspaceForSession
 import dev.supermux.net.PairUrl
@@ -215,10 +216,13 @@ class MainActivity : ComponentActivity() {
                     HostStores.migrateFromLegacyIfNeeded(applicationContext)
                     Unit
                 }
-                // Paired ⇔ the encrypted store holds BOTH a token and a broker base URL.
+                // Paired ⇔ the first-run pairing holds BOTH a token and a broker base URL, or (#200) any host in the
+                // fleet still has a token: one secret that can't be decrypted must not send a working phone back to
+                // the pairing screen.
                 var paired by rememberSaveable {
                     mutableStateOf(
-                        store.load()?.isNotBlank() == true && store.loadBaseUrl()?.isNotBlank() == true,
+                        (store.load()?.isNotBlank() == true && store.loadBaseUrl()?.isNotBlank() == true) ||
+                            HostStores.store(applicationContext).list().any { !it.needsPairing },
                     )
                 }
                 // Native push: re-register the FCM token with the relay whenever we are (or

@@ -15,7 +15,7 @@ import kotlinx.coroutines.runBlocking
  * Android [SnapshotPersistence] (spec §5): the per-host offline-session cache as one schema-versioned
  * JSON string in an ordinary Jetpack **DataStore** (`host_snapshots`) — the SAME plain-app-storage
  * style [AndroidHostPersistence] uses for host metadata, and deliberately OUTSIDE the Keystore-backed
- * `supermux_secure` token store: the cache holds no secrets, only last-known session metadata for
+ * [dev.supermux.auth.DeviceSecrets] token store: the cache holds no secrets, only last-known session metadata for
  * rendering a disconnected host's greyed group. A read/write failure degrades to an empty cache
  * (the host re-fetches its live snapshot on connect); it is never fatal.
  *

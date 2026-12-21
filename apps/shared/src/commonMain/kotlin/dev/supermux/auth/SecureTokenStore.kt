@@ -5,8 +5,8 @@ package dev.supermux.auth
 //   - iOS  : Keychain (stubbed here; real impl in Spec 2 on a Mac).
 //   - JVM  : in-memory only — used by unit tests + a future desktop target;
 //            NOT a shipping secure store.
-//   - Android: Keystore / EncryptedSharedPreferences — added in the Android plan
-//            when the android target is introduced.
+//   - Android: DeviceSecrets — AES-GCM under an Android Keystore key, recovering from
+//            Keystore failures instead of resetting (#200).
 expect class SecureTokenStore() {
     fun save(token: String)
     fun load(): String?
