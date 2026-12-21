@@ -44,6 +44,10 @@
     <string name="sessions_list_offline_seen">· çevrimdışı · son görülme: %1$s</string>
     <string name="sessions_list_cant_reach">Ulaşılamıyor: %1$s</string>
     <string name="sessions_list_cant_reach_seen">Ulaşılamıyor: %1$s · son görülme: %2$s</string>
+    <!-- #200: makine yanıt verdi ama bu cihazı artık tanımıyor (ya da cihaz anahtarını kaybetti). Uykuda değil: yeniden eşleştirin. -->
+    <string name="sessions_list_needs_pairing">%1$s bu cihazı artık tanımıyor</string>
+    <string name="sessions_list_needs_pairing_hint">Oturumlarını görmek için yeniden eşleştirin. Bilgisayardaki hiçbir şey kaybolmaz.</string>
+    <string name="sessions_list_pair_again">Yeniden eşleştir</string>
     <string name="sessions_list_search">Ara</string>
     <string name="sessions_list_select_workspaces">Çalışma alanlarını seçin</string>
     <string name="sessions_list_cancel_selection">Seçimi iptal et</string>

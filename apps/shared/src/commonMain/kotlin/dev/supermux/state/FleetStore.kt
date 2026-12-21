@@ -11,6 +11,8 @@ import dev.supermux.host.PairingPayload
 import dev.supermux.host.WorkspaceViewingSnapshot
 import dev.supermux.host.framesForSnapshot
 import dev.supermux.host.hostViewsFrom
+import dev.supermux.host.isPrivateLanUrl
+import dev.supermux.net.TokenCheck
 import dev.supermux.host.isLegacyHostDisplayName
 import dev.supermux.host.mergeSessions
 import dev.supermux.host.previousHostClearSessionId
@@ -210,6 +212,10 @@ class FleetStore(
     private val archivedWorkspacesByHost = HashMap<String, List<WorkspaceDto>>()
     private val usageByHost = HashMap<String, UsageResponse?>()
     private val onlineHosts = HashMap<String, Boolean>()
+    /** #200: hosts whose broker answered that it no longer knows this device's token. Shown as "pair again". */
+    private val rejectedHosts = HashSet<String>()
+    /** #200: when each offline host's token was last asked about, so a reconnect loop asks at most once a minute. */
+    private val tokenCheckedAt = HashMap<String, Long>()
     private var lastViewingHost: String? = null
     private var viewingSnapshot: WorkspaceViewingSnapshot? = null
 
@@ -926,10 +932,57 @@ class FleetStore(
     private fun onConnState(recordId: String, online: Boolean) {
         publishing { pub ->
             onlineHosts[recordId] = online
-            if (online) store.updateSeen(recordId, nowMs())
+            if (online) {
+                store.updateSeen(recordId, nowMs())
+                rejectedHosts.remove(recordId)
+            }
             stageHostViews(pub)
         }
-        if (online) backfillHostIdentity(recordId)
+        if (online) {
+            backfillHostIdentity(recordId)
+            learnRelay(recordId)
+        } else {
+            checkTokenOf(recordId)
+        }
+    }
+
+    /**
+     * A host that won't connect (#200): ask its broker whether it still knows this device. Only a broker's own 401
+     * marks it rejected; anything else (the computer asleep, no network) leaves it plain "can't reach".
+     */
+    private fun checkTokenOf(recordId: String) {
+        val api = synchronized(lock) {
+            val now = nowMs()
+            val last = tokenCheckedAt[recordId]
+            if (last != null && now - last < TOKEN_CHECK_INTERVAL_MS) return
+            tokenCheckedAt[recordId] = now
+            conns[recordId]?.app?.api
+        } ?: return
+        fleetScope.launch {
+            val verdict = api.checkToken()
+            if (verdict is TokenCheck.Unknown) return@launch
+            publishing { pub ->
+                if (verdict is TokenCheck.Rejected && onlineHosts[recordId] != true) rejectedHosts.add(recordId)
+                else rejectedHosts.remove(recordId)
+                stageHostViews(pub)
+            }
+        }
+    }
+
+    /**
+     * A host paired on a home-network address (#200) stops answering when the phone leaves that Wi-Fi or the router
+     * moves the computer. While it is reachable, learn its relay from GET /me and dial that from now on.
+     */
+    private fun learnRelay(recordId: String) {
+        val current = store.list().firstOrNull { it.recordId == recordId } ?: return
+        if (!current.relayUrl.isNullOrBlank() || !isPrivateLanUrl(current.directUrl)) return
+        val api = conns[recordId]?.app?.api ?: return
+        fleetScope.launch {
+            val me = (api.checkToken() as? TokenCheck.Accepted)?.me ?: return@launch
+            val relay = me.relayUrl?.takeIf { it.startsWith("https://") } ?: return@launch
+            val learned = synchronized(lock) { store.learnRelayUrl(recordId, relay) }
+            if (learned) onHostsChanged()
+        }
     }
 
     /** Once a host's socket is up, learn its durable hostId from GET /host and backfill the record
@@ -1091,7 +1144,7 @@ class FleetStore(
     }
 
     private fun stageHostViews(pub: Publication) {
-        pub.hostViews = hostViewsFrom(store.list(), onlineHosts)
+        pub.hostViews = hostViewsFrom(store.list(), onlineHosts, rejectedHosts)
     }
 
     // ── Routing ──────────────────────────────────────────────────────────────────────
@@ -1325,6 +1378,8 @@ class FleetStore(
             archivedWorkspacesByHost.remove(recordId)
             usageByHost.remove(recordId)
             onlineHosts.remove(recordId)
+            rejectedHosts.remove(recordId)
+            tokenCheckedAt.remove(recordId)
             snapshots?.remove(recordId)
             pendingFirstHost.entries.removeAll { it.value == recordId }
             if (_activeHost.value == recordId) {
@@ -2222,6 +2277,9 @@ class FleetStore(
     }.getOrDefault(false)
 
     companion object {
+        /** #200: how often a host that will not connect has its token asked about. */
+        internal const val TOKEN_CHECK_INTERVAL_MS = 60_000L
+
         /** The http(s) origins [h]'s pages come from: its relay's and its direct URL's (ws → http, wss → https). */
         fun webOriginsOf(h: PairedHost): Set<String> = listOfNotNull(h.relayUrl, h.directUrl)
             .filter { it.isNotBlank() }

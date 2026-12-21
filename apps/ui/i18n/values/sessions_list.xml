@@ -44,6 +44,10 @@
     <string name="sessions_list_offline_seen">· offline · seen %1$s</string>
     <string name="sessions_list_cant_reach">Can't reach %1$s</string>
     <string name="sessions_list_cant_reach_seen">Can't reach %1$s · seen %2$s</string>
+    <!-- #200: the host answered, but no longer knows this device (or the device lost its key for it). Not asleep: pair again. -->
+    <string name="sessions_list_needs_pairing">%1$s no longer recognises this device</string>
+    <string name="sessions_list_needs_pairing_hint">Pair it again to see its sessions. Nothing on the computer is lost.</string>
+    <string name="sessions_list_pair_again">Pair again</string>
     <string name="sessions_list_search">Search</string>
     <string name="sessions_list_select_workspaces">Select workspaces</string>
     <string name="sessions_list_cancel_selection">Cancel selection</string>

@@ -1390,7 +1390,7 @@ fun SessionListScreen(
         // Offline hosts (spec §5): a greyed group per unreachable host with its last-seen and its
         // cached sessions (rendered dimmed). Skipped entirely in single-host mode.
         offlineGroups.forEach { (host, cached) ->
-            item(key = "offline:${host.recordId}") { OfflineHostHeader(host) }
+            item(key = "offline:${host.recordId}") { OfflineHostHeader(host, onAddHost) }
             items(cached, key = { "off:${it.id.ifEmpty { it.name }}" }) { s ->
                 Box(Modifier.graphicsLayer { alpha = 0.55f }) {
                     SessionRow(
@@ -1685,7 +1685,7 @@ fun SessionListScreen(
             Column(Modifier.fillMaxWidth().padding(horizontal = Space.md, vertical = Space.xs)) { b() }
         }
         // Single host (no offline groups then): its can't-reach state, with the same first hint.
-        unreachableSingleHost?.let { h -> SingleHostOfflineNotice(h) }
+        unreachableSingleHost?.let { h -> SingleHostOfflineNotice(h, onAddHost) }
     }
     val sectionHeader: @Composable () -> Unit = {
         if (selecting && useWorkspaces) {
@@ -2260,10 +2260,12 @@ private fun QuietSettledToggle(
 
 /**
  * Greyed group header for an offline/unreachable host (spec §5): dot + name + last-seen, then a
- * quiet first hint — the usual reason is a computer that is asleep or not logged in.
+ * quiet first hint — the usual reason is a computer that is asleep or not logged in. A host that
+ * no longer knows this device says so instead, with the way back (#200).
  */
 @Composable
-private fun OfflineHostHeader(host: HostView) {
+private fun OfflineHostHeader(host: HostView, onPairAgain: () -> Unit) {
+    if (host.needsPairing) return NeedsPairingNotice(host, onPairAgain)
     val cs = MaterialTheme.colorScheme
     val lastSeen = lastSeenAgo(Clock.System.now().toEpochMilliseconds(), host.lastSeenAt)?.let(::timeAgoText).orEmpty()
     Column(
@@ -2306,9 +2308,10 @@ private fun OfflineHostHeader(host: HostView) {
     }
 }
 
-/** The single paired host can't be reached: "Can't reach <name>", then the awake hint. */
+/** The single paired host can't be reached: "Can't reach <name>", then the awake hint — or, when it no longer knows this device, the way back (#200). */
 @Composable
-private fun SingleHostOfflineNotice(host: HostView) {
+private fun SingleHostOfflineNotice(host: HostView, onPairAgain: () -> Unit) {
+    if (host.needsPairing) return NeedsPairingNotice(host, onPairAgain)
     val cs = MaterialTheme.colorScheme
     val lastSeen = lastSeenAgo(Clock.System.now().toEpochMilliseconds(), host.lastSeenAt)?.let(::timeAgoText).orEmpty()
     Column(
@@ -2693,3 +2696,37 @@ private class SidebarSearchKept {
     var cursor by mutableIntStateOf(0)
     var cursorFor = ""
 }
+
+/**
+ * #200: the host is there but this device has no valid token for it: the phone's secure store was reset, or the device
+ * was removed on the computer. Waiting never fixes that, and "is the computer awake?" sent people looking in the wrong
+ * place, so it says what happened and offers the pairing that does fix it.
+ */
+@Composable
+private fun NeedsPairingNotice(host: HostView, onPairAgain: () -> Unit) {
+    val cs = MaterialTheme.colorScheme
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = Space.md, vertical = Space.xs)
+            .clip(RoundedCornerShape(Space.sm))
+            .background(cs.errorContainer)
+            .padding(horizontal = Space.md, vertical = Space.sm)
+            .testTag("needs_pairing_${host.recordId}"),
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        Text(
+            localized(Str.sessions_list_needs_pairing, host.displayLabel.localizedHost()),
+            color = cs.onErrorContainer,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.Medium,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Text(localized(Str.sessions_list_needs_pairing_hint), color = cs.onErrorContainer, fontSize = 12.sp)
+        TextButton(onClick = onPairAgain, modifier = Modifier.testTag("needs_pairing_pair_again")) {
+            Text(localized(Str.sessions_list_pair_again))
+        }
+    }
+}
+

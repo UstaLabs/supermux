@@ -47,13 +47,18 @@ object HostStores {
     fun migrateFromLegacyIfNeeded(context: Context): PairedHost? {
         val store = store(context)
         val existing = store.list()
-        if (existing.isNotEmpty()) {
-            Log.i(TAG, "migration skipped: store already holds ${existing.size} host(s)")
-            return existing.firstOrNull()
-        }
         val legacy = SecureTokenStore()
         val token = legacy.load()
         val baseUrl = legacy.loadBaseUrl()
+        if (existing.isNotEmpty()) {
+            // #200: a phone whose secure store was reset keeps its hosts' metadata but not their tokens, and the
+            // first-run screen it is sent back to saves its new pairing HERE only. Without this the host it re-paired
+            // stays tokenless, is never dialed, and the list sits at "can't reach" forever.
+            if (!token.isNullOrBlank() && !baseUrl.isNullOrBlank() && store.adoptLegacyPairing(token, baseUrl)) {
+                Log.i(TAG, "re-pairing adopted into the fleet (baseUrl=$baseUrl)")
+            }
+            return store.list().firstOrNull()
+        }
         if (!token.isNullOrBlank() && !baseUrl.isNullOrBlank()) {
             store.migrateFromSingleHost(token, baseUrl)
             Log.i(TAG, "migrated legacy single-host to PairedHost[0] (baseUrl=$baseUrl)")

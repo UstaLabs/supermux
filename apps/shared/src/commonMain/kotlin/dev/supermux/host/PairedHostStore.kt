@@ -30,13 +30,18 @@ class PairedHostStore(
     /** Add a host, or — if a record with this non-blank [hostId] already exists — update THAT record
      *  in place (fresh token + URLs + platform/version) and return it, so re-adding a host already in
      *  the fleet never creates a duplicate. A rename the user made is preserved (the existing display
-     *  name wins unless it was blank). A blank/null [hostId] always adds (can't be deduped yet).
+     *  name wins unless it was blank or the unnamed fallback). With a blank/null [hostId] the same [relayUrl]
+     *  still finds the record (#200); otherwise it adds (can't be deduped yet).
      *  Deliberately takes no `ambientAuth`: this is the token-pairing path, and a merge preserves
      *  whatever flag the existing record already carries. */
     fun addOrUpdate(displayName: String, token: String, relayUrl: String? = null,
                     directUrl: String? = null, hostId: String? = null,
                     platform: String? = null, version: String? = null): PairedHost {
-        val idx = if (hostId.isNullOrBlank()) -1 else hosts.indexOfFirst { it.hostId == hostId }
+        // The same relay is the same computer (#200): a record that lost its token updates in place, no stale twin.
+        val idx = (if (hostId.isNullOrBlank()) -1 else hosts.indexOfFirst { it.hostId == hostId })
+            .takeIf { it >= 0 }
+            ?: relayUrl?.takeIf { it.isNotBlank() }?.let { r -> hosts.indexOfFirst { sameUrl(it.relayUrl, r) } }
+            ?: -1
         if (idx < 0) return add(displayName, token, relayUrl, directUrl, hostId, platform, version)
         val prev = hosts[idx]
         val merged = prev.copy(
@@ -45,7 +50,9 @@ class PairedHostStore(
             directUrl = directUrl ?: prev.directUrl,
             platform = platform ?: prev.platform,
             version = version ?: prev.version,
-            displayName = if (prev.displayName.isBlank() || isLegacyHostDisplayName(prev.displayName)) {
+            hostId = prev.hostId ?: hostId?.takeIf { it.isNotBlank() },
+            displayName = if (prev.displayName.isBlank() || isLegacyHostDisplayName(prev.displayName) ||
+                hostDisplayLabel(prev.displayName) == HOST_FALLBACK) {
                 hostDisplayLabel(displayName)
             } else {
                 prev.displayName
@@ -61,6 +68,43 @@ class PairedHostStore(
         hosts.add(PairedHost(recordId = newId(), displayName = "This host", token = token,
             relayUrl = if (isRelay) baseUrl else null, directUrl = if (isRelay) null else baseUrl))
         flush()
+    }
+
+    /**
+     * The pairing the first-run screen saved (#200), offered to the fleet on every launch. A record on the same address
+     * with NO token takes it: that is a phone whose secure store was reset and was paired again. With no record on that
+     * address and no host able to dial at all, it becomes a host of its own. A record that has a token keeps it (the
+     * legacy one may be older), and a host the user forgot is not brought back while another one works.
+     */
+    fun adoptLegacyPairing(token: String, baseUrl: String): Boolean {
+        if (token.isBlank() || baseUrl.isBlank()) return false
+        val at = hosts.indexOfFirst { sameUrl(it.relayUrl, baseUrl) || sameUrl(it.directUrl, baseUrl) }
+        if (at >= 0) {
+            if (!hosts[at].needsPairing) return false
+            hosts[at] = hosts[at].copy(token = token)
+            flush()
+            return true
+        }
+        if (hosts.any { !it.needsPairing }) return false
+        val isRelay = baseUrl.contains(".relay.")
+        hosts.add(PairedHost(recordId = newId(), displayName = "This host", token = token,
+            relayUrl = if (isRelay) baseUrl else null, directUrl = if (isRelay) null else baseUrl))
+        flush()
+        return true
+    }
+
+    /** A record known only by its direct address learns its relay (#200), from GET /me. False when nothing changed. */
+    fun learnRelayUrl(recordId: String, relayUrl: String): Boolean {
+        val i = hosts.indexOfFirst { it.recordId == recordId }
+        if (i < 0 || relayUrl.isBlank() || !hosts[i].relayUrl.isNullOrBlank()) return false
+        hosts[i] = hosts[i].copy(relayUrl = relayUrl.trimEnd('/'))
+        flush()
+        return true
+    }
+
+    private fun sameUrl(a: String?, b: String?): Boolean {
+        fun norm(u: String) = u.trim().trimEnd('/').lowercase().replaceFirst("wss://", "https://").replaceFirst("ws://", "http://")
+        return !a.isNullOrBlank() && !b.isNullOrBlank() && norm(a) == norm(b)
     }
 
     /** Learn a record's hostId from GET /host; merge if another record already has it. */

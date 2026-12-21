@@ -18,6 +18,11 @@ actual class SecureTokenStore actual constructor() {
         }
         try {
             create(ctx)
+        } catch (first: Exception) {
+            Log.w("SecureTokenStore", "encrypted prefs failed to open; trying once more (#200)", first)
+            null
+        } ?: try {
+            create(ctx)
         } catch (e: Exception) {
             // The keyset in supermux_secure can be undecryptable: written by the old
             // minified v1 build (broken Tink), or restored by backup onto a device

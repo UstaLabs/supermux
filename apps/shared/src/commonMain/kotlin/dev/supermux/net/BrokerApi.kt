@@ -56,6 +56,8 @@ import dev.supermux.proto.ViewDto
 import dev.supermux.proto.WorkspaceDto
 import dev.supermux.push.NativePushRegistration
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
@@ -79,7 +81,18 @@ data class PairJsonResult(val token: String = "", val name: String = "")
 
 /** GET /me → bearer-validity probe. paired=true with the device name when the token is good. */
 @Serializable
-data class MeResult(val paired: Boolean = false, val device: String? = null)
+data class MeResult(val paired: Boolean = false, val device: String? = null, val relayUrl: String? = null)
+
+/**
+ * What GET /me says about this client's token (#200). [Rejected] only when the BROKER itself answered 401 with
+ * `{"paired":false}`: a relay with the computer away, a captive portal or a timeout is [Unknown], never a reason
+ * to tell the user to pair again.
+ */
+sealed interface TokenCheck {
+    data class Accepted(val me: MeResult) : TokenCheck
+    data object Rejected : TokenCheck
+    data object Unknown : TokenCheck
+}
 
 /** GET /host → public broker identity (spec §3.3). `platform`/`version` are present only for
  *  an authed caller; unauthenticated pairing/adoption probes get identity fields only. */
@@ -2488,6 +2501,25 @@ class BrokerApi(
     /** GET /me — bearer-validity probe; {paired, device?}. Used to validate a manually-typed token. */
     suspend fun me(): MeResult =
         getJson("$httpBase/me")
+
+    /** GET /me read for its answer instead of thrown away on a 401 (#200): see [TokenCheck]. Never throws but to cancel. */
+    suspend fun checkToken(): TokenCheck {
+        val (status, text) = try {
+            val resp = http.get("$httpBase/me") { authHeader() }
+            resp.status.value to resp.bodyAsText()
+        } catch (c: CancellationException) {
+            currentCoroutineContext().ensureActive()
+            return TokenCheck.Unknown
+        } catch (_: Throwable) {
+            return TokenCheck.Unknown
+        }
+        val me = runCatching { json.decodeFromString<MeResult>(text) }.getOrNull()
+        return when {
+            status in 200..299 && me?.paired == true -> TokenCheck.Accepted(me)
+            status == 401 && me != null && !me.paired && text.contains("\"paired\"") -> TokenCheck.Rejected
+            else -> TokenCheck.Unknown
+        }
+    }
 
     /** GET /host — public broker identity (spec §3.3). No auth required; used by the add-host
      *  typed-URL path to confirm a URL is a supermux broker and learn its hostId/name before

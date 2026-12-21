@@ -19,3 +19,6 @@ data class PairedHost(
     val version: String? = null,
     val lastSeenAt: Long = 0L,
 )
+
+/** No credential at all (#200): nothing will ever dial it, so the user must pair it again rather than wait. */
+val PairedHost.needsPairing: Boolean get() = token.isBlank() && !ambientAuth

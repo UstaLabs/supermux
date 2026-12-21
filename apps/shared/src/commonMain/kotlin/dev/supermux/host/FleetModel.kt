@@ -31,6 +31,8 @@ data class HostView(
     val displayName: String,
     val online: Boolean,
     val lastSeenAt: Long = 0L,
+    /** It can't connect because this device has no valid token for it (#200): pair again, it is not asleep. */
+    val needsPairing: Boolean = false,
 ) {
     /** Stable 0..[HOST_PALETTE_SIZE)-1 color slot — seeded by the durable hostId when known,
      *  else the recordId, so the dot color survives a hostId backfill. */
@@ -165,18 +167,35 @@ fun mergeSessions(
     return MergedSessions(flat, owner)
 }
 
-/** Derive the [HostView] list from the store's [hosts] (source of order + identity + lastSeenAt)
- *  and the live [online] reachability map (recordId → connected). */
-fun hostViewsFrom(hosts: List<PairedHost>, online: Map<String, Boolean>): List<HostView> =
+/** Derive the [HostView] list from the store's [hosts] (source of order + identity + lastSeenAt),
+ *  the live [online] reachability map (recordId → connected) and the hosts whose broker [rejected] this device's token. */
+fun hostViewsFrom(hosts: List<PairedHost>, online: Map<String, Boolean>, rejected: Set<String> = emptySet()): List<HostView> =
     hosts.map { h ->
+        val up = online[h.recordId] == true
         HostView(
             recordId = h.recordId,
             hostId = h.hostId,
             displayName = h.displayName,
-            online = online[h.recordId] == true,
+            online = up,
             lastSeenAt = h.lastSeenAt,
+            needsPairing = !up && (h.needsPairing || h.recordId in rejected),
         )
     }
+
+/**
+ * A home-network address (#200): RFC 1918 or mDNS `.local`. It stops working when the phone leaves that Wi-Fi or the
+ * router hands the computer another address, so a host known only by one is worth dialing through its relay. Loopback
+ * (this computer's own broker), Tailscale's 100.64/10 and public names go wherever the phone goes, so they are not.
+ */
+fun isPrivateLanUrl(url: String?): Boolean {
+    val host = url?.substringAfter("://", "")?.substringBefore('/')?.substringBefore('?')
+        ?.substringAfterLast('@')?.substringBeforeLast(':')?.lowercase().orEmpty()
+    if (host.isEmpty()) return false
+    if (host.endsWith(".local")) return true
+    val o = host.split('.').map { it.toIntOrNull() ?: return false }
+    if (o.size != 4) return false
+    return o[0] == 10 || (o[0] == 192 && o[1] == 168) || (o[0] == 172 && o[1] in 16..31)
+}
 
 /** Workspace that currently hosts [sessionId] as a chat view, if any. Pure; shared by the
  *  fleet routing (`FleetStore.workspaceForSession`) and by any screen holding a workspace list. */

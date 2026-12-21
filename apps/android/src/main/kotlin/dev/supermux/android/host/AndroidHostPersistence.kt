@@ -33,14 +33,34 @@ class AndroidHostPersistence(context: Context) : HostPersistence {
     private val tokens = HostTokenStore(appContext)
     private val metaKey = stringPreferencesKey(META_KEY)
 
+    /**
+     * The registry could not be read this launch (#200). It is then NOT empty, only unknown: the store runs on an empty
+     * list, but nothing is written back, so the next launch still finds the hosts and their tokens. Before this a failed
+     * read looked like "no hosts", the legacy migration re-seeded one unnamed host over the real list, and the save that
+     * followed pruned every other host's token.
+     */
+    @Volatile private var unreadable = false
+
     override fun loadAll(): List<PairedHost> {
-        val metaJson = runCatching {
-            runBlocking { appContext.hostRegistryDataStore.data.first()[metaKey] }
-        }.getOrNull()
-        return HostMetaCodec.decode(metaJson) { tokens.get(it) }
+        var failure: Throwable? = null
+        repeat(READ_ATTEMPTS) {
+            val read = runCatching { runBlocking { appContext.hostRegistryDataStore.data.first()[metaKey] } }
+            read.onSuccess { metaJson ->
+                unreadable = false
+                return HostMetaCodec.decode(metaJson) { tokens.get(it) }
+            }
+            failure = read.exceptionOrNull()
+        }
+        Log.e(TAG, "host registry unreadable; keeping it untouched this launch", failure)
+        unreadable = true
+        return emptyList()
     }
 
     override fun saveAll(hosts: List<PairedHost>) {
+        if (unreadable) {
+            Log.w(TAG, "host registry was unreadable at launch; not overwriting it")
+            return
+        }
         // Tokens first, metadata second: metadata is the source of truth on load, so a crash
         // between the two writes leaves at worst an orphan token (pruned next save) — never a
         // host that exists in metadata with no token.
@@ -56,6 +76,7 @@ class AndroidHostPersistence(context: Context) : HostPersistence {
     private companion object {
         const val TAG = "SupermuxHostStore"
         const val META_KEY = "hosts"
+        const val READ_ATTEMPTS = 3
     }
 }
 
@@ -92,10 +113,17 @@ internal class HostTokenStore(context: Context) {
 
         fun openResilient(ctx: Context): SharedPreferences = try {
             create(ctx)
-        } catch (e: Exception) {
-            Log.w("SupermuxHostStore", "encrypted host-token prefs unreadable, resetting (re-pair required)", e)
-            ctx.deleteSharedPreferences(FILE)
-            create(ctx)
+        } catch (first: Exception) {
+            // #200: some phones' Keystore fails once right after boot or an update; a second try costs nothing, and
+            // the reset below costs every pairing on the phone.
+            Log.w("SupermuxHostStore", "encrypted host-token prefs failed to open; trying once more", first)
+            try {
+                create(ctx)
+            } catch (e: Exception) {
+                Log.w("SupermuxHostStore", "encrypted host-token prefs unreadable, resetting (re-pair required)", e)
+                ctx.deleteSharedPreferences(FILE)
+                create(ctx)
+            }
         }
 
         fun create(ctx: Context): SharedPreferences = EncryptedSharedPreferences.create(
