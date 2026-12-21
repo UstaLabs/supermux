@@ -230,7 +230,8 @@ internal fun CreateAgentDialog(
         model = null
         models = provider?.let { actions.models(it) }.orEmpty()
         val remembered = provider?.let { launcherPrefs?.models?.get(it) }
-        model = models.firstOrNull { it.id == remembered }?.id ?: models.firstOrNull()?.id
+        // #201: a remembered model is kept though the list doesn't name it (the list can lag the agent).
+        model = remembered?.takeIf { it.isNotBlank() } ?: models.firstOrNull()?.id
         form.modelsFor = inputs
     }
     // Efforts depend on the model. The same rule as the composer (resolveReasoningLevel): the one
@@ -671,7 +672,7 @@ private fun Segmented(
 private fun ModelMenu(models: List<ModelInfo>, selected: String?, onSelect: (String) -> Unit, tall: Boolean = false) {
     val cs = MaterialTheme.colorScheme
     var open by remember { mutableStateOf(false) }
-    val label = models.firstOrNull { it.id == selected }?.displayName ?: localized(Str.agentdlg_choose_model)
+    val label = models.firstOrNull { it.id == selected }?.displayName ?: selected?.takeIf { it.isNotBlank() } ?: localized(Str.agentdlg_choose_model)
     Box {
         Row(
             Modifier

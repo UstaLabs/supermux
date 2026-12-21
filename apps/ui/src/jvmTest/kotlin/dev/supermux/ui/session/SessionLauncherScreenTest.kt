@@ -711,10 +711,12 @@ class SessionLauncherScreenTest {
         pointerContent { Harness(prefs = LauncherPrefs(models = mapOf("claude" to "old")), agentModels = flow) }
         waitForIdle()
         onNodeWithText("Old model").assertIsDisplayed()
-        // agent_models_changed → the host refetched: "old" is gone, so the pick falls back to Default.
+        // agent_models_changed → the host refetched without "old": the pick stands, by its raw id (#201: the list can
+        // lag the agent, as Opus 5.6 ran before Claude Code's list named it).
         flow.value = AgentModelsResponse(listOf(AgentModels("claude", listOf(ModelInfo("new", "New model")))))
         waitForIdle()
-        onNodeWithText("Default").assertIsDisplayed()
+        onNodeWithText("old").assertIsDisplayed()
+        onNodeWithText("Default").assertDoesNotExist()
         onNodeWithTag("launcher_model_picker").performClick()
         waitForIdle()
         onNodeWithTag("composer-model-new").assertIsDisplayed()

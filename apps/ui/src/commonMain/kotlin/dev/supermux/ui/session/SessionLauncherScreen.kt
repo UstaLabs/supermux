@@ -503,8 +503,8 @@ fun SessionLauncherScreen(
         models = loadedModels
         modelsFor = listKey
         if (shouldResetModelOnAgentChange(lastSeenAgent, agent, launcherRestoring)) model = launcherModels[agent]
-        // An empty answer means "couldn't list", not "your model is gone" — keep the pick then.
-        if (model != null && loadedModels.isNotEmpty() && loadedModels.none { it.id == model }) model = null
+        // #201: a pick the list doesn't name is kept (shown by its raw id): the list can lag the agent (Opus 5.6
+        // ran before Claude Code's list named it), and only the agent can say a model is gone.
         lastSeenAgent = agent
     }
 
