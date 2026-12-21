@@ -8,6 +8,7 @@ import { EventEmitter } from "events"
 import { claudeModelsFromAgent, discoverClaude, discoverClaudeModelsViaCli, gatewayDiscoveryGraceMs, CLAUDE_INIT_ARGS, type ClaudeControlProcess } from "./claude-models"
 import { followAdapterModels, LearnedModels } from "./learned"
 import { AgentKind } from "../../shared/agents"
+import type { AgentModelEntry } from "../../../packages/supermux-core/src/events/normalized.js"
 
 const dirs: string[] = []
 afterEach(() => { for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true }) })
@@ -188,7 +189,7 @@ const NEW = claudeModelsFromAgent([{ value: "opus", name: "Opus 5.6", resolved: 
 
 test("an older Claude Code's session can neither replace nor keep fresh a newer version's list", () => {
   const learned = new LearnedModels(learnedDir())
-  const adapter = (offeredModels: typeof ENTRIES, offeredModelsVersion?: string) => Object.assign(new EventEmitter(), { offeredModels, offeredModelsVersion })
+  const adapter = (offeredModels: AgentModelEntry[], offeredModelsVersion?: string) => Object.assign(new EventEmitter(), { offeredModels, offeredModelsVersion })
   const follow = (a: ReturnType<typeof adapter>) => followAdapterModels({ agent: AgentKind.Claude, adapter: a, learned, onLearned: () => {} })
   follow(adapter([{ value: "opus", name: "Opus 5.6", resolved: "claude-opus-5-6" }, { value: "claude-opus-5-5", name: "Opus 5.5" }], "2.1.354"))
   expect(learned.get(AgentKind.Claude)).toEqual(NEW)
