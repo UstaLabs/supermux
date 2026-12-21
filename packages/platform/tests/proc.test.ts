@@ -273,6 +273,61 @@ test("shellLine: sh -c elsewhere, cmd.exe verbatim on Windows (#117)", () => {
   })
 })
 
+// #202: a detached child has no console on Windows, so a cmd.exe or PowerShell started detached opened a console WINDOW
+// for every program it ran (an applet's server and each of its job's commands, every run).
+test("windowsConsoleOptions: a Windows interpreter is never started detached while hidden; anything else as given", () => {
+  const hidden = { detached: true, windowsHide: true }
+  expect(proc.windowsConsoleOptions("C:\\Windows\\system32\\cmd.exe", hidden, "win32")).toEqual({ detached: false, windowsHide: true })
+  expect(proc.windowsConsoleOptions("CMD", hidden, "win32").detached).toBe(false)
+  expect(proc.windowsConsoleOptions("C:\\PS\\pwsh.exe", hidden, "win32").detached).toBe(false)
+  expect(proc.windowsConsoleOptions("powershell.exe", hidden, "win32").detached).toBe(false)
+  // A window shown on purpose (an installer the user watches), any other program, any other OS: untouched.
+  expect(proc.windowsConsoleOptions("cmd.exe", { detached: true, windowsHide: false }, "win32").detached).toBe(true)
+  expect(proc.windowsConsoleOptions("C:\\sm\\mux-sessiond.exe", hidden, "win32").detached).toBe(true)
+  expect(proc.windowsConsoleOptions("C:\\tools\\cmdline.exe", hidden, "win32").detached).toBe(true)
+  expect(proc.windowsConsoleOptions("/bin/sh", hidden, "linux").detached).toBe(true)
+  expect(proc.windowsConsoleOptions("cmd.exe", hidden, "darwin").detached).toBe(true)
+})
+
+test("spawnShellLine and spawnCommand start a Windows interpreter attached, still hidden; POSIX keeps its group (#202)", () => {
+  const calls: { command: string; options: { detached?: boolean; windowsHide?: boolean } }[] = []
+  const spawn = ((command: string, _args: readonly string[], options: { detached?: boolean; windowsHide?: boolean }) => {
+    calls.push({ command, options })
+    return {} as never
+  }) as unknown as proc.SpawnLike
+  proc.spawnShellLine("bun job.ts", { platform: "win32", env: { ComSpec: "C:\\Windows\\system32\\cmd.exe" }, detached: true, spawn })
+  proc.spawnShellLine("bun job.ts", { platform: "linux", env: {}, detached: true, spawn })
+  proc.spawnCommand("C:\\npm\\codex.cmd", [], { platform: "win32", env: {}, detached: true, spawn })
+  proc.spawnCommand("C:\\sm\\keeper.exe", [], { platform: "win32", env: {}, detached: true, spawn })
+  expect(calls.map(c => [c.command, c.options.detached, c.options.windowsHide])).toEqual([
+    ["C:\\Windows\\system32\\cmd.exe", false, true],
+    ["/bin/sh", true, true],
+    ["cmd.exe", false, true],
+    ["C:\\sm\\keeper.exe", true, true],
+  ])
+})
+
+// The real thing: what a detached shell line runs must not get a visible console window. Before #202 its cmd.exe had no
+// console, so the program it ran got a new one, with a window.
+test.skipIf(process.platform !== "win32")("a detached shell line's program gets no visible console window (#202)", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "console-"))
+  const script = join(dir, "window.ts")
+  writeFileSync(script, [
+    'import { dlopen } from "bun:ffi"',
+    'const k = dlopen("kernel32.dll", { GetConsoleWindow: { args: [], returns: "ptr" } })',
+    'const u = dlopen("user32.dll", { IsWindowVisible: { args: ["ptr"], returns: "bool" } })',
+    "const w = k.symbols.GetConsoleWindow()",
+    'process.stdout.write(w && u.symbols.IsWindowVisible(w) ? "visible" : "hidden")',
+  ].join("\n"))
+  const child = proc.spawnShellLine(`"${process.execPath}" "${script}"`, {
+    detached: true, stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, BUN_BE_BUN: "1" },
+  })
+  let out = ""
+  child.stdout!.on("data", (chunk: Buffer) => { out += chunk.toString() })
+  const code = await new Promise<number | null>((resolve) => child.on("close", resolve))
+  expect({ code, out }).toEqual({ code: 0, out: "hidden" })
+})
+
 test("startToken: Linux reads field 22 after the last ')', macOS asks ps, Windows asks PowerShell (#117)", () => {
   const stat = "4242 (a (weird) name) S 1 4242 4242 0 -1 4194560 100 0 0 0 1 2 0 0 20 0 1 0 987654 1000 10"
   expect(proc.startToken(4242, { platform: "linux", readFile: () => stat })).toBe("987654")

@@ -417,7 +417,7 @@ export function spawnDetached(cmd: string[], log?: (event: string, data: Record<
     }
   }
   try {
-    // windowsHide: false on purpose: the installer (winget, Apple's Command Line Tools) shows its own window.
+    // platform-ok: the installer (winget, Apple's Command Line Tools) shows its own window on purpose (#202's console-window rule).
     const child = spawnCommand(cmd[0]!, cmd.slice(1), { detached: true, stdio: "ignore", windowsHide: false })
     child.on("error", (err) => {
       log?.("install_git_spawn_failed", { cmd: cmd[0], err: String(err) })

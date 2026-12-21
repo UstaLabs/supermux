@@ -88,6 +88,15 @@ export const RULES: Rule[] = [
     use: "start processes through src/core/process/launcher.ts: spawnProcess / spawnProcessSync (Bun's options) or spawnCommand / spawnCommandSync (node's, with Windows .cmd/.ps1 shims). Git goes through src/core/git/exec.ts (or exec-sync.ts, where a caller cannot await). Both apply proc.spawnDefaults; without them the child gets the startup env and, on Windows, a console window",
   },
   {
+    // #202: a Windows child started with windowsHide: false gets a console window of its own whenever its parent has
+    // none (a detached process, the desktop app), and everything a cmd.exe or PowerShell child runs gets one too.
+    id: "console-window",
+    lang: "ts",
+    patterns: [/\bwindowsHide\s*:\s*false\b/],
+    allowed: ["packages/platform/"],
+    use: "let proc.spawnDefaults hide the console (windowsHide: true). A window shown on purpose (an installer the user watches) carries `// platform-ok: <why>`",
+  },
+  {
     id: "which-path",
     lang: "ts",
     patterns: [/\bBun\.which\(\s*[^,()]+\)/],

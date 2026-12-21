@@ -180,6 +180,28 @@ export function spawnDefaults(): { env: Record<string, string | undefined>; wind
   return { env: { ...process.env }, windowsHide: true }
 }
 
+/**
+ * Whether [command] is a Windows command interpreter (cmd.exe, Windows PowerShell, pwsh): a program that starts other
+ * console programs and never hides them.
+ */
+export function isWindowsInterpreter(command: string): boolean {
+  return /^(?:cmd|powershell|pwsh)(?:\.exe)?$/i.test(win32.basename(command))
+}
+
+/**
+ * The options a Windows launch of [command] actually gets (#202). A detached child there has no console at all
+ * (DETACHED_PROCESS), so a command interpreter started detached opens a console WINDOW for each console program it
+ * runs: an applet's `cmd /c` server or job flashed one per command, every run. So an interpreter is never started
+ * detached while hidden: it gets a console without a window (its own, or this process's hidden one), and what it runs
+ * shares it. It still outlives this process (Bun puts no child in a kill-on-close job; measured on Bun 1.4.4), and its
+ * tree is ended with taskkill /T, never by its group, so nothing else changes. A caller that shows a window on purpose
+ * (windowsHide: false) keeps detached. Every other command, and every other OS, as given.
+ */
+export function windowsConsoleOptions<T extends { detached?: boolean; windowsHide?: boolean }>(command: string, options: T, platform: NodeJS.Platform = process.platform): T {
+  if (platform !== "win32" || !options.detached || options.windowsHide === false || !isWindowsInterpreter(command)) return options
+  return { ...options, detached: false }
+}
+
 /** node's spawn as [spawnCommand] takes it (a test passes its own). */
 export type SpawnLike = (command: string, args: readonly string[], options: SpawnOptions) => ChildProcess
 /** node's spawnSync as [spawnCommandSync] takes it. */
@@ -219,22 +241,22 @@ function launchPlan(command: string, args: readonly string[], platform: NodeJS.P
 export function spawnCommand(command: string, args: readonly string[], options: SpawnCommandOptions = {}): ChildProcess {
   const { platform = process.platform, spawn = nodeSpawn as unknown as SpawnLike, fileExists, ...spawnOptions } = options
   const wrapped = launchPlan(command, args, platform, (spawnOptions.env ?? process.env) as CommandEnvironment, fileExists)
-  return spawn(wrapped.command, wrapped.args, {
+  return spawn(wrapped.command, wrapped.args, windowsConsoleOptions(wrapped.command, {
     ...spawnDefaults(),
     ...spawnOptions,
     ...(wrapped.windowsVerbatimArguments ? { windowsVerbatimArguments: true } : {}),
-  })
+  }, platform))
 }
 
 /** The synchronous twin of [spawnCommand], with the same Windows wrappers and defaults. */
 export function spawnCommandSync(command: string, args: readonly string[], options: SpawnCommandSyncOptions = {}): SpawnSyncReturns<Buffer> {
   const { platform = process.platform, spawnSync = nodeSpawnSync as unknown as SpawnSyncLike, fileExists, ...spawnOptions } = options
   const wrapped = launchPlan(command, args, platform, (spawnOptions.env ?? process.env) as CommandEnvironment, fileExists)
-  return spawnSync(wrapped.command, wrapped.args, {
+  return spawnSync(wrapped.command, wrapped.args, windowsConsoleOptions(wrapped.command, {
     ...spawnDefaults(),
     ...spawnOptions,
     ...(wrapped.windowsVerbatimArguments ? { windowsVerbatimArguments: true } : {}),
-  })
+  }, platform))
 }
 
 export interface KillTreeOptions {
@@ -411,13 +433,14 @@ export function shellLine(line: string, options: { env?: CommandEnvironment; pla
 
 /** Starts [line] through [shellLine], from [spawnDefaults] overridden by [options] (a test passes its own spawn). */
 export function spawnShellLine(line: string, options: SpawnOptions & { platform?: NodeJS.Platform; spawn?: SpawnLike } = {}): ChildProcess {
-  const { platform, spawn = nodeSpawn as unknown as SpawnLike, ...spawnOptions } = options
-  const plan = shellLine(line, { env: (spawnOptions.env ?? process.env) as CommandEnvironment, ...(platform ? { platform } : {}) })
-  return spawn(plan.command, plan.args, {
+  const { platform = process.platform, spawn = nodeSpawn as unknown as SpawnLike, ...spawnOptions } = options
+  const plan = shellLine(line, { env: (spawnOptions.env ?? process.env) as CommandEnvironment, platform })
+  // On Windows the line runs in cmd.exe, which never hides what it starts: never detached there ([windowsConsoleOptions]).
+  return spawn(plan.command, plan.args, windowsConsoleOptions(plan.command, {
     ...spawnDefaults(),
     ...spawnOptions,
     ...(plan.windowsVerbatimArguments ? { windowsVerbatimArguments: true } : {}),
-  })
+  }, platform))
 }
 
 /**
