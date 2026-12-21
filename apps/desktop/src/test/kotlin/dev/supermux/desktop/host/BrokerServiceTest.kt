@@ -180,6 +180,7 @@ class BrokerServiceTest {
         assertTrue("\$env:PSModulePath = \$PSHOME + ''\\Modules''" in script, "only the system's modules")
         assertTrue("-FilePath (\$env:SystemRoot + '\\System32\\WindowsPowerShell\\v1.0\\powershell.exe')" in script, script)
         assertTrue(elevatedCalls(env).single().first().endsWith("\\System32\\WindowsPowerShell\\v1.0\\powershell.exe"))
+        assertTrue("-Verb RunAs -WindowStyle Hidden " in script, "#202: the elevated PowerShell shows no console window")
         assertEquals(winXml(home), carriedXml(script), "the elevated process registers exactly our definition")
         assertTrue("/XML" !in script && "AppData" !in script.substringBefore("FromBase64String"),
             "no user-writable file between the prompt and the registration")

@@ -1225,7 +1225,8 @@ Terminal=false
         // (the task looked installed and no broker ran). Stop on it and exit 1223 (ERROR_CANCELLED).
         val script =
             "try { \$process = Start-Process -FilePath (\$env:SystemRoot + '\\System32\\WindowsPowerShell\\v1.0\\powershell.exe') " +
-                "-Verb RunAs -Wait -PassThru -ErrorAction Stop " +
+                // Hidden (#202): the elevated PowerShell only runs schtasks; UAC's own prompt is the window the user sees.
+                "-Verb RunAs -WindowStyle Hidden -Wait -PassThru -ErrorAction Stop " +
                 "-ArgumentList ${powershellLiteral(innerArgs)} } catch { exit $UAC_DECLINED_EXIT }; " +
                 "if (-not \$process) { exit $UAC_DECLINED_EXIT }; exit \$process.ExitCode"
         return env.runResult(
