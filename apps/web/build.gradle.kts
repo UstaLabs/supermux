@@ -412,7 +412,11 @@ val distDir = layout.buildDirectory.dir("dist/wasmJs/productionExecutable")
 // 2026-12-15 (#175 the v0.18.6 What's new edition, run 49631556799 on the branch): under 1 KiB, measured 9522.x KiB:
 // the page is told the app's language (shownLanguageTag → data-lang) and a Channels Try-it action. Waste check: the
 // web shows editions too (Channels and Expand are web chapters). Measured + 1 from the rounded-up figure (9523).
-val maxGzipBytes = 9524L * 1024
+// 2026-12-21 (#200 a paired device that can't connect says why, run 50742988181 on b8b909fc6): about 1 KiB, measured
+// 9525 KiB: the "no longer recognises this device · Pair again" notice and its 3 strings × 2, GET /me read as a
+// TokenCheck, the relay-learning and token-check paths in FleetStore, and PairedHostStore's re-pair adoption. Waste
+// check: all of it is shared fleet code the web runs too (a browser's host can refuse its token the same way). Measured + 1.
+val maxGzipBytes = 9526L * 1024
 
 // THE NATIVE EDITOR'S SYNTAX MODULE IS OUTSIDE THAT CEILING, with a ceiling of its own (M5).
 // `supermux-syntax.wasm` is 7.45 MB raw / 2.69 MB gzipped (editor-syntax/native/README.md): counted
