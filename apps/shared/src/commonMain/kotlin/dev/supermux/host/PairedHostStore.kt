@@ -97,12 +97,14 @@ class PairedHostStore(
     fun learnRelayUrl(recordId: String, relayUrl: String): Boolean {
         val i = hosts.indexOfFirst { it.recordId == recordId }
         if (i < 0 || relayUrl.isBlank() || !hosts[i].relayUrl.isNullOrBlank()) return false
+        // platform-ok: a URL
         hosts[i] = hosts[i].copy(relayUrl = relayUrl.trimEnd('/'))
         flush()
         return true
     }
 
     private fun sameUrl(a: String?, b: String?): Boolean {
+        // platform-ok: a URL
         fun norm(u: String) = u.trim().trimEnd('/').lowercase().replaceFirst("wss://", "https://").replaceFirst("ws://", "http://")
         return !a.isNullOrBlank() && !b.isNullOrBlank() && norm(a) == norm(b)
     }
