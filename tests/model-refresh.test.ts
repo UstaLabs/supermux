@@ -99,3 +99,28 @@ test("SharedRefreshes runs one discovery per agent at a time, so a /models durin
   expect(starts).toBe(2)
   finish()
 })
+
+// #201: a forced refresh (`supermux session models --refresh`) must ask the agent after it was asked for, so it waits a
+// running one out instead of joining it; later plain refreshes join the forced one.
+test("SharedRefreshes: a fresh run waits out the running one rather than joining it, and passes force through", async () => {
+  const refreshes = new SharedRefreshes<string>()
+  const finishes: (() => void)[] = []
+  const order: string[] = []
+  const start = (label: string) => () => { order.push(label); return new Promise<string>((resolve) => { finishes.push(() => resolve(label)) }) }
+  const boot = refreshes.run("claude", start("boot"))
+  const forced = refreshes.run("claude", start("forced"), { fresh: true })
+  expect(forced).not.toBe(boot)
+  expect(refreshes.run("claude", start("joined"))).toBe(forced)
+  expect(order).toEqual(["boot"])
+  finishes[0]!()
+  expect(await boot).toBe("boot")
+  await Promise.resolve()
+  expect(order).toEqual(["boot", "forced"])
+  finishes[1]!()
+  expect(await forced).toBe("forced")
+
+  const seen: unknown[] = []
+  await refreshModelCache(new ModelCache(), { claude: async (opts) => { seen.push(opts); return claudeModels } }, { force: true })
+  await refreshModelCache(new ModelCache(), { claude: async (opts) => { seen.push(opts); return claudeModels } })
+  expect(seen).toEqual([{ force: true }, undefined])
+})

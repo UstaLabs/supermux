@@ -204,7 +204,8 @@ export type NormalizedBodyBase =
     }
   | { kind: "commands-update"; commands: AgentCommandEntry[] }
   /** The models the agent offers, from a session start (ACP `configOptions`); sent again only when the list changes. */
-  | { kind: "models-update"; models: AgentModelEntry[] }
+  /** [version]: the agent CLI's own version where it reports one (Claude's `claude_code_version`, #201). */
+  | { kind: "models-update"; models: AgentModelEntry[]; version?: string }
   | { kind: "mode-update"; modeId?: string; model?: string }
   | { kind: "permissions-update"; spec: import("../types.js").PermissionsSpec; applied: "now" | "next-turn" }
   | {

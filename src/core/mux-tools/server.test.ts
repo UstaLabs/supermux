@@ -435,6 +435,28 @@ describe("list_models", () => {
     })
   })
 
+  // #201: a model that just came out is listed on asking (`supermux session models --refresh`), not on a timer.
+  test("refresh asks the agents again before listing: the named one, else every installed one", async () => {
+    const t = setup(); cleanups.push(t.unbind)
+    t.ports.config.agentStatuses = () => [
+      { kind: "codex", installed: true, authed: true, usableWithoutAuth: false },
+      { kind: "claude", installed: true, authed: true, usableWithoutAuth: false },
+      { kind: "grok", installed: false, authed: false, usableWithoutAuth: false },
+    ]
+    let models: { id: string; displayName: string; agent: "claude" }[] = []
+    const refreshed: string[] = []
+    t.ports.config.lookupModels = (a) => (a === "claude" ? models : [])
+    t.ports.config.refreshModels = async (a) => { refreshed.push(a); if (a === "claude") models = [{ id: "opus", displayName: "Opus 5.6", agent: "claude" }] }
+    const c = await connect(AgentKind.Codex, t.worker.id)
+    expect(JSON.parse((await call(c, "list_models", { agent: "claude" })).content[0].text).agents[0].models).toEqual([])
+    expect(refreshed).toEqual([])
+    const r = await call(c, "list_models", { agent: "claude", refresh: true })
+    expect(JSON.parse(r.content[0].text).agents[0].models.map((m: { label: string }) => m.label)).toEqual(["Opus 5.6"])
+    expect(refreshed).toEqual(["claude"])
+    await call(c, "list_models", { refresh: true })
+    expect(refreshed).toEqual(["claude", "codex", "claude"])
+  })
+
   test("a caller with no permission mode set gets its agent's default access, resolved rather than raw", async () => {
     const t = setup(); cleanups.push(t.unbind)
     expect(t.registry.get(t.worker.id)!.permissionMode).toBeUndefined()

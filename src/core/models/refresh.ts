@@ -2,12 +2,15 @@ import type { AgentKind } from "../agents/types"
 import type { ModelCache } from "./cache"
 import type { ModelInfo } from "./discovery"
 
-export type ModelDiscoverer = () => Promise<ModelInfo[]>
+/** [force]: a refresh someone asked for, so no list the discoverer keeps as fresh stands in for asking the agent (#201). */
+export type ModelDiscoverer = (opts?: { force?: boolean }) => Promise<ModelInfo[]>
 export type ModelDiscoverers = Partial<Record<AgentKind, ModelDiscoverer>>
 
 export type RefreshModelCacheOptions = {
   /** Called for every agent whose discovery returned no models (or threw). */
   onEmpty?: (agent: AgentKind) => void
+  /** Passed to each discoverer: ask the agent, whatever it holds as fresh. */
+  force?: boolean
 }
 
 /**
@@ -31,7 +34,7 @@ export async function refreshModelCache(
     entries.map(async ([agent, discover]) => {
       let models: ModelInfo[] = []
       try {
-        models = await discover()
+        models = await discover(opts?.force ? { force: true } : undefined)
       } catch {
         models = []
       }
@@ -69,10 +72,15 @@ export function seedModelCache(cache: ModelCache, learned: { get(agent: AgentKin
 export class SharedRefreshes<T = void> {
   private running = new Map<AgentKind, Promise<T>>()
 
-  run(agent: AgentKind, start: () => Promise<T>): Promise<T> {
+  /**
+   * [fresh]: the refresh must start after this call (a forced one, #201), so one already running is waited out rather
+   * than joined; refreshes asked for meanwhile join the new one.
+   */
+  run(agent: AgentKind, start: () => Promise<T>, opts?: { fresh?: boolean }): Promise<T> {
     const running = this.running.get(agent)
-    if (running) return running
-    const refresh = start().finally(() => this.running.delete(agent))
+    if (running && !opts?.fresh) return running
+    const begin = running ? running.then(start, start) : start()
+    const refresh: Promise<T> = begin.finally(() => { if (this.running.get(agent) === refresh) this.running.delete(agent) })
     this.running.set(agent, refresh)
     return refresh
   }

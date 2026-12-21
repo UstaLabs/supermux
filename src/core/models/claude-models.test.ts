@@ -8,6 +8,7 @@ import { EventEmitter } from "events"
 import { claudeModelsFromAgent, discoverClaude, discoverClaudeModelsViaCli, gatewayDiscoveryGraceMs, CLAUDE_INIT_ARGS, type ClaudeControlProcess } from "./claude-models"
 import { followAdapterModels, LearnedModels } from "./learned"
 import { AgentKind } from "../../shared/agents"
+import type { AgentModelEntry } from "../../../packages/supermux-core/src/events/normalized.js"
 
 const dirs: string[] = []
 afterEach(() => { for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true }) })
@@ -179,4 +180,67 @@ test("when claude lists nothing, the API is the fallback (a readable token), the
   })
   expect(order).toEqual(["cli:system", "api:system", "cli:acct", "api:acct"])
   expect(models).toEqual(api)
+})
+
+// #201: Opus 5.6 came with Claude Code 2.1.354, while 25 live sessions still ran 2.1.332 and kept "confirming" the old
+// list, so its 6 h freshness never ran out and the installed claude was never asked.
+const OLD = claudeModelsFromAgent([{ value: "opus", name: "Opus 5.5", resolved: "claude-opus-5-5" }])
+const NEW = claudeModelsFromAgent([{ value: "opus", name: "Opus 5.6", resolved: "claude-opus-5-6" }, { value: "claude-opus-5-5", name: "Opus 5.5" }])
+
+test("an older Claude Code's session can neither replace nor keep fresh a newer version's list", () => {
+  const learned = new LearnedModels(learnedDir())
+  const adapter = (offeredModels: AgentModelEntry[], offeredModelsVersion?: string) => Object.assign(new EventEmitter(), { offeredModels, offeredModelsVersion })
+  const follow = (a: ReturnType<typeof adapter>) => followAdapterModels({ agent: AgentKind.Claude, adapter: a, learned, onLearned: () => {} })
+  follow(adapter([{ value: "opus", name: "Opus 5.6", resolved: "claude-opus-5-6" }, { value: "claude-opus-5-5", name: "Opus 5.5" }], "2.1.354"))
+  expect(learned.get(AgentKind.Claude)).toEqual(NEW)
+  const at = learned.learnedAt(AgentKind.Claude)
+  // An old session re-initializes (a broker restart re-attaches it): its list is ignored, and confirms nothing.
+  follow(adapter([{ value: "opus", name: "Opus 5.5", resolved: "claude-opus-5-5" }], "2.1.332"))
+  follow(adapter([{ value: "opus", name: "Opus 5.5", resolved: "claude-opus-5-5" }]))
+  expect(learned.get(AgentKind.Claude)).toEqual(NEW)
+  expect(learned.learnedAt(AgentKind.Claude)).toBe(at)
+  expect(learned.versionOf(AgentKind.Claude)).toBe("2.1.354")
+  // Kept across restarts with its version.
+  const dir = (learned as unknown as { dir: string }).dir
+  expect(new LearnedModels(dir).versionOf(AgentKind.Claude)).toBe("2.1.354")
+  // A newer one replaces it.
+  follow(adapter([{ value: "opus", name: "Opus 5.7", resolved: "claude-opus-5-7" }], "2.1.360"))
+  expect(learned.get(AgentKind.Claude)?.[0]?.displayName).toBe("Opus 5.7")
+})
+
+test("a fresh list from an older Claude Code than the installed one is stale: the installed claude is asked", async () => {
+  const learned = new LearnedModels(learnedDir())
+  learned.learn(AgentKind.Claude, OLD, 1_000_000, { version: "2.1.332" })
+  const order: string[] = []
+  let installed = "2.1.332"
+  const deps = {
+    learned,
+    now: () => 1_000_000 + 60_000,
+    installedVersion: async () => installed,
+    cli: async () => { order.push("cli"); return NEW },
+    api: async () => [],
+    accounts: async () => [],
+  }
+  // Same version, fresh: no process.
+  expect(await discoverClaude(deps)).toEqual(OLD)
+  expect(order).toEqual([])
+  // claude updated: asked at once, though the list is minutes old; learned with the installed version.
+  installed = "2.1.354"
+  expect(await discoverClaude(deps)).toEqual(NEW)
+  expect(order).toEqual(["cli"])
+  expect(learned.versionOf(AgentKind.Claude)).toBe("2.1.354")
+  expect(await discoverClaude(deps)).toEqual(NEW)
+  expect(order).toEqual(["cli"])
+})
+
+test("a forced refresh asks the installed claude whatever is fresh, and what it says stands even over a newer record", async () => {
+  const learned = new LearnedModels(learnedDir())
+  learned.learn(AgentKind.Claude, NEW, 0, { version: "2.1.354" })
+  const order: string[] = []
+  const deps = { learned, now: () => 1, installedVersion: async () => "2.1.350", cli: async () => { order.push("cli"); return OLD }, api: async () => [], accounts: async () => [] }
+  // A downgraded claude: the installed version differs, so it is asked, and its answer is authoritative.
+  expect(await discoverClaude(deps)).toEqual(OLD)
+  expect(learned.versionOf(AgentKind.Claude)).toBe("2.1.350")
+  expect(await discoverClaude({ ...deps, force: true })).toEqual(OLD)
+  expect(order).toEqual(["cli", "cli"])
 })

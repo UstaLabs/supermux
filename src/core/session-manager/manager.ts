@@ -161,6 +161,8 @@ export type SessionManagerPorts = {
     agentStatuses(): AgentReadiness[]
     /** Per-model gates where the agent reports them (Codex usage); [] for the others. */
     modelGates(agent: AgentKind): ModelGate[]
+    /** Ask [agent] itself for its models again, whatever is held as fresh (list_models refresh, #201). */
+    refreshModels?(agent: AgentKind): Promise<void>
   }
   /** Register/attach-path collaborators. */
   register: {
@@ -892,6 +894,10 @@ export class SessionManager {
         if (!s) return { ok: false, error: "unknown session" }
         const agent = op.args.agent
         if (agent !== undefined && !isAgentKind(agent)) return { ok: false, error: `unknown agent kind: ${String(agent)}` }
+        if (op.args.refresh === true && this.ports.config.refreshModels) {
+          const kinds = agent !== undefined ? [agent] : this.ports.config.agentStatuses().filter((st) => st.installed).map((st) => st.kind)
+          await Promise.all(kinds.map((kind) => this.ports.config.refreshModels!(kind).catch(() => {})))
+        }
         return {
           ok: true,
           value: listModels({

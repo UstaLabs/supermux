@@ -183,8 +183,8 @@ fun ContinueConversationFlow(
     }
     LaunchedEffect(agent, seeding) {
         if (seeding) return@LaunchedEffect
+        // #201: the source session's model is kept though the list doesn't name it (the list can lag the agent).
         models = runCatching { loadModels(agent) }.getOrNull().orEmpty()
-        if (model != null && models.none { it.id == model }) model = null
     }
     LaunchedEffect(agent, model, seeding) {
         if (seeding) return@LaunchedEffect
