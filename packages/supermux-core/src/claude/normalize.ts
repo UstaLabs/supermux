@@ -974,7 +974,8 @@ export function createClaudeNormalizer(): ClaudeNormalizer {
       const models = claudeModels(reply?.models)
       return [
         ...(commands ? [{ kind: "commands-update" as const, commands }] : []),
-        ...(models ? [{ kind: "models-update" as const, models }] : []),
+        // #201: the list is the one this Claude Code version knows, so it carries the version.
+        ...(models ? [{ kind: "models-update" as const, models, ...(str(reply?.claude_code_version) ? { version: str(reply?.claude_code_version)! } : {}) }] : []),
       ]
     }
     return []

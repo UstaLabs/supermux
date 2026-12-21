@@ -216,7 +216,7 @@ import { join, dirname, resolve, isAbsolute, sep } from "path"
 import { fileURLToPath } from "url"
 import type { AgentAdapter, LiveDeltaEvent, LiveEndEvent, RequestOpenEvent, SubagentActivityEvent, SubagentEvent, SubagentSnapshotEvent, TaskEvent, TurnCompleteEvent, TurnFailedEvent } from "./core/agents/types"
 import { ModelCache } from "./core/models/cache"
-import { discoverClaude, discoverClaudeModelsViaCli } from "./core/models/claude-models"
+import { discoverClaude, discoverClaudeModelsViaCli, installedClaudeVersion } from "./core/models/claude-models"
 import { discoverClaudeModels, discoverCodexModels, discoverCursorModels, discoverOpenCodeModels, discoverWithAccounts, type DiscoveryLaunch, type ModelInfo } from "./core/models/discovery"
 import { followAdapterModels, LearnedModels } from "./core/models/learned"
 import { discoverGrokModels } from "./core/agents/grok/model-discovery"
@@ -1134,8 +1134,10 @@ function accountAware(agent: AgentKind, discover: (launch?: DiscoveryLaunch) => 
 const modelDiscoverers: ModelDiscoverers = {
   // #129: Claude's list from Claude Code itself (a live session's initialize, else a control-only claude), the API as
   // the fallback: no credential of ours, so a Mac's Keychain login lists its models without any prompt.
-  [AgentKind.Claude]: () => discoverClaude({
+  [AgentKind.Claude]: (opts) => discoverClaude({
     learned: learnedModels,
+    installedVersion: () => installedClaudeVersion(),
+    force: opts?.force,
     cli: (launch) => discoverClaudeModelsViaCli({ launch }),
     api: (launch) => discoverClaudeModels({ launch }),
     accounts: () => accountDiscoveryLaunches(AgentKind.Claude),
@@ -1160,18 +1162,19 @@ const MODEL_REFRESH_INTERVAL_MS = 15 * 60_000
 // (Claude's discovery) never runs twice at once. Resolves to whether the agent's cached list changed.
 const modelRefreshes = new SharedRefreshes<boolean>()
 
-function discoverAgentModels(agent: AgentKind): Promise<boolean> {
+function discoverAgentModels(agent: AgentKind, force = false): Promise<boolean> {
   const discover = modelDiscoverers[agent]
   if (!discover) return Promise.resolve(false)
   return modelRefreshes.run(agent, () => refreshModelCache(modelCache, { [agent]: discover }, {
     onEmpty: (empty) => log.warn("model_discovery_empty", { agent: empty }),
-  }).then((changed) => changed.length > 0))
+    force,
+  }).then((changed) => changed.length > 0), { fresh: force })
 }
 
 /** Every agent's models, announced once for all the lists that changed. */
 async function refreshModels(): Promise<void> {
   const agents = Object.keys(modelDiscoverers) as AgentKind[]
-  const changed = await Promise.all(agents.map(discoverAgentModels))
+  const changed = await Promise.all(agents.map((agent) => discoverAgentModels(agent)))
   const announced = agents.filter((_, i) => changed[i])
   if (announced.length > 0) announceAgentModelsChanged(announced)
 }
@@ -1185,8 +1188,9 @@ function announceAgentModelsChanged(agents: AgentKind[]): void {
   webChannel?.broadcastToAll({ type: "agent_models_changed" })
 }
 
-function refreshAgentModels(agent: AgentKind): Promise<void> {
-  return discoverAgentModels(agent).then((changed) => {
+/** [force] (a sign-in, a new credential, `supermux session models --refresh`): ask the agent itself again (#201). */
+function refreshAgentModels(agent: AgentKind, force = false): Promise<void> {
+  return discoverAgentModels(agent, force).then((changed) => {
     if (changed) announceAgentModelsChanged([agent])
   })
 }
@@ -1509,6 +1513,7 @@ const sessionManager = new SessionManager(registry, {
   },
   config: {
     lookupModels,
+    refreshModels: (agent) => refreshAgentModels(agent, true),
     agentStatuses: () => detectAgentStatuses().map((s) => ({ kind: s.kind, installed: s.installed, authed: s.authed, usableWithoutAuth: s.capabilities.usableWithoutAuth })),
     modelGates: (agent) => agent === AgentKind.Codex
       ? (getUsageStore().snapshot().codex?.models ?? []).map((m) => ({ id: m.id, available: m.available, availableAtIso: m.availableAtIso }))
@@ -3934,7 +3939,7 @@ if (MUX_WEB_PORT && MUX_WEB_PUBLIC_URL) {
       // env until respawn (acceptable for v1).
       applyCredentialEnv(next, process.env)
       if ("claudeOauthToken" in patch || "anthropicApiKey" in patch) {
-        void refreshAgentModels(AgentKind.Claude)
+        void refreshAgentModels(AgentKind.Claude, true)
       }
       return next
     },
@@ -4240,7 +4245,7 @@ if (MUX_WEB_PORT && MUX_WEB_PUBLIC_URL) {
     onChange: (kind, st) => {
       webChannel?.broadcastToAll({ type: "agent_login_state", kind, state: st })
       if (st.phase === "success") {
-        void refreshAgentModels(kind)
+        void refreshAgentModels(kind, true)
         void signedInAgain(kind).catch((err) => log.warn("signed_in_again_failed", { kind, err: String(err) }))
       }
     },

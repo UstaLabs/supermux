@@ -27,7 +27,7 @@ export type NormalizedBridgeOpts = {
   }) => void
   onCommands?: (commands: AgentCommandEntry[]) => void
   /** The models the agent offers (a session start's ACP options, #102). */
-  onModels?: (models: AgentModelEntry[]) => void
+  onModels?: (models: AgentModelEntry[], version?: string) => void
   /** OpenCode's free models hit today's limit; OpenCode retries at `resetsAt` (ISO). */
   onOpenCodeFreeLimit?: (resetsAt: string) => void
 }
@@ -158,7 +158,7 @@ export function createNormalizedBridge(opts: NormalizedBridgeOpts) {
       return
     }
     if (kind === "models-update") {
-      opts.onModels?.(event.models)
+      opts.onModels?.(event.models, event.version)
       return
     }
     if (replay) return

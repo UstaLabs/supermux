@@ -51,7 +51,7 @@ const REF: Array<[string, string, string, string?]> = [
   ["session", "spawn", "session spawn DIR [--name N] [--agent A] [--model M] [--effort E]   new visible session; brief it with msg", 'supermux session spawn ~/projects/app --name "Fix login"'],
   ["session", "kill", "session kill SESSION                            stop and archive a session (and its children)"],
   ["session", "rename", "session rename NAME                             rename YOUR session (a worker: once)", 'supermux session rename "Fix login flow"'],
-  ["session", "models", "session models [AGENT]                          agents, models, efforts, access ids"],
+  ["session", "models", "session models [AGENT] [--refresh]              agents, models, efforts, access ids; --refresh asks the agents again", "supermux session models claude --refresh"],
   ["msg", "", "msg SESSION... TEXT|- [--interrupt [--stop-now]]   message one or more sessions (name or id); replies come to your inbox", 'supermux msg "Git cleanup" "Tally" "done testing"'],
   ["delegate", "", "delegate TASK|- --agent A --access ID [--checkout shared|worktree] [--model M] [--effort E] [--title T]   hidden child session; reports to your inbox (access ids: supermux session models)", 'supermux delegate "review src/cli.ts" --agent claude --access dont-ask'],
   ["council", "start", "council start QUESTION|- --member AGENT:ACCESS[:MODEL[:EFFORT]]... [--checkout shared|worktree]   several agents answer into your inbox", 'supermux council start "SQLite enough?" --member claude:dont-ask --member codex:read-only'],
@@ -247,7 +247,7 @@ export function helpText(noun = "", verb?: string): string {
 }
 
 const OUTBOUND = new Set(["attach", "show_html", "react", "edit_message", "download_attachment"])
-const BOOL = new Set(["json", "interrupt", "stop-now", "public", "all", "help", "h", "yes", "new", "mine", "peek"])
+const BOOL = new Set(["json", "interrupt", "stop-now", "public", "all", "help", "h", "yes", "new", "mine", "peek", "refresh"])
 const MULTI = new Set(["member", "f", "file", "choice"])
 /** #191: `browser` flags that take no value (read --text is one; wait --text T is not). */
 const browserBools = (verb?: string) => new Set(["focus", "double", "right", "submit", "clear", "full", "idle", "handback", ...(verb === "read" ? ["text"] : [])])
@@ -412,7 +412,7 @@ export async function runAgentCli(argv: string[], io: AgentCliIo): Promise<numbe
             return 0
           }
           case "models": {
-            const v = await call("list_models", rest[0] ? { agent: rest[0] } : {})
+            const v = await call("list_models", { ...(rest[0] ? { agent: rest[0] } : {}), ...(flags.refresh ? { refresh: true } : {}) })
             out(v, () => { for (const a of v?.agents ?? []) io.out(`${a.agent}${a.ready === false ? " (not ready)" : ""}: access ${(a.access ?? []).map((m: any) => `${m.id} (${m.level})`).join(", ")}; models ${(a.models ?? []).map((m: any) => m.id).join(", ")}`) })
             return 0
           }

@@ -66,3 +66,11 @@ test("only Cursor's adapters are followed", () => {
   expect(seen).toEqual([])
   expect(learned.get(AgentKind.OpenCode)).toBeUndefined()
 })
+
+test("CLI versions order by their numbers", async () => {
+  const { compareCliVersions } = await import("./learned")
+  expect(compareCliVersions("2.1.332", "2.1.354")).toBeLessThan(0)
+  expect(compareCliVersions("2.1.354 (Claude Code)", "2.1.354")).toBe(0)
+  expect(compareCliVersions("2.10.0", "2.9.9")).toBeGreaterThan(0)
+  expect(compareCliVersions("2.1", "2.1.0")).toBe(0)
+})

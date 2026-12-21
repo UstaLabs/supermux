@@ -107,8 +107,9 @@ const ORCHESTRATION_TOOLS = [
     name: "list_models",
     description: "List every agent kind: whether it is ready (installed, and signed in where it needs a sign-in), its access levels " +
       "(permission modes, each with a level: full, edit, ask or read-only) and its models with their efforts " +
-      "(reasoning levels). Also returns your own agent, model, effort and access. Pass agent to list only that kind.",
-    inputSchema: { type: "object", properties: { agent: { type: "string", enum: AGENT_KINDS } } },
+      "(reasoning levels). Also returns your own agent, model, effort and access. Pass agent to list only that kind; " +
+      "refresh: true asks the agents again first (a model that just came out), which takes a few seconds.",
+    inputSchema: { type: "object", properties: { agent: { type: "string", enum: AGENT_KINDS }, refresh: { type: "boolean" } } },
   },
   {
     name: "delegate",

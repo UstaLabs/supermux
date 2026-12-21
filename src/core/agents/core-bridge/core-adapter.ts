@@ -278,6 +278,8 @@ export class CoreAdapter extends EventEmitter implements AgentAdapter {
   availableCommands?: AgentCommandEntry[]
   /** The models the agent offered at its last start (ACP options; Cursor's model list, #102). */
   offeredModels?: AgentModelEntry[]
+  /** The agent CLI version that offered [offeredModels], where it says (#201: Claude's initialize). */
+  offeredModelsVersion?: string
   /** How full the agent's context window is, as it last reported (#144); undefined until it reports. */
   contextUsage?: { used: number; size: number }
   /** Tools the main thread started, by name (#144 "used in this chat"); since this adapter started. */
@@ -383,8 +385,9 @@ export class CoreAdapter extends EventEmitter implements AgentAdapter {
         this.availableCommands = commands
         this.emit("commands-update", { kind: "commands-update" })
       },
-      onModels: (models) => {
+      onModels: (models, version) => {
         this.offeredModels = models
+        this.offeredModelsVersion = version
         this.emit("models-update", { kind: "models-update" })
       },
       onCompaction: (compaction) => { this.emit("compaction", { kind: "compaction", ...compaction }) },

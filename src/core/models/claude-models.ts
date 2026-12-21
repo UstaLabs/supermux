@@ -160,9 +160,33 @@ export async function discoverClaudeModelsViaCli(opts?: { launch?: DiscoveryLaun
 }
 
 /**
+ * The installed `claude`'s version (`claude --version`, ~20 ms, no login read), or undefined when it is missing or
+ * does not say within [timeoutMs].
+ */
+export async function installedClaudeVersion(opts?: { env?: Record<string, string | undefined>; timeoutMs?: number }): Promise<string | undefined> {
+  const env = opts?.env ?? process.env
+  const command = resolveCommand(["claude"], env, host.os())
+  if (!command) return undefined
+  return new Promise((resolve) => {
+    let out = ""
+    let done = false
+    const finish = (v: string | undefined) => { if (!done) { done = true; clearTimeout(timer); resolve(v) } }
+    const child = spawnCommand(command, ["--version"], { env, stdio: ["ignore", "pipe", "ignore"] })
+    const timer = setTimeout(() => { try { child.kill() } catch {} finish(undefined) }, opts?.timeoutMs ?? 10_000)
+    child.stdout?.on("data", (chunk) => { out += chunk.toString("utf8") })
+    child.once("error", () => finish(undefined))
+    child.once("exit", () => finish(out.match(/\d+\.\d+\.\d+/)?.[0]))
+  })
+}
+
+/**
  * Claude's list for the picker: a fresh one a live session reported (or the last ask found); else the control-only
  * claude with the system login, then the API where a token is readable; then each added account the same way. A
  * system list claude gave is learned, so the next refresh needs no process.
+ *
+ * #201: the models ship with Claude Code, so a learned list is fresh only while it came from the installed version:
+ * once claude updates (or [force], a refresh someone asked for), the installed claude is asked again, and what it
+ * says replaces the list (authoritative: no older session's list may stand in for it).
  */
 export async function discoverClaude(deps: {
   learned: LearnedModels
@@ -170,14 +194,20 @@ export async function discoverClaude(deps: {
   cli: (launch?: DiscoveryLaunch) => Promise<ModelInfo[]>
   api: (launch?: DiscoveryLaunch) => Promise<ModelInfo[]>
   accounts: () => Promise<(() => Promise<DiscoveryLaunch>)[]>
+  /** The installed claude's version; undefined when unknown (the freshness then goes by age alone). */
+  installedVersion?: () => Promise<string | undefined>
+  force?: boolean
 }): Promise<ModelInfo[]> {
   const now = deps.now ?? Date.now
   const learned = deps.learned.get(Agent.Claude)
   const at = deps.learned.learnedAt(Agent.Claude)
-  if (learned?.length && at !== undefined && now() - at < CLAUDE_MODELS_FRESH_MS) return learned
+  const installed = await (deps.installedVersion?.() ?? Promise.resolve(undefined)).catch(() => undefined)
+  const learnedVersion = deps.learned.versionOf(Agent.Claude)
+  const sameCli = !installed || learnedVersion === installed
+  if (!deps.force && sameCli && learned?.length && at !== undefined && now() - at < CLAUDE_MODELS_FRESH_MS) return learned
   const fromCli = await deps.cli().catch(() => [] as ModelInfo[])
   if (fromCli.length) {
-    deps.learned.learn(Agent.Claude, fromCli, now())
+    deps.learned.learn(Agent.Claude, fromCli, now(), { version: installed, authoritative: true })
     return fromCli
   }
   const fromApi = await deps.api().catch(() => [] as ModelInfo[])

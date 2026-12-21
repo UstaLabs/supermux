@@ -58,6 +58,18 @@ describe("claude normalizer", () => {
     expect(n(native({ type: "control_response", response: { subtype: "success", request_id: "r", response: { models: [] } } }))).toEqual([])
   })
 
+  // #201: the models ship with Claude Code, so the list says which version knew it (an older live session's list must
+  // never stand in for a newer CLI's).
+  test("the initialize reply's models carry the Claude Code version that listed them", () => {
+    const n = createClaudeNormalizer()
+    const models = [{ value: "opus", resolvedModel: "claude-opus-5-6", displayName: "Opus 5.6" }]
+    expect(n(native({ type: "control_response", response: { subtype: "success", request_id: "r", response: { models, claude_code_version: "2.1.354" } } }))).toEqual([{
+      kind: "models-update",
+      models: [{ value: "opus", name: "Opus 5.6", resolved: "claude-opus-5-6" }],
+      version: "2.1.354",
+    }])
+  })
+
   // #129 (Muxie): the initialize reply carries the signed-in account (e-mail, organization). The driver forwards the
   // reply to the host as a native frame, which travels in every event envelope built from it: the account never does.
   test("the initialize reply goes to the host without its account", () => {
