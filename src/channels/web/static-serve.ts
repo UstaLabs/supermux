@@ -107,7 +107,12 @@ function cacheControlFor(candidate: string): string {
 // drift from a per-path list.
 const SECURITY_HEADERS: Record<string, string> = { "content-security-policy": "frame-ancestors 'self'" }
 
-export function serveStatic(opts: { staticDir: string | undefined; embedded: Record<string, string>; path: string; acceptEncoding?: string }): Response | null {
+/**
+ * [spaFallback] (default true): answer an unknown path with index.html. The broker passes false for anything that is
+ * not a browser page load (#203): a client's fetch of a route this broker doesn't have must get a 404, not the app's
+ * HTML with 200 — a newer app reads that HTML as JSON and fails.
+ */
+export function serveStatic(opts: { staticDir: string | undefined; embedded: Record<string, string>; path: string; acceptEncoding?: string; spaFallback?: boolean }): Response | null {
   const candidate = opts.path === "/" ? "/index.html" : opts.path
 
   // Defensive: callers pass normalized URL pathnames (Bun's HTTP layer +
@@ -143,6 +148,7 @@ export function serveStatic(opts: { staticDir: string | undefined; embedded: Rec
   }
 
   // SPA fallback (vue-router paths like /devices, /s/ana)
+  if (opts.spaFallback === false) return null
   if (opts.staticDir) {
     const idx = join(opts.staticDir, "index.html")
     if (existsSync(idx)) {

@@ -2240,6 +2240,17 @@ class ChannelsApiException(val status: Int, message: String) : CancellationExcep
 /** How every BrokerApi failure's message starts: they are all CancellationExceptions (see `decode`). */
 private const val UNAVAILABLE = "BrokerApi request unavailable"
 
+/** #203: what a call says when the computer's supermux has no such route (it is older than this app). */
+const val NOT_ON_THIS_BROKER: String = "not supported by this computer's supermux (update it)"
+
+/**
+ * #203: a 2xx answer that is the web app's page and not JSON. A broker older than this app (users update one before
+ * the other) answers a route it does not know with its index.html and 200, so a new feature's GET "succeeds" with
+ * `<!doctype html>`. Every caller treats this exactly like a 404: the feature isn't on that computer.
+ */
+internal fun isWebPageAnswer(contentType: String?, text: String): Boolean =
+    contentType?.startsWith("text/html", ignoreCase = true) == true || text.trimStart().startsWith("<")
+
 /** POST /client-logs body: app log lines for the broker's own log. */
 @Serializable
 private data class ClientLogsBody(val entries: List<ClientLogEntry>)
@@ -2352,6 +2363,10 @@ class BrokerApi(
         try {
             val bodyStart = PerfTrace.elapsedMicros()
             val text = resp.bodyAsText()
+            if (resp.status.isSuccess() && isWebPageAnswer(resp.headers[HttpHeaders.ContentType], text)) {
+                println("[BrokerApi] HTTP 200 web page for ${resp.call.request.url.encodedPath}: $NOT_ON_THIS_BROKER")
+                throw CancellationException("$UNAVAILABLE: HTTP 404 $NOT_ON_THIS_BROKER")
+            }
             if (resp.status.isSuccess()) {
                 val decodeStart = PerfTrace.elapsedMicros()
                 val value: T = json.decodeFromString(text)
@@ -2731,6 +2746,8 @@ class BrokerApi(
             }.getOrNull()
             throw ChannelsApiException(resp.status.value, said ?: text.take(200).ifBlank { "HTTP ${resp.status.value}" })
         }
+        // #203: an older broker answers /channels with its web page: the same as a broker without Channels.
+        if (isWebPageAnswer(resp.headers[HttpHeaders.ContentType], text)) throw ChannelsApiException(404, NOT_ON_THIS_BROKER)
         return text
     }
 
@@ -4375,7 +4392,9 @@ class BrokerApi(
     private suspend inline fun <reified T> hostFsGet(url: String): T {
         val resp = http.get(url) { authHeader() }
         if (!resp.status.isSuccess()) throw FsException(resp.status.value, resp.bodyAsText())
-        return json.decodeFromString(resp.bodyAsText())
+        val text = resp.bodyAsText()
+        if (isWebPageAnswer(resp.headers[HttpHeaders.ContentType], text)) throw FsException(404, NOT_ON_THIS_BROKER)
+        return json.decodeFromString(text)
     }
 
     /** GET /fs/stat?path=<abs> → metadata for one entry. Throws FsException on non-2xx (404 = no such entry). */

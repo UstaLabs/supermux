@@ -168,8 +168,16 @@ class LiveChannelsAgentRepo(
         val snap = try {
             a.agentChannels()
         } catch (e: ChannelsApiException) {
-            // 404: a broker without Channels. Nothing about rooms shows anywhere.
+            // 404: a broker without Channels (or an older one that answers /channels with its web page, #203).
+            // Nothing about rooms shows anywhere.
             if (e.status == 404) _state.value = AgentChannels()
+            return
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            // #203: this runs in the Agent chat's LaunchedEffect, where an escaping exception is the desktop's
+            // "Error" dialog. A snapshot we can't read leaves the last one on screen; the next refresh tries again.
+            println("[Channels] refresh failed: ${e.message?.take(160)}")
             return
         }
         _state.value = AgentChannels(

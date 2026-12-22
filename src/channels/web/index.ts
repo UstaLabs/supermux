@@ -2974,7 +2974,9 @@ export class WebChannel implements Channel {
     // (disk-first, then embedded PWA for compiled binaries, then SPA fallback)
     // lives in serveStatic.
     if (method === "GET" && !isServerHandledDocumentGet(path, url) && (!isApiPath(path) || isDocumentNavigation(req))) {
-      const res = serveStatic({ staticDir: this.opts.staticDir, embedded: this.opts.staticEmbedded ?? {}, path, acceptEncoding: req.headers.get("accept-encoding") ?? undefined })
+      // #203: index.html stands in for an unknown path only on a page load. A client's fetch of a route this broker
+      // doesn't know (a newer app, a typo, a prefix not in API_PREFIXES) falls through to the JSON 404 at the end.
+      const res = serveStatic({ staticDir: this.opts.staticDir, embedded: this.opts.staticEmbedded ?? {}, path, acceptEncoding: req.headers.get("accept-encoding") ?? undefined, spaFallback: isDocumentNavigation(req) })
       if (res) return res
     }
 
@@ -5863,7 +5865,8 @@ export class WebChannel implements Channel {
       return this.json({ entries: entries.slice(-limit) })
     }
 
-    return new Response("not found", { status: 404 })
+    // #203: JSON, so a client reading it as JSON sees "not found" and never a parse error.
+    return Response.json({ error: "not found" }, { status: 404 })
   }
 }
 
