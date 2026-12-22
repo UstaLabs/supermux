@@ -5865,8 +5865,10 @@ export class WebChannel implements Channel {
       return this.json({ entries: entries.slice(-limit) })
     }
 
-    // #203: JSON, so a client reading it as JSON sees "not found" and never a parse error.
-    return Response.json({ error: "not found" }, { status: 404 })
+    // The catch-all stays PLAIN TEXT on purpose: clients tell "this broker has no such route" (this body) from a
+    // handler's own JSON `{"error": …}` 404 ("no such session/workspace") — see BrokerApi.changesAt. #203: what
+    // matters is that a client's fetch reaches here instead of getting the SPA page with 200.
+    return new Response("not found", { status: 404, headers: { "content-type": "text/plain; charset=utf-8" } })
   }
 }
 

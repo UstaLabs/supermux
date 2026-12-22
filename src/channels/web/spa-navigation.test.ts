@@ -177,8 +177,9 @@ test("bare /pair (no token) is still a real SPA route", async () => {
 })
 
 // #203: a newer app asks this broker for a route it doesn't have (users update the app before the broker, or the
-// other way round). A fetch must get a JSON 404 — never the SPA shell with 200, which the app parses as JSON and fails.
-test("#203: unknown paths answer a client fetch with a JSON 404, a page load still gets the shell", async () => {
+// other way round). A fetch must get the catch-all 404 — never the SPA shell with 200, which the app parses as JSON
+// and fails. The catch-all is plain text: a JSON `{"error"}` 404 means "unknown id" to the client (changesAt).
+test("#203: unknown paths answer a client fetch with the catch-all 404, a page load still gets the shell", async () => {
   const made = makeChannel()
   channel = made.channel
   await channel.start()
@@ -193,8 +194,8 @@ test("#203: unknown paths answer a client fetch with a JSON 404, a page load sti
     ] as Record<string, string>[]) {
       const res = await fetch(`${base()}${path}`, { headers })
       expect(res.status).toBe(404)
-      expect(res.headers.get("content-type") ?? "").toContain("application/json")
-      expect(await res.json()).toEqual({ error: "not found" })
+      expect(res.headers.get("content-type") ?? "").toContain("text/plain")
+      expect(await res.text()).toBe("not found")
     }
   }
 
