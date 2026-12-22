@@ -412,7 +412,11 @@ val distDir = layout.buildDirectory.dir("dist/wasmJs/productionExecutable")
 // 2026-12-15 (#175 the v0.18.6 What's new edition, run 49631556799 on the branch): under 1 KiB, measured 9522.x KiB:
 // the page is told the app's language (shownLanguageTag → data-lang) and a Channels Try-it action. Waste check: the
 // web shows editions too (Channels and Expand are web chapters). Measured + 1 from the rounded-up figure (9523).
-val maxGzipBytes = 9524L * 1024
+// 2026-12-22 (#203 an older broker's web page is never read as JSON, run 51031237530 on the branch): measured 9524.x
+// KiB: BrokerApi.isWebPageAnswer + NOT_ON_THIS_BROKER in decode/channelsText/hostFsGet, Channels' decode wrapper and the
+// repo refresh's catch-all. Waste check: all shared client code the web runs too (the web talks to the same brokers and
+// shows the same Channels side). Measured + 1 from the rounded-up figure (9525).
+val maxGzipBytes = 9526L * 1024
 
 // THE NATIVE EDITOR'S SYNTAX MODULE IS OUTSIDE THAT CEILING, with a ceiling of its own (M5).
 // `supermux-syntax.wasm` is 7.45 MB raw / 2.69 MB gzipped (editor-syntax/native/README.md): counted

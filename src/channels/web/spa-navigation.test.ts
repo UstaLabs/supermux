@@ -175,3 +175,37 @@ test("bare /pair (no token) is still a real SPA route", async () => {
   expect(res.status).toBe(200)
   expect(await res.text()).toContain("SPA-SHELL")
 })
+
+// #203: a newer app asks this broker for a route it doesn't have (users update the app before the broker, or the
+// other way round). A fetch must get the catch-all 404 — never the SPA shell with 200, which the app parses as JSON
+// and fails. The catch-all is plain text: a JSON `{"error"}` 404 means "unknown id" to the client (changesAt).
+test("#203: unknown paths answer a client fetch with the catch-all 404, a page load still gets the shell", async () => {
+  const made = makeChannel()
+  channel = made.channel
+  await channel.start()
+  const token = mintToken(made.devicesFile)
+
+  for (const path of ["/some-future-feature", "/some-future-feature/rooms", "/channels-v2", "/api/not-a-route"]) {
+    for (const headers of [
+      { authorization: `Bearer ${token}`, accept: "application/json" }, // the native apps (Ktor)
+      { authorization: `Bearer ${token}`, accept: "*/*" },
+      { authorization: `Bearer ${token}`, "sec-fetch-dest": "empty", accept: "*/*" }, // the web app's fetch()
+      { authorization: `Bearer ${token}` },
+    ] as Record<string, string>[]) {
+      const res = await fetch(`${base()}${path}`, { headers })
+      expect(res.status).toBe(404)
+      expect(res.headers.get("content-type") ?? "").toContain("text/plain")
+      expect(await res.text()).toBe("not found")
+    }
+  }
+
+  const page = await fetch(`${base()}/some-future-feature`, {
+    headers: { "sec-fetch-dest": "document", accept: "text/html,application/xhtml+xml" },
+  })
+  expect(page.status).toBe(200)
+  expect(await page.text()).toContain("SPA-SHELL")
+
+  // The shell itself and real files are still served to anyone.
+  const root = await fetch(`${base()}/`, { headers: { accept: "*/*" } })
+  expect(await root.text()).toContain("SPA-SHELL")
+})

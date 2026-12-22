@@ -80,10 +80,19 @@ private data class RoomNextDto(val id: String, val next_summary: String? = null)
 @kotlinx.serialization.Serializable
 private data class RoomsNextDto(val rooms: List<RoomNextDto> = emptyList())
 
+/** #203: a body that isn't the expected JSON is a [ChannelsApiException] like every other Channels failure, never a raw crash. */
+private inline fun <T> channelsDecode(block: () -> T): T = try {
+    block()
+} catch (e: kotlinx.coroutines.CancellationException) {
+    throw e
+} catch (e: Throwable) {
+    throw ChannelsApiException(200, "unexpected answer: ${e.message?.take(160)}")
+}
+
 /** [AgentChannelsSnapshot]; throws [ChannelsApiException] (404 on a broker without Channels). */
 suspend fun BrokerApi.agentChannels(): AgentChannelsSnapshot {
     val text = channelsText(HttpMethod.Get, "/channels").ifBlank { "{}" }
-    val snap = channelsJson.decodeFromString(AgentChannelsSnapshot.serializer(), text)
+    val snap = channelsDecode { channelsJson.decodeFromString(AgentChannelsSnapshot.serializer(), text) }
     val next = runCatching { channelsJson.decodeFromString(RoomsNextDto.serializer(), text) }.getOrNull()
     snap.nextSummary = next?.rooms.orEmpty().mapNotNull { r -> r.next_summary?.let { r.id to it } }.toMap()
     return snap
@@ -98,7 +107,8 @@ private data class TemplatesDto(val templates: List<ChannelTemplate> = emptyList
 
 /** GET /channels/accounts/<id>/templates (WhatsApp Business; 422 elsewhere). */
 suspend fun BrokerApi.channelTemplates(accountId: String): List<ChannelTemplate> =
-    channelsJson.decodeFromString(TemplatesDto.serializer(), channelsText(HttpMethod.Get, "/channels/accounts/${enc(accountId)}/templates").ifBlank { "{}" }).templates
+    channelsText(HttpMethod.Get, "/channels/accounts/${enc(accountId)}/templates").ifBlank { "{}" }
+        .let { text -> channelsDecode { channelsJson.decodeFromString(TemplatesDto.serializer(), text) } }.templates
 
 /** Send an approved template, outside the 24-hour window; [replyTo] picks the conversation in an "anyone" room. */
 suspend fun BrokerApi.roomSendTemplate(roomId: String, name: String, language: String, params: List<String>, replyTo: String? = null): OwnerSendResult =
